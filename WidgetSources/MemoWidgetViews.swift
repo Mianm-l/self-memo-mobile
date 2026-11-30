@@ -5,20 +5,6 @@ struct MemoWidgetView: View {
     let entry: MemoEntry
     @Environment(\.widgetFamily) private var family
 
-    /// 超大组件仅在已授权且有内容时使用专属布局,其余回退通用布局
-    private var isRenderable: Bool {
-        !entry.needsAuth && !(entry.pending.isEmpty && entry.completed.isEmpty)
-    }
-
-    private var maxRows: Int {
-        switch family {
-        case .systemLarge: return 14
-        case .systemMedium: return 8
-        case .accessoryRectangular: return 2
-        default: return 4
-        }
-    }
-
     var body: some View {
         widgetContent
         .containerBackground(for: .widget) {
@@ -33,12 +19,19 @@ struct MemoWidgetView: View {
         .widgetURL(URL(string: "reminders://"))
     }
 
+    /// 超大/大号组件仅在已授权且有内容时使用专属布局,其余回退通用布局
+    private var isRenderable: Bool {
+        !entry.needsAuth && !(entry.pending.isEmpty && entry.completed.isEmpty)
+    }
+
     @ViewBuilder
     private var widgetContent: some View {
         if family == .accessoryRectangular {
             lockScreenView
         } else if family == .systemExtraLarge && isRenderable {
             extraLargeView
+        } else if family == .systemLarge && isRenderable {
+            largeView
         } else {
             homeScreenView
         }
@@ -54,25 +47,33 @@ struct MemoWidgetView: View {
 
     @ViewBuilder
     private var headerView: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             Circle()
                 .fill(entry.listColor)
-                .frame(width: 8, height: 8)
+                .frame(width: 10, height: 10)
             Text(entry.listName)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
             Spacer()
             if !entry.pending.isEmpty {
                 Text("\(entry.pending.count)")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
                     .background(.blue, in: Capsule())
             }
         }
     }
 
+    @ViewBuilder
+    private func columnHeader(_ title: String, count: Int, icon: String, tint: Color) -> some View {
+        Label("\(title) \(count)", systemImage: icon)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint)
+    }
+
+    /// 小/中尺寸:紧凑单列
     @ViewBuilder
     private var homeScreenView: some View {
         if entry.needsAuth {
@@ -131,55 +132,94 @@ struct MemoWidgetView: View {
         }
     }
 
-    /// 超大组件:通栏双列,左列待办、右列已完成
-    @ViewBuilder
-    private var extraLargeView: some View {
-        VStack(alignment: .leading, spacing: 5) {
+    /// 大号:舒适单列,最多 10 行
+    private var largeView: some View {
+        VStack(alignment: .leading, spacing: 8) {
             headerView
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    let shownPending = Array(entry.pending.prefix(9))
+            Divider()
+            let shownPending = Array(entry.pending.prefix(10))
+            ForEach(shownPending, id: \.itemID) { item in
+                Button(intent: toggleIntent(item, completed: true)) {
+                    TodoRowView(
+                        title: item.title,
+                        done: false,
+                        circleColor: entry.isAllLists ? item.color : entry.listColor)
+                }
+                .buttonStyle(.plain)
+            }
+            let remainingSlots = 10 - shownPending.count
+            if remainingSlots > 0 {
+                ForEach(entry.completed.prefix(remainingSlots), id: \.itemID) { item in
+                    Button(intent: toggleIntent(item, completed: false)) {
+                        TodoRowView(title: item.title, done: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            let total = entry.pending.count + entry.completed.count
+            if total > 10 {
+                Text("还有 \(total - 10) 项")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// 超大:通栏双列,左待办右已完成,大字号排版
+    private var extraLargeView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            headerView
+            Divider()
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
+                    columnHeader("待办", count: entry.pending.count, icon: "circle", tint: entry.listColor)
+                    let shownPending = Array(entry.pending.prefix(8))
                     ForEach(shownPending, id: \.itemID) { item in
                         Button(intent: toggleIntent(item, completed: true)) {
                             TodoRowView(
                                 title: item.title,
                                 done: false,
-                                compact: true,
                                 circleColor: entry.isAllLists ? item.color : entry.listColor)
                         }
                         .buttonStyle(.plain)
                     }
                     if shownPending.isEmpty {
                         Text("待办已清空")
-                            .font(.system(size: 11))
+                            .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 6) {
-                    let shownCompleted = Array(entry.completed.prefix(9))
+                VStack(alignment: .leading, spacing: 12) {
+                    columnHeader("已完成", count: entry.completed.count, icon: "checkmark.circle.fill", tint: .secondary)
+                    let shownCompleted = Array(entry.completed.prefix(8))
                     ForEach(shownCompleted, id: \.itemID) { item in
                         Button(intent: toggleIntent(item, completed: false)) {
-                            TodoRowView(title: item.title, done: true, compact: true)
+                            TodoRowView(title: item.title, done: true)
                         }
                         .buttonStyle(.plain)
                     }
                     if shownCompleted.isEmpty {
                         Text("暂无已完成")
-                            .font(.system(size: 11))
+                            .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }
                 }
             }
-            let total = entry.pending.count + entry.completed.count
-            if total > 18 {
-                Text("还有 \(total - 18) 项")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(4)
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var maxRows: Int {
+        switch family {
+        case .systemLarge: return 10
+        case .systemMedium: return 8
+        case .accessoryRectangular: return 2
+        default: return 4
+        }
     }
 
     @ViewBuilder
