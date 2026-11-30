@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 enum FoodLibraryFilter: String, CaseIterable, Identifiable {
     case all
@@ -18,14 +20,21 @@ enum FoodLibraryFilter: String, CaseIterable, Identifiable {
     }
 }
 
+enum FoodScanAutoStart: String {
+    case camera
+    case photoLibrary
+}
+
 enum FoodEditorTarget: Identifiable {
-    case create(defaultSpecies: PetSpecies?)
+    case create(defaultSpecies: PetSpecies?, autoScan: FoodScanAutoStart?)
     case edit(FoodItem)
 
     var id: String {
         switch self {
-        case .create(let sp): return "create-\(sp?.rawValue ?? "any")"
-        case .edit(let item): return item.id.uuidString
+        case .create(let sp, let scan):
+            return "create-\(sp?.rawValue ?? "any")-\(scan?.rawValue ?? "manual")"
+        case .edit(let item):
+            return item.id.uuidString
         }
     }
 }
@@ -59,10 +68,15 @@ struct FoodLibraryView: View {
                     } description: {
                         Text("点击右上角「+ 新建」添加猫粮、狗粮或单一原料")
                     } actions: {
-                        Button("新建进食项目") {
-                            editorTarget = .create(defaultSpecies: store.activePet?.species)
+                        Button("拍照识别包装") {
+                            editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: .camera)
                         }
                         .buttonStyle(.borderedProminent)
+
+                        Button("手动新建项目") {
+                            editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: nil)
+                        }
+                        .buttonStyle(.bordered)
                     }
                     .padding(.top, 24)
                 } else {
@@ -78,9 +92,15 @@ struct FoodLibraryView: View {
         .navigationTitle("设定进食项目")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
-                    editorTarget = .create(defaultSpecies: store.activePet?.species)
+                    editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: .camera)
+                } label: {
+                    Label("拍照识别", systemImage: "camera.viewfinder")
+                }
+
+                Button {
+                    editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: nil)
                 } label: {
                     Label("新建", systemImage: "plus")
                 }
@@ -141,6 +161,9 @@ struct FoodLibraryView: View {
                 let base = "每100g: 蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g"
                 return item.note.isEmpty ? base : "\(base) · \(item.note)"
             }
+            if item.isDryMatterBasis {
+                return "干物质 蛋白 \(PetFeedingStore.formatDecimal(item.proteinPct))% · 脂肪 \(PetFeedingStore.formatDecimal(item.fatPct))% · 水分 \(PetFeedingStore.formatDecimal(item.moisturePct))%"
+            }
             return "粗蛋白 \(PetFeedingStore.formatDecimal(item.proteinPct))% · 粗脂肪 \(PetFeedingStore.formatDecimal(item.fatPct))% · NFE \(PetFeedingStore.formatDecimal(nut.nfePct))%"
         }()
 
@@ -169,6 +192,15 @@ struct FoodLibraryView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+
+                        if item.mode == .ratio && item.isDryMatterBasis {
+                            Text("干物质折算")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Color(hex: "#10B981"))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color(hex: "#10B981").opacity(0.14), in: Capsule())
+                        }
                     }
 
                     Text(macroText)
@@ -238,6 +270,7 @@ struct FoodEditorSheet: View {
     @State private var category: FoodCategory = .dry
     @State private var mode: FoodCalculationMode = .ratio
     @State private var formulaType: RatioFormulaType = .modifiedAtwater
+    @State private var isDryMatterBasis: Bool = false
 
     @State private var proteinText: String = "40.0"
     @State private var fatText: String = "20.0"
@@ -252,6 +285,16 @@ struct FoodEditorSheet: View {
     @State private var servingLabel: String = ""
     @State private var servingGramsText: String = ""
     @State private var note: String = ""
+
+    @State private var showingCameraPicker = false
+    @State private var showingPhotoPicker = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var isRecognizingOCR = false
+    @State private var ocrMessage: String?
+    @State private var ocrMessageIsError = false
+    @State private var ocrRawText: String = ""
+    @State private var showingRawTextSheet = false
+    @State private var didTriggerAutoScan = false
 
     @FocusState private var isKeyboardActive: Bool
 
@@ -268,6 +311,7 @@ struct FoodEditorSheet: View {
             category: category,
             mode: mode,
             formulaType: formulaType,
+            isDryMatterBasis: isDryMatterBasis,
             proteinPct: parseNumber(proteinText) ?? 0,
             fatPct: parseNumber(fatText) ?? 0,
             fiberPct: parseNumber(fiberText) ?? 0,
@@ -289,6 +333,7 @@ struct FoodEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                scanSection
                 basicSection
                 calculationModeSection
 
@@ -322,6 +367,85 @@ struct FoodEditorSheet: View {
             .onAppear {
                 loadInitialState()
             }
+            .fullScreenCover(isPresented: $showingCameraPicker) {
+                CameraImagePicker { captured in
+                    Task { await runOCR(on: captured) }
+                }
+                .ignoresSafeArea()
+            }
+            .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhotoItem, matching: .images)
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        await runOCR(on: image)
+                    } else {
+                        ocrMessage = "读取相册图片失败，请换一张重试"
+                        ocrMessageIsError = true
+                    }
+                    selectedPhotoItem = nil
+                }
+            }
+            .sheet(isPresented: $showingRawTextSheet) {
+                rawOCRTextSheet
+            }
+        }
+    }
+
+    private var scanSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Button {
+                    launchCamera()
+                } label: {
+                    Label("拍照识别成分", systemImage: "camera.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isRecognizingOCR)
+
+                Button {
+                    showingPhotoPicker = true
+                } label: {
+                    Label("相册识图", systemImage: "photo.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(isRecognizingOCR)
+            }
+            .font(.subheadline.weight(.semibold))
+            .controlSize(.regular)
+
+            if isRecognizingOCR {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在本地离线识别营养成分表…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let ocrMessage {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(
+                        ocrMessage,
+                        systemImage: ocrMessageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(ocrMessageIsError ? Color.red : Color(hex: "#10B981"))
+
+                    if !ocrRawText.isEmpty {
+                        Button("查看识别原文") {
+                            showingRawTextSheet = true
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+        } header: {
+            Text("拍照 / 识图自动填表")
+        } footer: {
+            Text("支持直接拍摄包装袋「产品成分分析保证值」（支持横拍与干物质计标注），纯本地离线识别并自动填入。")
         }
     }
 
@@ -383,17 +507,19 @@ struct FoodEditorSheet: View {
                 }
             }
 
-            percentRow(title: "粗蛋白 (%)", text: $proteinText)
-            percentRow(title: "粗脂肪 (%)", text: $fatText)
-            percentRow(title: "粗纤维 (%)", text: $fiberText)
-            percentRow(title: "粗灰分 (%)", text: $ashText)
-            percentRow(title: "水分 (%)", text: $moistureText)
+            Toggle("包装按「以干物质计」标注", isOn: $isDryMatterBasis)
+
+            percentRow(title: isDryMatterBasis ? "粗蛋白 (% 干物质)" : "粗蛋白 (%)", text: $proteinText)
+            percentRow(title: isDryMatterBasis ? "粗脂肪 (% 干物质)" : "粗脂肪 (%)", text: $fatText)
+            percentRow(title: isDryMatterBasis ? "粗纤维 (% 干物质)" : "粗纤维 (%)", text: $fiberText)
+            percentRow(title: isDryMatterBasis ? "粗灰分 (% 干物质)" : "粗灰分 (%)", text: $ashText)
+            percentRow(title: "水分 (% 实测)", text: $moistureText)
 
             if formulaType == .manualME {
                 percentRow(title: "包装实标 kcal/100g", text: $manualKcalText)
             } else {
                 HStack {
-                    Text("自动推导碳水 (NFE)")
+                    Text(isDryMatterBasis ? "折算后实喂碳水 (NFE)" : "自动推导碳水 (NFE)")
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(PetFeedingStore.formatDecimal(nut.nfePct))%")
@@ -403,7 +529,11 @@ struct FoodEditorSheet: View {
         } header: {
             Text("营养成分保证值 (%)")
         } footer: {
-            Text("对照包装袋「产品成分分析保证值」填写。若未标注粗灰分，干粮可估填 7~9%，罐头可估填 1.5~3%。")
+            if isDryMatterBasis {
+                Text("已开启干物质折算：系统会按 (100 - 水分%) 将干物质蛋白/脂肪换算成实际每 100g 湿重含量，用于精准算热量与营养汇总。")
+            } else {
+                Text("对照包装袋「产品成分分析保证值」填写。若未标注粗灰分，干粮可估填 7~9%，罐头可估填 1.5~3%。")
+            }
         }
     }
 
@@ -480,13 +610,18 @@ struct FoodEditorSheet: View {
 
         return Section("实时换算结果") {
             if mode == .ratio && nut.hasPercentOverflow {
-                Label("五项占比之和为 \(PetFeedingStore.formatDecimal(nut.pctSum))%，已超过 100%，请核对包装数值。", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                Label(
+                    isDryMatterBasis
+                        ? "干物质四项占比之和为 \(PetFeedingStore.formatDecimal(nut.pctSum))%，已超过 100%，请核对包装数值。"
+                        : "五项占比之和为 \(PetFeedingStore.formatDecimal(nut.pctSum))%，已超过 100%。如果包装按「干物质计」，请打开上方折算开关。",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.footnote)
+                .foregroundStyle(.red)
             }
 
             HStack {
-                Text("热量密度")
+                Text("热量密度（实喂每100g）")
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal / 100g")
                     .font(.headline.monospacedDigit())
@@ -494,15 +629,41 @@ struct FoodEditorSheet: View {
             }
 
             if mode == .ratio {
-                Text("每千克 \(Int((nut.kcalPer100g * 10).rounded())) kcal · 干物质基础蛋白 \(PetFeedingStore.formatDecimal(nut.dmbProteinPct))% · 脂肪 \(PetFeedingStore.formatDecimal(nut.dmbFatPct))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                if isDryMatterBasis {
+                    Text("折算湿重每100g含：蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g · 碳水 \(PetFeedingStore.formatDecimal(nut.carbPct))g")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("每千克 \(Int((nut.kcalPer100g * 10).rounded())) kcal · 干物质基础蛋白 \(PetFeedingStore.formatDecimal(nut.dmbProteinPct))% · 脂肪 \(PetFeedingStore.formatDecimal(nut.dmbFatPct))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 Text("进食 10g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.1)) kcal · 50g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.5)) kcal · 100g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var rawOCRTextSheet: some View {
+        NavigationStack {
+            ScrollView {
+                Text(ocrRawText.isEmpty ? "暂无识别文本" : ocrRawText)
+                    .font(.footnote.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding()
+            }
+            .navigationTitle("OCR 识别原文")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showingRawTextSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func percentRow(title: String, text: Binding<String>) -> some View {
@@ -523,6 +684,7 @@ struct FoodEditorSheet: View {
         suitableFor = template.suitableFor
         category = .single
         mode = .single
+        isDryMatterBasis = false
         directKcalText = PetFeedingStore.formatGrams(template.kcalPer100g)
         proteinText = PetFeedingStore.formatDecimal(template.proteinPct)
         fatText = PetFeedingStore.formatDecimal(template.fatPct)
@@ -539,6 +701,7 @@ struct FoodEditorSheet: View {
             category = item.category
             mode = item.mode
             formulaType = item.formulaType
+            isDryMatterBasis = item.isDryMatterBasis
             proteinText = PetFeedingStore.formatDecimal(item.proteinPct)
             fatText = PetFeedingStore.formatDecimal(item.fatPct)
             fiberText = PetFeedingStore.formatDecimal(item.fiberPct)
@@ -550,7 +713,7 @@ struct FoodEditorSheet: View {
             servingLabel = item.servingLabel
             servingGramsText = item.servingGrams > 0 ? PetFeedingStore.formatGrams(item.servingGrams) : ""
             note = item.note
-        } else if case .create(let defaultSpecies) = target {
+        } else if case .create(let defaultSpecies, let autoScan) = target {
             if let defaultSpecies {
                 suitableFor = defaultSpecies == .dog ? .dog : .cat
             } else {
@@ -558,7 +721,103 @@ struct FoodEditorSheet: View {
             }
             category = .dry
             mode = .ratio
+            isDryMatterBasis = false
+
+            if let autoScan, !didTriggerAutoScan {
+                didTriggerAutoScan = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if autoScan == .camera {
+                        launchCamera()
+                    } else {
+                        showingPhotoPicker = true
+                    }
+                }
+            }
         }
+    }
+
+    private func launchCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            ocrMessage = "当前设备无法调用相机，请使用右侧「相册识图」"
+            ocrMessageIsError = true
+            return
+        }
+        showingCameraPicker = true
+    }
+
+    @MainActor
+    private func runOCR(on image: UIImage) async {
+        isRecognizingOCR = true
+        ocrMessage = nil
+        ocrMessageIsError = false
+        defer { isRecognizingOCR = false }
+
+        do {
+            let result = try await NutritionLabelOCR.recognize(image: image)
+            applyOCRResult(result)
+        } catch {
+            ocrMessage = "识别失败：\(error.localizedDescription)"
+            ocrMessageIsError = true
+        }
+    }
+
+    private func applyOCRResult(_ result: NutritionOCRResult) {
+        ocrRawText = result.rawText
+
+        guard result.hasAnyMatch else {
+            ocrMessage = "未能识别出明确的蛋白/脂肪等成分数字，可点下方查看原文或靠近清晰重拍"
+            ocrMessageIsError = true
+            return
+        }
+
+        mode = .ratio
+        var matchedLabels: [String] = []
+
+        if let p = result.proteinPct {
+            proteinText = PetFeedingStore.formatDecimal(p)
+            matchedLabels.append("粗蛋白")
+        }
+        if let f = result.fatPct {
+            fatText = PetFeedingStore.formatDecimal(f)
+            matchedLabels.append("粗脂肪")
+        }
+        if let fib = result.fiberPct {
+            fiberText = PetFeedingStore.formatDecimal(fib)
+            matchedLabels.append("粗纤维")
+        }
+        if let ash = result.ashPct {
+            ashText = PetFeedingStore.formatDecimal(ash)
+            matchedLabels.append("粗灰分")
+        }
+        if let moi = result.moisturePct {
+            moistureText = PetFeedingStore.formatDecimal(moi)
+            matchedLabels.append("水分")
+        }
+        if let kcal = result.kcalPer100g {
+            manualKcalText = PetFeedingStore.formatGrams(kcal)
+            matchedLabels.append("包装代谢能")
+        }
+
+        isDryMatterBasis = result.isDryMatterBasis
+
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let suggestedName = result.suggestedName {
+            name = suggestedName
+        }
+        if existingItem == nil {
+            if let suggestedSuitability = result.suggestedSuitability {
+                suitableFor = suggestedSuitability
+            }
+            if let suggestedCategory = result.suggestedCategory {
+                category = suggestedCategory
+            }
+        }
+
+        let summaryList = matchedLabels.joined(separator: "、")
+        let dmbHint = result.isDryMatterBasis ? "（检测到按干物质计，已自动开启折算）" : ""
+        ocrMessage = "已识别 \(summaryList)\(dmbHint)，请核对后保存"
+        ocrMessageIsError = false
     }
 
     private func saveAndClose() {

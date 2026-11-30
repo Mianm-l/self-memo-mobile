@@ -279,6 +279,7 @@ struct FoodItem: Identifiable, Codable, Equatable {
 
     // 模式 A：营养成分比例（%）
     var formulaType: RatioFormulaType
+    var isDryMatterBasis: Bool
     var proteinPct: Double
     var fatPct: Double
     var fiberPct: Double
@@ -302,6 +303,7 @@ struct FoodItem: Identifiable, Codable, Equatable {
         category: FoodCategory = .dry,
         mode: FoodCalculationMode = .ratio,
         formulaType: RatioFormulaType = .modifiedAtwater,
+        isDryMatterBasis: Bool = false,
         proteinPct: Double = 38.0,
         fatPct: Double = 18.0,
         fiberPct: Double = 3.0,
@@ -320,6 +322,7 @@ struct FoodItem: Identifiable, Codable, Equatable {
         self.category = category
         self.mode = mode
         self.formulaType = formulaType
+        self.isDryMatterBasis = isDryMatterBasis
         self.proteinPct = proteinPct
         self.fatPct = fatPct
         self.fiberPct = fiberPct
@@ -331,6 +334,28 @@ struct FoodItem: Identifiable, Codable, Equatable {
         self.servingLabel = servingLabel
         self.servingGrams = servingGrams
         self.note = note
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        suitableFor = try container.decode(FoodSuitability.self, forKey: .suitableFor)
+        category = try container.decode(FoodCategory.self, forKey: .category)
+        mode = try container.decode(FoodCalculationMode.self, forKey: .mode)
+        formulaType = try container.decode(RatioFormulaType.self, forKey: .formulaType)
+        isDryMatterBasis = try container.decodeIfPresent(Bool.self, forKey: .isDryMatterBasis) ?? false
+        proteinPct = try container.decode(Double.self, forKey: .proteinPct)
+        fatPct = try container.decode(Double.self, forKey: .fatPct)
+        fiberPct = try container.decode(Double.self, forKey: .fiberPct)
+        ashPct = try container.decode(Double.self, forKey: .ashPct)
+        moisturePct = try container.decode(Double.self, forKey: .moisturePct)
+        manualKcalPer100g = try container.decode(Double.self, forKey: .manualKcalPer100g)
+        directKcalPer100g = try container.decode(Double.self, forKey: .directKcalPer100g)
+        directCarbPct = try container.decode(Double.self, forKey: .directCarbPct)
+        servingLabel = try container.decode(String.self, forKey: .servingLabel)
+        servingGrams = try container.decode(Double.self, forKey: .servingGrams)
+        note = try container.decode(String.self, forKey: .note)
     }
 
     var nutrition: FoodNutritionSummary {
@@ -352,28 +377,51 @@ struct FoodItem: Identifiable, Codable, Equatable {
         let fib = Swift.max(0, fiberPct)
         let ash = Swift.max(0, ashPct)
         let moi = Swift.max(0, moisturePct)
-        let sum = p + f + fib + ash + moi
-        let nfe = Swift.max(0, 100.0 - sum)
-        let dryMatter = Swift.max(1.0, 100.0 - moi)
+
+        let sum: Double
+        let asFedProtein: Double
+        let asFedFat: Double
+        let asFedNFE: Double
+        let dmbProtein: Double
+        let dmbFat: Double
+
+        if isDryMatterBasis {
+            sum = p + f + fib + ash
+            let dmbNFE = Swift.max(0, 100.0 - sum)
+            let dmRatio = Swift.max(0.0, 100.0 - moi) / 100.0
+            asFedProtein = p * dmRatio
+            asFedFat = f * dmRatio
+            asFedNFE = dmbNFE * dmRatio
+            dmbProtein = p
+            dmbFat = f
+        } else {
+            sum = p + f + fib + ash + moi
+            asFedProtein = p
+            asFedFat = f
+            asFedNFE = Swift.max(0, 100.0 - sum)
+            let dryMatter = Swift.max(1.0, 100.0 - moi)
+            dmbProtein = (p / dryMatter) * 100.0
+            dmbFat = (f / dryMatter) * 100.0
+        }
 
         let kcal: Double
         switch formulaType {
         case .modifiedAtwater:
-            kcal = 3.5 * p + 8.5 * f + 3.5 * nfe
+            kcal = 3.5 * asFedProtein + 8.5 * asFedFat + 3.5 * asFedNFE
         case .standardAtwater:
-            kcal = 4.0 * p + 9.0 * f + 4.0 * nfe
+            kcal = 4.0 * asFedProtein + 9.0 * asFedFat + 4.0 * asFedNFE
         case .manualME:
             kcal = Swift.max(0, manualKcalPer100g)
         }
 
         return FoodNutritionSummary(
             kcalPer100g: kcal,
-            nfePct: nfe,
-            proteinPct: p,
-            fatPct: f,
-            carbPct: nfe,
-            dmbProteinPct: (p / dryMatter) * 100.0,
-            dmbFatPct: (f / dryMatter) * 100.0,
+            nfePct: asFedNFE,
+            proteinPct: asFedProtein,
+            fatPct: asFedFat,
+            carbPct: asFedNFE,
+            dmbProteinPct: dmbProtein,
+            dmbFatPct: dmbFat,
             pctSum: sum
         )
     }

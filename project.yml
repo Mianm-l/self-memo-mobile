@@ -31,6 +31,7 @@ targets:
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: 读取并修改你的提醒事项,在 App 与桌面小组件中展示今日待办
         INFOPLIST_KEY_NSRemindersUsageDescription: 读取并修改你的提醒事项,在 App 与桌面小组件中展示今日待办
+        INFOPLIST_KEY_NSCameraUsageDescription: 拍摄宠物食品包装袋成分表，离线识别粗蛋白、粗脂肪等营养成分比例
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.6.0"
         CURRENT_PROJECT_VERSION: "16"

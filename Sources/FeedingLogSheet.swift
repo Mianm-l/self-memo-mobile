@@ -246,10 +246,26 @@ struct FeedingLogSheet: View {
                     filterChip(.all, title: "全部")
                 }
                 Spacer()
-                Button("+ 新项目") {
-                    newFoodTarget = .create(defaultSpecies: activePet?.species)
+                Menu {
+                    Button {
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .camera)
+                    } label: {
+                        Label("拍照识别成分表", systemImage: "camera")
+                    }
+                    Button {
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .photoLibrary)
+                    } label: {
+                        Label("从相册选图识别", systemImage: "photo.on.rectangle")
+                    }
+                    Button {
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: nil)
+                    } label: {
+                        Label("手动新建", systemImage: "square.and.pencil")
+                    }
+                } label: {
+                    Text("+ 新项目")
+                        .font(.caption.weight(.semibold))
                 }
-                .font(.caption.weight(.semibold))
             }
 
             if candidateFoods.isEmpty {
@@ -258,8 +274,12 @@ struct FeedingLogSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("去添加") {
-                        newFoodTarget = .create(defaultSpecies: activePet?.species)
+                    Button("拍照录入") {
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .camera)
+                    }
+                    .font(.caption.weight(.semibold))
+                    Button("手动添加") {
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: nil)
                     }
                     .font(.caption.weight(.semibold))
                 }
