@@ -1,0 +1,2 @@
+/* 本地化桌面显示名(基础 plist 里为 ASCII 名,供 App ID 注册) */
+"CFBundleDisplayName" = "随手备忘";

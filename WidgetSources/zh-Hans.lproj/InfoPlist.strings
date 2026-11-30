@@ -1,0 +1,2 @@
+/* 本地化小组件显示名(基础 plist 里为 ASCII 名,供 App ID 注册) */
+"CFBundleDisplayName" = "今日待办";
