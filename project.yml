@@ -18,13 +18,14 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleName: MouseMemo
         INFOPLIST_KEY_CFBundleDisplayName: 随手备忘
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSRemindersUsageDescription: 读取你的提醒事项,在 App 与桌面小组件中展示今日待办
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.2.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.2.1"
+        CURRENT_PROJECT_VERSION: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   MemoWidget:
     type: app-extension
@@ -36,6 +37,7 @@ targets:
     info:
       path: WidgetSources/Info.plist
       properties:
+        CFBundleName: MouseMemo
         CFBundleDisplayName: 今日待办
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -44,8 +46,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.2.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.2.1"
+        CURRENT_PROJECT_VERSION: "4"
         SKIP_INSTALL: YES
 schemes:
   MouseMemo:
