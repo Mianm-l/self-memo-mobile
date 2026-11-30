@@ -38,9 +38,6 @@ targets:
       - Resources
       - path: Sources/TodoRowView.swift
       - path: Sources/RemindersStore.swift
-      - path: Sources/MemoActivityAttributes.swift
-      - path: Sources/MemoLiveActivityManager.swift
-      - path: Sources/ToggleLiveActivityIntent.swift
     info:
       path: WidgetSources/Info.plist
       properties:
