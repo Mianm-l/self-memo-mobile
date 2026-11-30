@@ -34,7 +34,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: 拍摄宠物食品包装袋成分表，离线识别粗蛋白、粗脂肪等营养成分比例
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.6.0"
-        CURRENT_PROJECT_VERSION: "17"
+        CURRENT_PROJECT_VERSION: "18"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   MemoWidget:
     type: app-extension
@@ -53,6 +53,8 @@ targets:
       properties:
         CFBundleName: MouseMemo
         CFBundleDisplayName: MouseMemo
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
         NSRemindersFullAccessUsageDescription: 读取并修改你的提醒事项,在桌面/锁屏小组件与实时活动中同步今日待办
         NSRemindersUsageDescription: 读取并修改你的提醒事项,在桌面/锁屏小组件与实时活动中同步今日待办
     entitlements:
@@ -65,7 +67,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.6.0"
-        CURRENT_PROJECT_VERSION: "17"
+        CURRENT_PROJECT_VERSION: "18"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:
