@@ -37,7 +37,7 @@ struct MemoWidgetView: View {
     private var widgetContent: some View {
         if family == .accessoryRectangular {
             lockScreenView
-        } else if family == .systemExtraLarge && entry.isRenderable {
+        } else if family == .systemExtraLarge && isRenderable {
             extraLargeView
         } else {
             homeScreenView
