@@ -16,7 +16,7 @@ struct TodoRowView: View {
         let circleSize: CGFloat = lockScreen ? 11 : (compact ? 13 : (liveActivity ? 15 : 18))
         let lineWidth: CGFloat = lockScreen ? 1.1 : (compact ? 1.2 : 1.5)
         let checkFontSize: CGFloat = lockScreen ? 6.5 : (compact ? 7 : (liveActivity ? 8.5 : 10))
-        let titleFont: Font = lockScreen ? .system(size: 11.5) : (compact ? .system(size: 11.5) : (liveActivity ? .system(size: 13.5) : .body))
+        let titleFont: Font = (lockScreen || compact) ? .system(size: 12) : .system(size: 14)
         let spacing: CGFloat = (lockScreen || compact) ? 5 : (liveActivity ? 7 : 8)
 
         HStack(alignment: .top, spacing: spacing) {

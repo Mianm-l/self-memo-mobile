@@ -52,12 +52,12 @@ struct MemoWidgetView: View {
                 .fill(entry.listColor)
                 .frame(width: 10, height: 10)
             Text(entry.listName)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14))
                 .lineLimit(1)
             Spacer()
             if !entry.pending.isEmpty {
                 Text("\(entry.pending.count)")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
@@ -69,7 +69,7 @@ struct MemoWidgetView: View {
     @ViewBuilder
     private func columnHeader(_ title: String, count: Int, icon: String, tint: Color) -> some View {
         Label("\(title) \(count)", systemImage: icon)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 14))
             .foregroundStyle(tint)
     }
 
@@ -82,7 +82,7 @@ struct MemoWidgetView: View {
                     .font(.system(size: 22))
                     .foregroundStyle(.secondary)
                 Text("打开随手备忘\n授权提醒事项")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
@@ -93,7 +93,7 @@ struct MemoWidgetView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(.green)
                 Text("今天没有待办")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,7 +123,7 @@ struct MemoWidgetView: View {
                 let total = entry.pending.count + entry.completed.count
                 if total > maxRows {
                     Text("还有 \(total - maxRows) 项")
-                        .font(.system(size: 10))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -187,7 +187,7 @@ struct MemoWidgetView: View {
                     }
                     if shownPending.isEmpty {
                         Text("待办已清空")
-                            .font(.system(size: 13))
+                            .font(.system(size: 14))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -203,7 +203,7 @@ struct MemoWidgetView: View {
                     }
                     if shownCompleted.isEmpty {
                         Text("暂无已完成")
-                            .font(.system(size: 13))
+                            .font(.system(size: 14))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -227,18 +227,18 @@ struct MemoWidgetView: View {
         if entry.needsAuth {
             VStack(alignment: .leading, spacing: 2) {
                 Text("随手备忘")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12))
                 Text("打开 App 授权提醒事项")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else if entry.pending.isEmpty && entry.completed.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.listName)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12))
                 Label("今天没有待办", systemImage: "checkmark.circle")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -246,11 +246,11 @@ struct MemoWidgetView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(entry.listName)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 12))
                         .lineLimit(1)
                     Spacer()
                     Text(entry.pending.isEmpty ? "已清空" : "\(entry.pending.count)待办")
-                        .font(.system(size: 10))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
                 let shownPending = Array(entry.pending.prefix(maxRows))
