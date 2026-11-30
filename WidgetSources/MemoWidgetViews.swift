@@ -30,8 +30,10 @@ struct MemoWidgetView: View {
             lockScreenView
         } else if family == .systemExtraLarge && isRenderable {
             extraLargeView
+        } else if family == .systemExtraLargePortrait && isRenderable {
+            singleColumnView(maxRows: 16)
         } else if family == .systemLarge && isRenderable {
-            largeView
+            singleColumnView(maxRows: 10)
         } else {
             homeScreenView
         }
@@ -132,12 +134,12 @@ struct MemoWidgetView: View {
         }
     }
 
-    /// 大号:舒适单列,最多 10 行
-    private var largeView: some View {
+    /// 大号/特大竖版:舒适单列
+    private func singleColumnView(maxRows: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             headerView
             Divider()
-            let shownPending = Array(entry.pending.prefix(10))
+            let shownPending = Array(entry.pending.prefix(maxRows))
             ForEach(shownPending, id: \.itemID) { item in
                 Button(intent: toggleIntent(item, completed: true)) {
                     TodoRowView(
@@ -147,7 +149,7 @@ struct MemoWidgetView: View {
                 }
                 .buttonStyle(.plain)
             }
-            let remainingSlots = 10 - shownPending.count
+            let remainingSlots = maxRows - shownPending.count
             if remainingSlots > 0 {
                 ForEach(entry.completed.prefix(remainingSlots), id: \.itemID) { item in
                     Button(intent: toggleIntent(item, completed: false)) {
@@ -157,8 +159,8 @@ struct MemoWidgetView: View {
                 }
             }
             let total = entry.pending.count + entry.completed.count
-            if total > 10 {
-                Text("还有 \(total - 10) 项")
+            if total > maxRows {
+                Text("还有 \(total - maxRows) 项")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }

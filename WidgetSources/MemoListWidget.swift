@@ -87,7 +87,7 @@ struct MemoListWidget: Widget {
         }
         .configurationDisplayName("今日待办")
         .description("显示提醒事项里当天的待办和已完成,可添加到桌面与锁屏并直接勾选")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .systemExtraLargePortrait, .accessoryRectangular])
         // 允许系统在透明(Clear)外观下剥掉组件背景,套用 Liquid Glass 材质
         .containerBackgroundRemovable(true)
     }
