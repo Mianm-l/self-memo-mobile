@@ -20,15 +20,7 @@ struct MemoWidgetView: View {
     }
 
     var body: some View {
-        Group {
-            if family == .accessoryRectangular {
-                lockScreenView
-            } else if family == .systemExtraLarge && entry.isRenderable {
-                extraLargeView
-            } else {
-                homeScreenView
-            }
-        }
+        widgetContent
         .containerBackground(for: .widget) {
             if family == .accessoryRectangular {
                 Color.clear
@@ -39,6 +31,17 @@ struct MemoWidgetView: View {
             }
         }
         .widgetURL(URL(string: "reminders://"))
+    }
+
+    @ViewBuilder
+    private var widgetContent: some View {
+        if family == .accessoryRectangular {
+            lockScreenView
+        } else if family == .systemExtraLarge && entry.isRenderable {
+            extraLargeView
+        } else {
+            homeScreenView
+        }
     }
 
     /// @Parameter 参数需默认构造后逐个赋值
