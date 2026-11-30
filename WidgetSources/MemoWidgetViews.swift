@@ -5,7 +5,13 @@ struct MemoWidgetView: View {
     let entry: MemoEntry
     @Environment(\.widgetFamily) private var family
 
-    private var maxRows: Int { family == .systemMedium ? 8 : 4 }
+    private var maxRows: Int {
+        switch family {
+        case .systemLarge: return 14
+        case .systemMedium: return 8
+        default: return 4
+        }
+    }
 
     var body: some View {
         Group {
@@ -34,16 +40,10 @@ struct MemoWidgetView: View {
                 content
             }
         }
-        .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        .containerBackground(for: .widget) {
+            entry.style == .transparent ? Color.clear : Color(uiColor: .systemBackground)
+        }
         .widgetURL(URL(string: "reminders://"))
-    }
-
-    /// @Parameter 参数需默认构造后逐个赋值
-    private func toggleIntent(_ item: ReminderItem, completed: Bool) -> ToggleReminderIntent {
-        let intent = ToggleReminderIntent()
-        intent.itemID = item.itemID
-        intent.setCompleted = completed
-        return intent
     }
 
     @ViewBuilder
@@ -91,5 +91,13 @@ struct MemoWidgetView: View {
         }
         .padding(4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// @Parameter 参数需默认构造后逐个赋值
+    private func toggleIntent(_ item: ReminderItem, completed: Bool) -> ToggleReminderIntent {
+        let intent = ToggleReminderIntent()
+        intent.itemID = item.itemID
+        intent.setCompleted = completed
+        return intent
     }
 }

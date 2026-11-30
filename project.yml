@@ -13,6 +13,7 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - Resources
     dependencies:
       - target: MemoWidget
     settings:
@@ -25,8 +26,8 @@ targets:
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: 读取并修改你的提醒事项,在 App 与桌面小组件中展示今日待办
         INFOPLIST_KEY_NSRemindersUsageDescription: 读取并修改你的提醒事项,在 App 与桌面小组件中展示今日待办
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.2.3"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.3.0"
+        CURRENT_PROJECT_VERSION: "7"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   MemoWidget:
     type: app-extension
@@ -49,8 +50,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.2.2"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.3.0"
+        CURRENT_PROJECT_VERSION: "7"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:

@@ -9,6 +9,7 @@ struct MemoEntry: TimelineEntry {
     let pending: [ReminderItem]
     let completed: [ReminderItem]
     let needsAuth: Bool
+    let style: WidgetBackgroundStyle
 
     static func sample(family: WidgetFamily) -> MemoEntry {
         .init(
@@ -20,7 +21,8 @@ struct MemoEntry: TimelineEntry {
                 ReminderItem(itemID: "sample-pending-2", title: "准备周报", dueDate: nil),
             ],
             completed: [ReminderItem(itemID: "sample-completed-1", title: "晨会", dueDate: nil)],
-            needsAuth: false)
+            needsAuth: false,
+            style: .card)
     }
 }
 
@@ -47,7 +49,8 @@ struct MemoProvider: AppIntentTimelineProvider {
                 listName: configuration.list?.name ?? "全部",
                 listColor: .blue,
                 pending: [], completed: [],
-                needsAuth: true)
+                needsAuth: true,
+                style: configuration.style)
         }
         do {
             let groups = try await RemindersStore.fetchTodayGroups(
@@ -61,14 +64,16 @@ struct MemoProvider: AppIntentTimelineProvider {
                 listColor: group.color,
                 pending: group.pending,
                 completed: group.completed,
-                needsAuth: false)
+                needsAuth: false,
+                style: configuration.style)
         } catch {
             return .init(
                 date: .now,
                 listName: configuration.list?.name ?? "全部",
                 listColor: .blue,
                 pending: [], completed: [],
-                needsAuth: false)
+                needsAuth: false,
+                style: configuration.style)
         }
     }
 }
@@ -80,6 +85,6 @@ struct MemoListWidget: Widget {
         }
         .configurationDisplayName("今日待办")
         .description("显示提醒事项里当天的待办和已完成,可按分类分别添加小组件")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
