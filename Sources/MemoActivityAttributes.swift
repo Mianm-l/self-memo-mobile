@@ -7,12 +7,24 @@ struct MemoActivityAttributes: ActivityAttributes {
         let title: String
         let done: Bool
         let colorHex: String
+        let timeTag: String?
+        let isOverdue: Bool
 
         var id: String { itemID }
     }
 
+    struct CategoryStat: Codable, Hashable, Identifiable {
+        let listID: String
+        let name: String
+        let colorHex: String
+        let pendingCount: Int
+
+        var id: String { listID }
+    }
+
     struct ContentState: Codable, Hashable {
         let rows: [TaskRow]
+        let stats: [CategoryStat]
         let pendingCount: Int
         let completedCount: Int
         let updatedAt: Date

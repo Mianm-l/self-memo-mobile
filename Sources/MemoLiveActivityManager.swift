@@ -78,7 +78,9 @@ enum MemoLiveActivityManager {
                 itemID: $0.itemID,
                 title: String($0.title.prefix(maxTitleLength)),
                 done: false,
-                colorHex: $0.colorHex)
+                colorHex: $0.colorHex,
+                timeTag: $0.timeTag,
+                isOverdue: $0.isOverdue)
         }
         let remaining = maxDisplayRows - shownPending.count
         let shownCompleted: [MemoActivityAttributes.TaskRow] = remaining > 0
@@ -87,13 +89,26 @@ enum MemoLiveActivityManager {
                     itemID: $0.itemID,
                     title: String($0.title.prefix(maxTitleLength)),
                     done: true,
-                    colorHex: $0.colorHex)
+                    colorHex: $0.colorHex,
+                    timeTag: nil,
+                    isOverdue: false)
             }
             : []
+
+        let activeGroups = summary.groups.filter { !$0.pending.isEmpty || !$0.completed.isEmpty }
+        let statSource = activeGroups.isEmpty ? summary.groups : activeGroups
+        let stats = statSource.prefix(4).map {
+            MemoActivityAttributes.CategoryStat(
+                listID: $0.listID,
+                name: $0.listName,
+                colorHex: $0.colorHex,
+                pendingCount: $0.pending.count)
+        }
 
         let attributes = MemoActivityAttributes(listID: listID, listName: summary.listName)
         let state = MemoActivityAttributes.ContentState(
             rows: shownPending + shownCompleted,
+            stats: stats,
             pendingCount: summary.pending.count,
             completedCount: summary.completed.count,
             updatedAt: Date())

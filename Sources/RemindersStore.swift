@@ -6,17 +6,44 @@ struct ReminderItem: Sendable {
     let itemID: String
     let title: String
     let dueDate: Date?
+    let hasDueTime: Bool
+    let isOverdue: Bool
+    let listName: String
     let colorHex: String
 
-    init(itemID: String, title: String, dueDate: Date?, colorHex: String = "#007AFF") {
+    init(
+        itemID: String,
+        title: String,
+        dueDate: Date?,
+        hasDueTime: Bool = false,
+        isOverdue: Bool = false,
+        listName: String = "",
+        colorHex: String = "#2563EB"
+    ) {
         self.itemID = itemID
         self.title = title
         self.dueDate = dueDate
+        self.hasDueTime = hasDueTime
+        self.isOverdue = isOverdue
+        self.listName = listName
         self.colorHex = colorHex
     }
 
     var color: Color {
         Color(hex: colorHex)
+    }
+
+    var timeTag: String? {
+        guard let dueDate else { return nil }
+        let dayStart = Calendar.current.startOfDay(for: Date())
+        if dueDate < dayStart {
+            return "已逾期"
+        }
+        guard hasDueTime else { return nil }
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: dueDate)
+        guard let hour = comps.hour, let minute = comps.minute else { return nil }
+        let hm = String(format: "%02d:%02d", hour, minute)
+        return isOverdue ? "逾期 \(hm)" : hm
     }
 }
 
@@ -24,6 +51,7 @@ struct ReminderGroup {
     let listName: String
     let listID: String
     let color: Color
+    let colorHex: String
     var pending: [ReminderItem]
     var completed: [ReminderItem]
 }
@@ -33,6 +61,7 @@ struct TodaySummary {
     let listColor: Color
     let pending: [ReminderItem]
     let completed: [ReminderItem]
+    let groups: [ReminderGroup]
 }
 
 extension CGColor {
@@ -41,7 +70,7 @@ extension CGColor {
               let converted = converted(to: srgb, intent: .defaultIntent, options: nil),
               let comps = converted.components,
               comps.count >= 3 else {
-            return "#007AFF"
+            return "#2563EB"
         }
         let r = Int((min(max(comps[0], 0), 1) * 255).rounded())
         let g = Int((min(max(comps[1], 0), 1) * 255).rounded())
@@ -95,7 +124,7 @@ enum RemindersStore {
     static func reminderLists() -> [(id: String, name: String)] {
         let store = EKEventStore()
         return store.calendars(for: .reminder)
-            .map { ($0.calendarIdentifier, $0.title) }
+            .map { ($0.calendarIdentifier, $0.title.isEmpty ? "未命名分类" : $0.title) }
     }
 
     static func reminderListID(named name: String?) -> String? {
@@ -124,7 +153,7 @@ enum RemindersStore {
             .filter { listID == nil || $0.calendarIdentifier == listID }
         guard !calendars.isEmpty else {
             return includeEmpty
-                ? [ReminderGroup(listName: "全部", listID: "", color: Color(UIColor.systemBlue), pending: [], completed: [])]
+                ? [ReminderGroup(listName: "全部", listID: "", color: Color(UIColor.systemBlue), colorHex: "#2563EB", pending: [], completed: [])]
                 : []
         }
 
@@ -136,11 +165,14 @@ enum RemindersStore {
         }
 
         let calendar = Calendar.current
-        let dayStart = calendar.startOfDay(for: Date())
+        let now = Date()
+        let dayStart = calendar.startOfDay(for: now)
         let dayEnd = calendar.date(byAdding: DateComponents(day: 1, second: -1), to: dayStart) ?? dayStart
 
-        let hexByList = Dictionary(uniqueKeysWithValues: calendars.map {
-            ($0.calendarIdentifier, $0.cgColor?.srgbHex ?? "#007AFF")
+        let metaByList = Dictionary(uniqueKeysWithValues: calendars.map { cal in
+            let title = cal.title.isEmpty ? "未命名分类" : cal.title
+            let hex = cal.cgColor?.srgbHex ?? "#2563EB"
+            return (cal.calendarIdentifier, (title: title, hex: hex))
         })
 
         struct Bucket {
@@ -151,44 +183,57 @@ enum RemindersStore {
 
         for reminder in reminders {
             let list = reminder.calendar?.calendarIdentifier ?? ""
+            let meta = metaByList[list] ?? (title: "未命名分类", hex: "#2563EB")
+            let dueDate = reminder.dueDateComponents?.date
+            let hasDueTime = reminder.dueDateComponents?.hour != nil
+            let overdue = !reminder.isCompleted && (dueDate.map { hasDueTime ? ($0 < now) : ($0 < dayStart) } ?? false)
             let item = ReminderItem(
                 itemID: reminder.calendarItemIdentifier,
                 title: reminder.title ?? "",
-                dueDate: reminder.dueDateComponents?.date,
-                colorHex: hexByList[list] ?? "#007AFF")
+                dueDate: dueDate,
+                hasDueTime: hasDueTime,
+                isOverdue: overdue,
+                listName: meta.title,
+                colorHex: meta.hex)
+
             if reminder.isCompleted {
-                let when = reminder.completionDate ?? reminder.dueDateComponents?.date ?? dayStart
+                let when = reminder.completionDate ?? dueDate ?? dayStart
                 if when >= dayStart && when <= dayEnd {
                     byList[list, default: Bucket()].completed.append((when, item))
                 }
-            } else if let due = item.dueDate, due <= dayEnd {
+            } else if let due = dueDate, due <= dayEnd {
                 byList[list, default: Bucket()].pending.append(item)
             }
         }
 
         return calendars.compactMap { ekCalendar in
             let id = ekCalendar.calendarIdentifier
+            let meta = metaByList[id] ?? (title: "未命名分类", hex: "#2563EB")
+            let color = Color(hex: meta.hex)
             if let bucket = byList[id] {
                 let pending = bucket.pending.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
                 let completed = bucket.completed.sorted { $0.0 < $1.0 }.map(\.1)
                 return ReminderGroup(
-                    listName: ekCalendar.title.isEmpty ? "未命名分类" : ekCalendar.title,
+                    listName: meta.title,
                     listID: id,
-                    color: Color(cgColor: ekCalendar.cgColor ?? UIColor.systemBlue.cgColor),
+                    color: color,
+                    colorHex: meta.hex,
                     pending: pending,
                     completed: completed)
             }
             return includeEmpty
                 ? ReminderGroup(
-                    listName: ekCalendar.title.isEmpty ? "未命名分类" : ekCalendar.title,
+                    listName: meta.title,
                     listID: id,
-                    color: Color(cgColor: ekCalendar.cgColor ?? UIColor.systemBlue.cgColor),
-                    pending: [], completed: [])
+                    color: color,
+                    colorHex: meta.hex,
+                    pending: [],
+                    completed: [])
                 : nil
         }
     }
 
-    /// 供小组件与实时活动使用:listID 为 nil 时合并全部分类,否则返回指定分类
+    /// 供小组件与实时活动使用:listID 为 nil 时合并全部分类并保留各分组明细,否则返回指定分类
     static func fetchTodaySummary(listID: String? = nil) async throws -> TodaySummary {
         let groups = try await fetchTodayGroups(listID: listID, includeEmpty: true)
         if listID != nil, let group = groups.first {
@@ -196,15 +241,17 @@ enum RemindersStore {
                 listName: group.listName,
                 listColor: group.color,
                 pending: group.pending,
-                completed: group.completed)
+                completed: group.completed,
+                groups: groups)
         }
         let mergedPending = groups.flatMap(\.pending)
             .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
         let mergedCompleted = groups.flatMap(\.completed)
         return TodaySummary(
             listName: "全部",
-            listColor: Color(UIColor.systemBlue),
+            listColor: Color(hex: "#2563EB"),
             pending: mergedPending,
-            completed: mergedCompleted)
+            completed: mergedCompleted,
+            groups: groups)
     }
 }
