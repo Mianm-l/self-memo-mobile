@@ -1,0 +1,593 @@
+import Foundation
+import SwiftUI
+
+/// 宠物品种大类（猫 / 狗）
+enum PetSpecies: String, Codable, CaseIterable, Identifiable {
+    case cat
+    case dog
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .cat: return "猫咪"
+        case .dog: return "狗狗"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .cat: return "猫"
+        case .dog: return "狗"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .cat: return "🐱"
+        case .dog: return "🐶"
+        }
+    }
+
+    var defaultMERFactor: Double {
+        switch self {
+        case .cat: return 1.2
+        case .dog: return 1.6
+        }
+    }
+
+    var merFactorPresets: [MERFactorPreset] {
+        switch self {
+        case .cat:
+            return [
+                MERFactorPreset(factor: 0.8, label: "0.8× 减重期猫"),
+                MERFactorPreset(factor: 1.0, label: "1.0× 室内低活跃绝育猫"),
+                MERFactorPreset(factor: 1.2, label: "1.2× 正常成年绝育猫"),
+                MERFactorPreset(factor: 1.4, label: "1.4× 未绝育成年猫"),
+                MERFactorPreset(factor: 2.0, label: "2.0× 幼猫成长期"),
+            ]
+        case .dog:
+            return [
+                MERFactorPreset(factor: 1.0, label: "1.0× 减重期犬"),
+                MERFactorPreset(factor: 1.4, label: "1.4× 室内低活跃/老年犬"),
+                MERFactorPreset(factor: 1.6, label: "1.6× 已绝育成年犬"),
+                MERFactorPreset(factor: 1.8, label: "1.8× 未绝育成年犬"),
+                MERFactorPreset(factor: 2.2, label: "2.2× 幼犬/高活跃犬"),
+            ]
+        }
+    }
+
+    /// 静息能量需求 RER = 70 × 体重(kg)^0.75
+    static func calculateRER(weightKg: Double) -> Double {
+        let safeWeight = Swift.max(0.1, weightKg)
+        return 70.0 * pow(safeWeight, 0.75)
+    }
+
+    /// 维持能量需求 MER = RER × 生理阶段系数
+    static func calculateMER(weightKg: Double, factor: Double) -> Double {
+        calculateRER(weightKg: weightKg) * Swift.max(0.5, factor)
+    }
+}
+
+struct MERFactorPreset: Identifiable, Hashable {
+    let factor: Double
+    let label: String
+    var id: Double { factor }
+}
+
+/// 宠物档案
+struct PetProfile: Identifiable, Codable, Equatable {
+    var id: UUID
+    var name: String
+    var species: PetSpecies
+    var weightKg: Double
+    var merFactor: Double
+    var dailyTargetKcal: Double
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        species: PetSpecies,
+        weightKg: Double,
+        merFactor: Double? = nil,
+        dailyTargetKcal: Double? = nil
+    ) {
+        let resolvedFactor = merFactor ?? species.defaultMERFactor
+        self.id = id
+        self.name = name
+        self.species = species
+        self.weightKg = weightKg
+        self.merFactor = resolvedFactor
+        self.dailyTargetKcal = dailyTargetKcal ?? PetSpecies.calculateMER(weightKg: weightKg, factor: resolvedFactor).rounded()
+    }
+}
+
+/// 每日餐次分组：早 / 中 / 晚 / 加餐
+enum MealSlot: String, Codable, CaseIterable, Identifiable {
+    case breakfast
+    case lunch
+    case dinner
+    case snack
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .breakfast: return "早餐"
+        case .lunch: return "午餐"
+        case .dinner: return "晚餐"
+        case .snack: return "加餐"
+        }
+    }
+
+    var colorHex: String {
+        switch self {
+        case .breakfast: return "#F59E0B"
+        case .lunch: return "#10B981"
+        case .dinner: return "#2563EB"
+        case .snack: return "#8B5CF6"
+        }
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+
+    static var mainMeals: [MealSlot] {
+        [.breakfast, .lunch, .dinner]
+    }
+}
+
+/// 进食项目适用物种
+enum FoodSuitability: String, Codable, CaseIterable, Identifiable {
+    case cat
+    case dog
+    case both
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .cat: return "猫用"
+        case .dog: return "狗用"
+        case .both: return "猫狗通用"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .cat: return "🐱"
+        case .dog: return "🐶"
+        case .both: return "🐾"
+        }
+    }
+
+    func matches(_ species: PetSpecies) -> Bool {
+        switch self {
+        case .both: return true
+        case .cat: return species == .cat
+        case .dog: return species == .dog
+        }
+    }
+}
+
+/// 进食项目分类
+enum FoodCategory: String, Codable, CaseIterable, Identifiable {
+    case dry
+    case wet
+    case freeze
+    case single
+    case treat
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .dry: return "干粮/烘焙"
+        case .wet: return "罐头/湿粮"
+        case .freeze: return "冻干"
+        case .single: return "单一原料"
+        case .treat: return "零食/营养品"
+        }
+    }
+
+    var colorHex: String {
+        switch self {
+        case .dry: return "#2563EB"
+        case .wet: return "#10B981"
+        case .freeze: return "#8B5CF6"
+        case .single: return "#F59E0B"
+        case .treat: return "#EC4899"
+        }
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+}
+
+/// 热量计算方式：按营养比例换算 vs 单一原料克重直算
+enum FoodCalculationMode: String, Codable, CaseIterable, Identifiable {
+    case ratio
+    case single
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .ratio: return "按营养比例计算"
+        case .single: return "单一原料直算"
+        }
+    }
+
+    var badgeLabel: String {
+        switch self {
+        case .ratio: return "比例换算"
+        case .single: return "单一原料"
+        }
+    }
+}
+
+/// 营养比例推算热量所用系数公式
+enum RatioFormulaType: String, Codable, CaseIterable, Identifiable {
+    case modifiedAtwater
+    case standardAtwater
+    case manualME
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .modifiedAtwater: return "改良阿特沃特 3.5/8.5/3.5"
+        case .standardAtwater: return "标准阿特沃特 4/9/4"
+        case .manualME: return "包装实标 ME 覆盖"
+        }
+    }
+
+    var shortBadge: String {
+        switch self {
+        case .modifiedAtwater: return "比例3.5/8.5/3.5"
+        case .standardAtwater: return "标准4/9/4"
+        case .manualME: return "实标ME"
+        }
+    }
+}
+
+/// 食物每 100g 的营养推算结果
+struct FoodNutritionSummary: Equatable {
+    let kcalPer100g: Double
+    let nfePct: Double
+    let proteinPct: Double
+    let fatPct: Double
+    let carbPct: Double
+    let dmbProteinPct: Double
+    let dmbFatPct: Double
+    let pctSum: Double
+
+    var hasPercentOverflow: Bool {
+        pctSum > 100.001
+    }
+}
+
+/// 设定的进食项目
+struct FoodItem: Identifiable, Codable, Equatable {
+    var id: UUID
+    var name: String
+    var suitableFor: FoodSuitability
+    var category: FoodCategory
+    var mode: FoodCalculationMode
+
+    // 模式 A：营养成分比例（%）
+    var formulaType: RatioFormulaType
+    var proteinPct: Double
+    var fatPct: Double
+    var fiberPct: Double
+    var ashPct: Double
+    var moisturePct: Double
+    var manualKcalPer100g: Double
+
+    // 模式 B：单一原料（每 100g 热量 + 可选宏量）
+    var directKcalPer100g: Double
+    var directCarbPct: Double
+
+    // 快捷份量与备注
+    var servingLabel: String
+    var servingGrams: Double
+    var note: String
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        suitableFor: FoodSuitability = .both,
+        category: FoodCategory = .dry,
+        mode: FoodCalculationMode = .ratio,
+        formulaType: RatioFormulaType = .modifiedAtwater,
+        proteinPct: Double = 38.0,
+        fatPct: Double = 18.0,
+        fiberPct: Double = 3.0,
+        ashPct: Double = 8.0,
+        moisturePct: Double = 10.0,
+        manualKcalPer100g: Double = 380.0,
+        directKcalPer100g: Double = 133.0,
+        directCarbPct: Double = 0.0,
+        servingLabel: String = "",
+        servingGrams: Double = 0.0,
+        note: String = ""
+    ) {
+        self.id = id
+        self.name = name
+        self.suitableFor = suitableFor
+        self.category = category
+        self.mode = mode
+        self.formulaType = formulaType
+        self.proteinPct = proteinPct
+        self.fatPct = fatPct
+        self.fiberPct = fiberPct
+        self.ashPct = ashPct
+        self.moisturePct = moisturePct
+        self.manualKcalPer100g = manualKcalPer100g
+        self.directKcalPer100g = directKcalPer100g
+        self.directCarbPct = directCarbPct
+        self.servingLabel = servingLabel
+        self.servingGrams = servingGrams
+        self.note = note
+    }
+
+    var nutrition: FoodNutritionSummary {
+        if mode == .single {
+            return FoodNutritionSummary(
+                kcalPer100g: Swift.max(0, directKcalPer100g),
+                nfePct: Swift.max(0, directCarbPct),
+                proteinPct: Swift.max(0, proteinPct),
+                fatPct: Swift.max(0, fatPct),
+                carbPct: Swift.max(0, directCarbPct),
+                dmbProteinPct: 0,
+                dmbFatPct: 0,
+                pctSum: 0
+            )
+        }
+
+        let p = Swift.max(0, proteinPct)
+        let f = Swift.max(0, fatPct)
+        let fib = Swift.max(0, fiberPct)
+        let ash = Swift.max(0, ashPct)
+        let moi = Swift.max(0, moisturePct)
+        let sum = p + f + fib + ash + moi
+        let nfe = Swift.max(0, 100.0 - sum)
+        let dryMatter = Swift.max(1.0, 100.0 - moi)
+
+        let kcal: Double
+        switch formulaType {
+        case .modifiedAtwater:
+            kcal = 3.5 * p + 8.5 * f + 3.5 * nfe
+        case .standardAtwater:
+            kcal = 4.0 * p + 9.0 * f + 4.0 * nfe
+        case .manualME:
+            kcal = Swift.max(0, manualKcalPer100g)
+        }
+
+        return FoodNutritionSummary(
+            kcalPer100g: kcal,
+            nfePct: nfe,
+            proteinPct: p,
+            fatPct: f,
+            carbPct: nfe,
+            dmbProteinPct: (p / dryMatter) * 100.0,
+            dmbFatPct: (f / dryMatter) * 100.0,
+            pctSum: sum
+        )
+    }
+
+    func intake(forGrams grams: Double) -> (kcal: Double, proteinG: Double, fatG: Double, carbG: Double) {
+        let factor = Swift.max(0, grams) / 100.0
+        let nut = nutrition
+        return (
+            kcal: nut.kcalPer100g * factor,
+            proteinG: nut.proteinPct * factor,
+            fatG: nut.fatPct * factor,
+            carbG: nut.carbPct * factor
+        )
+    }
+}
+
+/// 常见水煮/蒸制单一原料快捷模板
+struct SingleIngredientTemplate: Identifiable {
+    let id: String
+    let name: String
+    let suitableFor: FoodSuitability
+    let kcalPer100g: Double
+    let proteinPct: Double
+    let fatPct: Double
+    let carbPct: Double
+    let servingLabel: String
+    let servingGrams: Double
+    let note: String
+
+    static let presets: [SingleIngredientTemplate] = [
+        SingleIngredientTemplate(
+            id: "boiled-chicken",
+            name: "水煮鸡胸肉",
+            suitableFor: .both,
+            kcalPer100g: 133,
+            proteinPct: 24.6,
+            fatPct: 3.1,
+            carbPct: 0,
+            servingLabel: "1小份",
+            servingGrams: 40,
+            note: "熟重·去水称重"
+        ),
+        SingleIngredientTemplate(
+            id: "boiled-basa",
+            name: "水煮巴沙鱼",
+            suitableFor: .both,
+            kcalPer100g: 91,
+            proteinPct: 18.5,
+            fatPct: 1.5,
+            carbPct: 0,
+            servingLabel: "1块",
+            servingGrams: 50,
+            note: "无刺低脂白肉鱼"
+        ),
+        SingleIngredientTemplate(
+            id: "boiled-salmon",
+            name: "水煮三文鱼",
+            suitableFor: .both,
+            kcalPer100g: 206,
+            proteinPct: 22.1,
+            fatPct: 12.4,
+            carbPct: 0,
+            servingLabel: "1块",
+            servingGrams: 30,
+            note: "富含Omega-3"
+        ),
+        SingleIngredientTemplate(
+            id: "boiled-duck",
+            name: "水煮鸭胸肉",
+            suitableFor: .both,
+            kcalPer100g: 155,
+            proteinPct: 22.0,
+            fatPct: 6.5,
+            carbPct: 0,
+            servingLabel: "1小份",
+            servingGrams: 40,
+            note: "低敏肉类·熟重"
+        ),
+        SingleIngredientTemplate(
+            id: "boiled-beef",
+            name: "水煮瘦牛肉",
+            suitableFor: .both,
+            kcalPer100g: 150,
+            proteinPct: 26.0,
+            fatPct: 4.5,
+            carbPct: 0,
+            servingLabel: "1小份",
+            servingGrams: 50,
+            note: "去筋膜瘦肉·熟重"
+        ),
+        SingleIngredientTemplate(
+            id: "steamed-yolk",
+            name: "熟蛋黄",
+            suitableFor: .both,
+            kcalPer100g: 328,
+            proteinPct: 15.2,
+            fatPct: 28.2,
+            carbPct: 3.4,
+            servingLabel: "1颗",
+            servingGrams: 18,
+            note: "1颗约18g"
+        ),
+        SingleIngredientTemplate(
+            id: "steamed-sweet-potato",
+            name: "蒸地瓜",
+            suitableFor: .both,
+            kcalPer100g: 86,
+            proteinPct: 1.6,
+            fatPct: 0.1,
+            carbPct: 20.1,
+            servingLabel: "1小块",
+            servingGrams: 30,
+            note: "熟制薯类碳水"
+        ),
+        SingleIngredientTemplate(
+            id: "steamed-pumpkin",
+            name: "蒸南瓜",
+            suitableFor: .both,
+            kcalPer100g: 26,
+            proteinPct: 1.0,
+            fatPct: 0.1,
+            carbPct: 6.5,
+            servingLabel: "1勺",
+            servingGrams: 30,
+            note: "膳食纤维"
+        ),
+        SingleIngredientTemplate(
+            id: "boiled-broccoli",
+            name: "水煮西兰花",
+            suitableFor: .dog,
+            kcalPer100g: 34,
+            proteinPct: 2.8,
+            fatPct: 0.4,
+            carbPct: 6.6,
+            servingLabel: "1小份",
+            servingGrams: 25,
+            note: "蔬菜纤维"
+        ),
+    ]
+
+    func toFoodItem() -> FoodItem {
+        FoodItem(
+            name: name,
+            suitableFor: suitableFor,
+            category: .single,
+            mode: .single,
+            proteinPct: proteinPct,
+            fatPct: fatPct,
+            directKcalPer100g: kcalPer100g,
+            directCarbPct: carbPct,
+            servingLabel: servingLabel,
+            servingGrams: servingGrams,
+            note: note
+        )
+    }
+}
+
+/// 单条进食记录（记录时快照热量与营养密度，后续修改配方不影响历史数据）
+struct FeedingLogEntry: Identifiable, Codable, Equatable {
+    var id: UUID
+    var petID: UUID
+    var dayKey: String
+    var mealSlot: MealSlot
+    var foodID: UUID
+    var foodName: String
+    var mode: FoodCalculationMode
+    var category: FoodCategory
+    var kcalPer100g: Double
+    var proteinPct: Double
+    var fatPct: Double
+    var carbPct: Double
+    var grams: Double
+    var note: String
+    var createdAt: Date
+
+    var kcal: Double {
+        kcalPer100g * grams / 100.0
+    }
+
+    var proteinG: Double {
+        proteinPct * grams / 100.0
+    }
+
+    var fatG: Double {
+        fatPct * grams / 100.0
+    }
+
+    var carbG: Double {
+        carbPct * grams / 100.0
+    }
+}
+
+/// 当日汇总数据
+struct DailyFeedingSummary: Equatable {
+    let entries: [FeedingLogEntry]
+    let totalKcal: Double
+    let totalGrams: Double
+    let proteinG: Double
+    let fatG: Double
+    let carbG: Double
+    let ratioKcal: Double
+    let singleKcal: Double
+
+    var ratioSharePct: Int {
+        guard totalKcal > 0 else { return 0 }
+        return Int(((ratioKcal / totalKcal) * 100.0).rounded())
+    }
+
+    var singleSharePct: Int {
+        guard totalKcal > 0 else { return 0 }
+        return 100 - ratioSharePct
+    }
+}
+
+enum QuickWeightPresets {
+    static let gramsList: [Double] = [10, 20, 30, 50, 70, 100, 150]
+}
