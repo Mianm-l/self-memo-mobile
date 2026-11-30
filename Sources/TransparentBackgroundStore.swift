@@ -22,6 +22,25 @@ enum TransparentBackgroundStore {
         }
     }
 
+    /// WidgetFamily.rawValue 是 Int,统一映射为字符串键(iOS 27 新家族走 default 分支)
+    static func familyKey(_ family: WidgetFamily) -> String {
+        switch family {
+        case .systemSmall: return "systemSmall"
+        case .systemMedium: return "systemMedium"
+        case .systemLarge: return "systemLarge"
+        case .systemExtraLarge: return "systemExtraLarge"
+        case .accessoryCircular: return "accessoryCircular"
+        case .accessoryRectangular: return "accessoryRectangular"
+        case .accessoryInline: return "accessoryInline"
+        case .accessoryCorner: return "accessoryCorner"
+        default: return "systemExtraLargePortrait"
+        }
+    }
+
+    static func load(family: WidgetFamily) -> UIImage? {
+        load(familyRawValue: familyKey(family))
+    }
+
     static func fileURL(familyRawValue: String) -> URL? {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
             return nil

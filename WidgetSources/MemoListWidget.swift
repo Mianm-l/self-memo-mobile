@@ -65,7 +65,7 @@ struct MemoProvider: AppIntentTimelineProvider {
 
     private func current(configuration: PickReminderList, family: WidgetFamily) async -> MemoEntry {
         let isAllLists = configuration.list == nil
-        let slice = TransparentBackgroundStore.load(familyRawValue: family.rawValue)
+        let slice = TransparentBackgroundStore.load(family: family)
         let status = RemindersStore.authorizationStatus
         guard status == .fullAccess || status == .writeOnly else {
             return .init(
