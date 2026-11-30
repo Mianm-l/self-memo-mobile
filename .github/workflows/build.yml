@@ -24,6 +24,7 @@ jobs:
 
       - name: 编译(免签名)
         run: |
+          set -o pipefail
           xcodebuild \
             -project MouseMemo.xcodeproj \
             -scheme MouseMemo \
@@ -32,7 +33,12 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             ARCHS=arm64 \
-            -quiet
+            -quiet 2>&1 | tee /tmp/xcodebuild.log || {
+              grep -E "error:|fatal error:" /tmp/xcodebuild.log | head -n 20 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              exit 65
+            }
 
       - name: 注入 entitlements(供侧载工具保留 App Group)
         run: |

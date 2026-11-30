@@ -642,7 +642,7 @@ struct FoodPickerFloatingSheet: View {
         let scoped: [FoodItem] = sorted.filter { item in
             switch filter {
             case .recommended:
-                return pet?.species.map { item.suitableFor.matches($0) } ?? true
+                return pet.map { item.suitableFor.matches($0.species) } ?? true
             case .ratio:
                 return item.mode == .ratio
             case .single:
