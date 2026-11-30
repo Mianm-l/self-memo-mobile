@@ -5,6 +5,7 @@ struct PetFeedingView: View {
     @ObservedObject var store: PetFeedingStore
 
     @State private var showingPetManager = false
+    @State private var showingBackupSheet = false
     @State private var showingDatePicker = false
     @State private var directPetEditorTarget: PetEditorTarget?
     @State private var logSheetTarget: FeedingLogSheetTarget?
@@ -24,6 +25,14 @@ struct PetFeedingView: View {
             }
             .navigationTitle("宠物进食")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingBackupSheet = true
+                    } label: {
+                        Label("备份", systemImage: "arrow.up.arrow.down.circle")
+                    }
+                }
+
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         showingPetManager = true
@@ -40,6 +49,9 @@ struct PetFeedingView: View {
             }
             .sheet(isPresented: $showingPetManager) {
                 PetManagerSheet(store: store)
+            }
+            .sheet(isPresented: $showingBackupSheet) {
+                PetFeedingBackupSheet(store: store)
             }
             .sheet(item: $directPetEditorTarget) { target in
                 PetEditorSheet(store: store, target: target)
@@ -65,6 +77,11 @@ struct PetFeedingView: View {
                 directPetEditorTarget = .create
             }
             .buttonStyle(.borderedProminent)
+
+            Button("从备份导入") {
+                showingBackupSheet = true
+            }
+            .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemGroupedBackground))

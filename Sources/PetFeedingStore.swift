@@ -1,6 +1,32 @@
 import Foundation
 import SwiftUI
 
+/// 全量导出/导入使用的标准化备份结构（支持人类可读 ISO8601 时间）
+struct PetFeedingBackupPayload: Codable {
+    var formatVersion: Int
+    var exportedAt: Date
+    var pets: [PetProfile]
+    var foods: [FoodItem]
+    var logs: [FeedingLogEntry]
+    var selectedPetID: UUID?
+}
+
+enum BackupImportMode {
+    case replaceAll
+    case mergeByID
+}
+
+enum PetFeedingBackupError: LocalizedError {
+    case invalidFormat
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidFormat:
+            return "文件格式无法识别，请选择本 App 导出的宠物进食 JSON 备份。"
+        }
+    }
+}
+
 /// 本地持久化存储：管理多宠物档案、进食项目库（比例换算 / 单一原料）以及按天×餐次的进食记录
 final class PetFeedingStore: ObservableObject {
 
@@ -309,6 +335,120 @@ final class PetFeedingStore: ObservableObject {
 
     static func formatDecimal(_ value: Double, digits: Int = 1) -> String {
         String(format: "%.\(digits)f", value)
+    }
+
+    // MARK: - Full Export & Import
+
+    var storageLocationDescription: String {
+        if TransparentBackgroundStore.isAppGroupAvailable {
+            return "App Group 共享容器 (feeding/pet-feeding-v1.json)"
+        }
+        return "App 沙盒目录 (MouseMemoFeeding/pet-feeding-v1.json)"
+    }
+
+    func defaultBackupFilename() -> String {
+        "随手备忘-宠物进食备份-\(Self.dayKey(for: Date()))"
+    }
+
+    func exportBackupData() throws -> Data {
+        let payload = PetFeedingBackupPayload(
+            formatVersion: 1,
+            exportedAt: Date(),
+            pets: pets,
+            foods: foods,
+            logs: logs,
+            selectedPetID: selectedPetID
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(payload)
+    }
+
+    func makeTemporaryBackupFileURL() -> URL? {
+        guard let data = try? exportBackupData() else { return nil }
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(defaultBackupFilename()).json")
+        do {
+            try data.write(to: fileURL, options: .atomic)
+            return fileURL
+        } catch {
+            return nil
+        }
+    }
+
+    func parseBackup(from data: Data) throws -> PetFeedingBackupPayload {
+        let isoDecoder = JSONDecoder()
+        isoDecoder.dateDecodingStrategy = .iso8601
+        if let decoded = try? isoDecoder.decode(PetFeedingBackupPayload.self, from: data) {
+            return decoded
+        }
+
+        let defaultDecoder = JSONDecoder()
+        if let decoded = try? defaultDecoder.decode(PetFeedingBackupPayload.self, from: data) {
+            return decoded
+        }
+
+        if let rawISO = try? isoDecoder.decode(StoragePayload.self, from: data) {
+            return PetFeedingBackupPayload(
+                formatVersion: 1,
+                exportedAt: Date(),
+                pets: rawISO.pets,
+                foods: rawISO.foods,
+                logs: rawISO.logs,
+                selectedPetID: rawISO.selectedPetID
+            )
+        }
+
+        if let rawDefault = try? defaultDecoder.decode(StoragePayload.self, from: data) {
+            return PetFeedingBackupPayload(
+                formatVersion: 1,
+                exportedAt: Date(),
+                pets: rawDefault.pets,
+                foods: rawDefault.foods,
+                logs: rawDefault.logs,
+                selectedPetID: rawDefault.selectedPetID
+            )
+        }
+
+        throw PetFeedingBackupError.invalidFormat
+    }
+
+    func applyBackup(_ payload: PetFeedingBackupPayload, mode: BackupImportMode) {
+        switch mode {
+        case .replaceAll:
+            pets = payload.pets
+            foods = payload.foods
+            logs = payload.logs
+            if let targetID = payload.selectedPetID, pets.contains(where: { $0.id == targetID }) {
+                selectedPetID = targetID
+            } else {
+                selectedPetID = pets.first?.id
+            }
+        case .mergeByID:
+            var existingPetIDs = Set(pets.map(\.id))
+            for pet in payload.pets where !existingPetIDs.contains(pet.id) {
+                pets.append(pet)
+                existingPetIDs.insert(pet.id)
+            }
+
+            var existingFoodIDs = Set(foods.map(\.id))
+            for food in payload.foods where !existingFoodIDs.contains(food.id) {
+                foods.append(food)
+                existingFoodIDs.insert(food.id)
+            }
+
+            var existingLogIDs = Set(logs.map(\.id))
+            for entry in payload.logs where !existingLogIDs.contains(entry.id) {
+                logs.append(entry)
+                existingLogIDs.insert(entry.id)
+            }
+
+            if selectedPetID == nil {
+                selectedPetID = payload.selectedPetID ?? pets.first?.id
+            }
+        }
+        save()
     }
 
     // MARK: - Persistence

@@ -17,6 +17,7 @@ struct PetManagerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: PetFeedingStore
     @State private var editorTarget: PetEditorTarget?
+    @State private var showingBackupSheet = false
 
     var body: some View {
         NavigationStack {
@@ -41,6 +42,14 @@ struct PetManagerSheet: View {
                         Text("点击宠物可直接切换日报视角，点右侧「编辑」修改体重或目标热量。")
                     }
                 }
+
+                Section("数据备份") {
+                    Button {
+                        showingBackupSheet = true
+                    } label: {
+                        Label("全量导出 / 导入备份", systemImage: "arrow.up.arrow.down.circle")
+                    }
+                }
             }
             .navigationTitle("宠物列表 (\(store.pets.count))")
             .navigationBarTitleDisplayMode(.inline)
@@ -58,6 +67,9 @@ struct PetManagerSheet: View {
             }
             .sheet(item: $editorTarget) { target in
                 PetEditorSheet(store: store, target: target)
+            }
+            .sheet(isPresented: $showingBackupSheet) {
+                PetFeedingBackupSheet(store: store)
             }
         }
     }
