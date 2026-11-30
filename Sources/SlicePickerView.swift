@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 /// 透明背景配置:从相册选一张桌面截图,拖动虚线框对齐组件位置,裁出对应区块保存。
 struct SlicePickerView: View {
@@ -11,7 +12,7 @@ struct SlicePickerView: View {
     @State private var activeKey: String = "systemMedium"
     @State private var offset: CGSize = .zero
     @State private var dragStart: CGSize?
-    @State private var containerWidth: CGFloat = max(1, UIScreen.main.bounds.width - 32)
+    @State private var containerWidth: CGFloat = 361
     @State private var message: String?
     @State private var messageIsError = false
     @State private var savedKeys: Set<String> = []
@@ -252,36 +253,31 @@ struct SlicePickerView: View {
 
     // MARK: - 加载与保存
 
+    @MainActor
     private func loadPickedPhoto(_ item: PhotosPickerItem) {
         isLoadingPhoto = true
         message = nil
-        Task {
+        Task { @MainActor in
             do {
                 guard let data = try await item.loadTransferable(type: Data.self),
                       let rawImage = UIImage(data: data),
                       let normalized = normalizeUp(rawImage) else {
-                    await MainActor.run {
-                        isLoadingPhoto = false
-                        photoItem = nil
-                        message = "读取相册图片失败，请换一张截图重试"
-                        messageIsError = true
-                    }
+                    isLoadingPhoto = false
+                    photoItem = nil
+                    message = "读取相册图片失败，请换一张截图重试"
+                    messageIsError = true
                     return
                 }
-                await MainActor.run {
-                    selectedImage = normalized
-                    offset = .zero
-                    dragStart = nil
-                    isLoadingPhoto = false
-                    photoItem = nil
-                }
+                selectedImage = normalized
+                offset = .zero
+                dragStart = nil
+                isLoadingPhoto = false
+                photoItem = nil
             } catch {
-                await MainActor.run {
-                    isLoadingPhoto = false
-                    photoItem = nil
-                    message = "读取图片失败：\(error.localizedDescription)"
-                    messageIsError = true
-                }
+                isLoadingPhoto = false
+                photoItem = nil
+                message = "读取图片失败：\(error.localizedDescription)"
+                messageIsError = true
             }
         }
     }
