@@ -6,6 +6,7 @@ struct MemoEntry: TimelineEntry {
     let date: Date
     let listName: String
     let listColor: Color
+    let isAllLists: Bool
     let pending: [ReminderItem]
     let completed: [ReminderItem]
     let needsAuth: Bool
@@ -16,6 +17,7 @@ struct MemoEntry: TimelineEntry {
             date: .now,
             listName: "工作",
             listColor: .blue,
+            isAllLists: false,
             pending: [
                 ReminderItem(itemID: "sample-pending-1", title: "回复邮件", dueDate: nil),
                 ReminderItem(itemID: "sample-pending-2", title: "准备周报", dueDate: nil),
@@ -42,28 +44,27 @@ struct MemoProvider: AppIntentTimelineProvider {
     }
 
     private func current(configuration: PickReminderList) async -> MemoEntry {
+        let isAllLists = configuration.list == nil
         let status = RemindersStore.authorizationStatus
         guard status == .fullAccess || status == .writeOnly else {
             return .init(
                 date: .now,
                 listName: configuration.list?.name ?? "全部",
                 listColor: .blue,
+                isAllLists: isAllLists,
                 pending: [], completed: [],
                 needsAuth: true,
                 style: configuration.style)
         }
         do {
-            let groups = try await RemindersStore.fetchTodayGroups(
-                listID: configuration.list?.id, includeEmpty: true)
-            let group = groups.first ?? ReminderGroup(
-                listName: configuration.list?.name ?? "全部",
-                listID: "", color: .blue, pending: [], completed: [])
+            let summary = try await RemindersStore.fetchTodaySummary(listID: configuration.list?.id)
             return .init(
                 date: .now,
-                listName: group.listName,
-                listColor: group.color,
-                pending: group.pending,
-                completed: group.completed,
+                listName: summary.listName,
+                listColor: summary.listColor,
+                isAllLists: isAllLists,
+                pending: summary.pending,
+                completed: summary.completed,
                 needsAuth: false,
                 style: configuration.style)
         } catch {
@@ -71,6 +72,7 @@ struct MemoProvider: AppIntentTimelineProvider {
                 date: .now,
                 listName: configuration.list?.name ?? "全部",
                 listColor: .blue,
+                isAllLists: isAllLists,
                 pending: [], completed: [],
                 needsAuth: false,
                 style: configuration.style)
@@ -84,7 +86,7 @@ struct MemoListWidget: Widget {
             MemoWidgetView(entry: entry)
         }
         .configurationDisplayName("今日待办")
-        .description("显示提醒事项里当天的待办和已完成,可按分类分别添加小组件")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .description("显示提醒事项里当天的待办和已完成,可添加到桌面与锁屏并直接勾选")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryRectangular])
     }
 }
