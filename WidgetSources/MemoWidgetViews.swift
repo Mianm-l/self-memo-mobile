@@ -38,6 +38,14 @@ struct MemoWidgetView: View {
         .widgetURL(URL(string: "reminders://"))
     }
 
+    /// @Parameter 参数需默认构造后逐个赋值
+    private func toggleIntent(_ item: ReminderItem, completed: Bool) -> ToggleReminderIntent {
+        let intent = ToggleReminderIntent()
+        intent.itemID = item.itemID
+        intent.setCompleted = completed
+        return intent
+    }
+
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -60,7 +68,7 @@ struct MemoWidgetView: View {
             }
             let shownPending = Array(entry.pending.prefix(maxRows))
             ForEach(shownPending, id: \.itemID) { item in
-                Button(intent: ToggleReminderIntent(itemID: item.itemID, setCompleted: true)) {
+                Button(intent: toggleIntent(item, completed: true)) {
                     TodoRowView(title: item.title, done: false, compact: true, circleColor: entry.listColor)
                 }
                 .buttonStyle(.plain)
@@ -68,7 +76,7 @@ struct MemoWidgetView: View {
             let remainingSlots = maxRows - shownPending.count
             if remainingSlots > 0 {
                 ForEach(entry.completed.prefix(remainingSlots), id: \.itemID) { item in
-                    Button(intent: ToggleReminderIntent(itemID: item.itemID, setCompleted: false)) {
+                    Button(intent: toggleIntent(item, completed: false)) {
                         TodoRowView(title: item.title, done: true, compact: true)
                     }
                     .buttonStyle(.plain)

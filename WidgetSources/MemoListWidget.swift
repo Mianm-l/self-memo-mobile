@@ -16,10 +16,10 @@ struct MemoEntry: TimelineEntry {
             listName: "工作",
             listColor: .blue,
             pending: [
-                ReminderItem(title: "回复邮件", dueDate: nil),
-                ReminderItem(title: "准备周报", dueDate: nil),
+                ReminderItem(itemID: "sample-pending-1", title: "回复邮件", dueDate: nil),
+                ReminderItem(itemID: "sample-pending-2", title: "准备周报", dueDate: nil),
             ],
-            completed: [ReminderItem(title: "晨会", dueDate: nil)],
+            completed: [ReminderItem(itemID: "sample-completed-1", title: "晨会", dueDate: nil)],
             needsAuth: false)
     }
 }
