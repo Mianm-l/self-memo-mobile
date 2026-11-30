@@ -9,9 +9,12 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27-arm64
     steps:
       - uses: actions/checkout@v4
+
+      - name: 查看 Xcode 版本
+        run: xcodebuild -version
 
       - name: 安装 XcodeGen
         run: brew install xcodegen
