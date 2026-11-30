@@ -41,7 +41,7 @@ struct MemoProvider: AppIntentTimelineProvider {
 
     private func current(configuration: PickReminderList) async -> MemoEntry {
         let status = RemindersStore.authorizationStatus
-        guard status == .authorized || status == .writeOnly else {
+        guard status == .fullAccess || status == .writeOnly else {
             return .init(
                 date: .now,
                 listName: configuration.list?.name ?? "全部",

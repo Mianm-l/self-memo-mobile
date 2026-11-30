@@ -2,6 +2,8 @@ import AppIntents
 import EventKit
 
 struct ReminderListEntity: AppEntity {
+    static let defaultQuery = ReminderListQuery()
+
     let id: String
     let name: String
 
@@ -26,7 +28,7 @@ struct ReminderListQuery: EntityStringQuery {
 
     private func fetchAll() async throws -> [ReminderListEntity] {
         let status = RemindersStore.authorizationStatus
-        guard status == .authorized || status == .writeOnly else { return [] }
+        guard status == .fullAccess || status == .writeOnly else { return [] }
         return RemindersStore.reminderLists().map { ReminderListEntity(id: $0.id, name: $0.name) }
     }
 }

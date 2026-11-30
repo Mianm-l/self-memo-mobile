@@ -10,7 +10,7 @@ struct TodoRowView: View {
     var circleColor: Color? = nil
 
     var body: some View {
-        let stroke = done ? Color.secondary : (circleColor ?? Color.accent)
+        let stroke = done ? Color.secondary : (circleColor ?? Color.accentColor)
         HStack(alignment: .top, spacing: compact ? 5 : 8) {
             ZStack {
                 Circle()

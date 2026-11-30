@@ -42,10 +42,10 @@ enum RemindersStore {
     ///   - includeEmpty: true 时保留没有今天条目的分类(小组件需要展示空态)
     static func fetchTodayGroups(listID: String? = nil, includeEmpty: Bool = false) async throws -> [ReminderGroup] {
         let status = authorizationStatus
-        guard status == .authorized || status == .writeOnly else { return [] }
+        guard status == .fullAccess || status == .writeOnly else { return [] }
 
         let store = EKEventStore()
-        let calendars = store.calendars(for: .reminderType)
+        let calendars = store.calendars(for: .reminder)
             .filter { listID == nil || $0.calendarIdentifier == listID }
         guard !calendars.isEmpty else {
             return includeEmpty
@@ -74,12 +74,12 @@ enum RemindersStore {
             let list = reminder.calendar?.calendarIdentifier ?? ""
             let title = reminder.title ?? ""
             if reminder.isCompleted {
-                let when = reminder.completionDate ?? reminder.dueDate?.date ?? dayStart
+                let when = reminder.completionDate ?? reminder.dueDateComponents?.date ?? dayStart
                 if when >= dayStart && when <= dayEnd {
                     byList[list, default: Bucket()].completed.append(
-                        (when, ReminderItem(title: title, dueDate: reminder.dueDate?.date)))
+                        (when, ReminderItem(title: title, dueDate: reminder.dueDateComponents?.date)))
                 }
-            } else if let due = reminder.dueDate?.date, due <= dayEnd {
+            } else if let due = reminder.dueDateComponents?.date, due <= dayEnd {
                 byList[list, default: Bucket()].pending.append(
                     ReminderItem(title: title, dueDate: due))
             }
