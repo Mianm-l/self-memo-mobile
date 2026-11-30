@@ -31,7 +31,7 @@ enum RemindersStore {
 
     static func reminderLists() -> [(id: String, name: String)] {
         let store = EKEventStore()
-        return store.calendars(for: .reminderType)
+        return store.calendars(for: .reminder)
             .map { ($0.calendarIdentifier, $0.title) }
     }
 
