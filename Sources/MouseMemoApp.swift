@@ -1,12 +1,10 @@
 import SwiftUI
-import SwiftData
 
 @main
 struct MouseMemoApp: App {
     var body: some Scene {
         WindowGroup {
-            MemoListView()
+            TodayView()
         }
-        .modelContainer(for: Memo.self)
     }
 }

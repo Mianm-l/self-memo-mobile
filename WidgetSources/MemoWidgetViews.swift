@@ -1,0 +1,81 @@
+import SwiftUI
+import WidgetKit
+
+struct MemoWidgetView: View {
+    let entry: MemoEntry
+    @Environment(\.widgetFamily) private var family
+
+    private var maxRows: Int { family == .systemMedium ? 8 : 4 }
+
+    var body: some View {
+        Group {
+            if entry.needsAuth {
+                VStack(spacing: 6) {
+                    Image(systemName: "lock.circle")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.secondary)
+                    Text("打开随手备忘\n授权提醒事项")
+                        .font(.system(size: 11))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if entry.pending.isEmpty && entry.completed.isEmpty {
+                VStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.green)
+                    Text("今天没有待办")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                content
+            }
+        }
+        .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        .widgetURL(URL(string: "reminders://"))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(entry.listColor)
+                    .frame(width: 8, height: 8)
+                Text(entry.listName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+                if !entry.pending.isEmpty {
+                    Text("\(entry.pending.count)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(.blue, in: Capsule())
+                }
+            }
+            let shownPending = Array(entry.pending.prefix(maxRows))
+            ForEach(Array(shownPending.enumerated()), id: \.offset) { _, item in
+                TodoRowView(title: item.title, done: false, compact: true, circleColor: entry.listColor)
+            }
+            let remainingSlots = maxRows - shownPending.count
+            if remainingSlots > 0 {
+                ForEach(Array(entry.completed.prefix(remainingSlots).enumerated()), id: \.offset) { _, item in
+                    TodoRowView(title: item.title, done: true, compact: true)
+                }
+            }
+            let total = entry.pending.count + entry.completed.count
+            if total > maxRows {
+                Text("还有 \(total - maxRows) 项")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}

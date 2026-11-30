@@ -13,17 +13,40 @@ targets:
     platform: iOS
     sources:
       - Sources
-      - Resources
+    dependencies:
+      - target: MemoWidget
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 随手备忘
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSRemindersUsageDescription: 读取你的提醒事项,在 App 与桌面小组件中展示今日待办
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  MemoWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - WidgetSources
+      - path: Sources/TodoRowView.swift
+      - path: Sources/RemindersStore.swift
+    info:
+      path: WidgetSources/Info.plist
+      properties:
+        CFBundleDisplayName: 今日待办
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSRemindersUsageDescription: 读取你的提醒事项,在桌面小组件中展示今日待办
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "2"
+        SKIP_INSTALL: YES
 schemes:
   MouseMemo:
     build:
