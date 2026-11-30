@@ -125,7 +125,7 @@ struct SlicePickerView: View {
                                         CGSize(
                                             width: base.width + value.translation.width,
                                             height: base.height + value.translation.height),
-                                        max: maxOffset)
+                                        maxOffset: maxOffset)
                                 }
                                 .onEnded { _ in dragStart = nil }
                         )
@@ -194,10 +194,10 @@ struct SlicePickerView: View {
         UIScreen.main.bounds.height * 0.62
     }
 
-    private func clamped(_ size: CGSize, max: CGSize) -> CGSize {
+    private func clamped(_ size: CGSize, maxOffset: CGSize) -> CGSize {
         CGSize(
-            width: min(max(0, size.width), max.width),
-            height: min(max(0, size.height), max.height))
+            width: min(max(0, size.width), maxOffset.width),
+            height: min(max(0, size.height), maxOffset.height))
     }
 
     // MARK: - 保存
