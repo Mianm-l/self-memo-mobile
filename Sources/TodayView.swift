@@ -41,6 +41,25 @@ struct TodayView: View {
         }
     }
 
+    /// 点击行切换完成状态:先乐观更新界面,写回系统提醒事项,失败则重读回滚
+    private func toggle(group: ReminderGroup, item: ReminderItem, markCompleted done: Bool) async {
+        guard let idx = groups.firstIndex(where: { $0.listID == group.listID }) else { return }
+        var updated = groups[idx]
+        if done {
+            updated.pending.removeAll { $0.itemID == item.itemID }
+            updated.completed.append(item)
+        } else {
+            updated.completed.removeAll { $0.itemID == item.itemID }
+            updated.pending.insert(item, at: 0)
+        }
+        groups[idx] = updated
+        do {
+            try await RemindersStore.setCompleted(itemID: item.itemID, completed: done)
+        } catch {
+            await reload()
+        }
+    }
+
     private func reload() async {
         status = RemindersStore.authorizationStatus
         do {
@@ -88,11 +107,21 @@ struct TodayView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            ForEach(Array(group.pending.enumerated()), id: \.offset) { _, item in
-                TodoRowView(title: item.title, done: false, circleColor: group.color)
+            ForEach(group.pending, id: \.itemID) { item in
+                Button {
+                    Task { await toggle(group: group, item: item, markCompleted: true) }
+                } label: {
+                    TodoRowView(title: item.title, done: false, circleColor: group.color)
+                }
+                .buttonStyle(.plain)
             }
-            ForEach(Array(group.completed.enumerated()), id: \.offset) { _, item in
-                TodoRowView(title: item.title, done: true)
+            ForEach(group.completed, id: \.itemID) { item in
+                Button {
+                    Task { await toggle(group: group, item: item, markCompleted: false) }
+                } label: {
+                    TodoRowView(title: item.title, done: true)
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(12)

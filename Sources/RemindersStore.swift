@@ -2,6 +2,7 @@ import EventKit
 import SwiftUI
 
 struct ReminderItem {
+    let itemID: String
     let title: String
     let dueDate: Date?
 }
@@ -10,8 +11,8 @@ struct ReminderGroup {
     let listName: String
     let listID: String
     let color: Color
-    let pending: [ReminderItem]
-    let completed: [ReminderItem]
+    var pending: [ReminderItem]
+    var completed: [ReminderItem]
 }
 
 enum RemindersStore {
@@ -27,6 +28,18 @@ enum RemindersStore {
         } catch {
             return false
         }
+    }
+
+    /// 切换完成状态,写回系统提醒事项
+    static func setCompleted(itemID: String, completed: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            let store = EKEventStore()
+            let status = EKEventStore.authorizationStatus(for: .reminder)
+            guard status == .fullAccess else { return }
+            guard let reminder = store.calendarItem(withIdentifier: itemID) as? EKReminder else { return }
+            reminder.isCompleted = completed
+            try store.save(reminder, commit: true)
+        }.value
     }
 
     static func reminderLists() -> [(id: String, name: String)] {
@@ -72,16 +85,17 @@ enum RemindersStore {
 
         for reminder in reminders {
             let list = reminder.calendar?.calendarIdentifier ?? ""
-            let title = reminder.title ?? ""
+            let item = ReminderItem(
+                itemID: reminder.calendarItemIdentifier,
+                title: reminder.title ?? "",
+                dueDate: reminder.dueDateComponents?.date)
             if reminder.isCompleted {
                 let when = reminder.completionDate ?? reminder.dueDateComponents?.date ?? dayStart
                 if when >= dayStart && when <= dayEnd {
-                    byList[list, default: Bucket()].completed.append(
-                        (when, ReminderItem(title: title, dueDate: reminder.dueDateComponents?.date)))
+                    byList[list, default: Bucket()].completed.append((when, item))
                 }
-            } else if let due = reminder.dueDateComponents?.date, due <= dayEnd {
-                byList[list, default: Bucket()].pending.append(
-                    ReminderItem(title: title, dueDate: due))
+            } else if let due = item.dueDate, due <= dayEnd {
+                byList[list, default: Bucket()].pending.append(item)
             }
         }
 

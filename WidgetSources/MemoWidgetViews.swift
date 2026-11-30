@@ -59,13 +59,19 @@ struct MemoWidgetView: View {
                 }
             }
             let shownPending = Array(entry.pending.prefix(maxRows))
-            ForEach(Array(shownPending.enumerated()), id: \.offset) { _, item in
-                TodoRowView(title: item.title, done: false, compact: true, circleColor: entry.listColor)
+            ForEach(shownPending, id: \.itemID) { item in
+                Button(intent: ToggleReminderIntent(itemID: item.itemID, setCompleted: true)) {
+                    TodoRowView(title: item.title, done: false, compact: true, circleColor: entry.listColor)
+                }
+                .buttonStyle(.plain)
             }
             let remainingSlots = maxRows - shownPending.count
             if remainingSlots > 0 {
-                ForEach(Array(entry.completed.prefix(remainingSlots).enumerated()), id: \.offset) { _, item in
-                    TodoRowView(title: item.title, done: true, compact: true)
+                ForEach(entry.completed.prefix(remainingSlots), id: \.itemID) { item in
+                    Button(intent: ToggleReminderIntent(itemID: item.itemID, setCompleted: false)) {
+                        TodoRowView(title: item.title, done: true, compact: true)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             let total = entry.pending.count + entry.completed.count
