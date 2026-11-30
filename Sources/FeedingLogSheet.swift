@@ -14,8 +14,9 @@ enum FeedingLogSheetTarget: Identifiable {
     }
 }
 
-private enum LogFoodFilter: String, CaseIterable, Identifiable {
+enum LogFoodFilter: String, CaseIterable, Identifiable {
     case recommended
+    case ratio
     case single
     case all
 
@@ -35,6 +36,7 @@ struct FeedingLogSheet: View {
     @State private var gramsText: String = "30"
     @State private var note: String = ""
     @State private var newFoodTarget: FoodEditorTarget?
+    @State private var showingFoodPickerSheet = false
     @FocusState private var isKeyboardActive: Bool
 
     private var editingEntry: FeedingLogEntry? {
@@ -46,12 +48,14 @@ struct FeedingLogSheet: View {
         store.pets.first(where: { $0.id == selectedPetID }) ?? store.activePet
     }
 
-    private func foods(for species: PetSpecies?, filter: LogFoodFilter) -> [FoodItem] {
-        let sorted = store.foodsSorted(for: species)
+    private func foods(for species: PetSpecies?, petID: UUID?, filter: LogFoodFilter) -> [FoodItem] {
+        let sorted = store.foodsSorted(for: species, petID: petID)
         switch filter {
         case .recommended:
             guard let species else { return sorted }
             return sorted.filter { $0.suitableFor.matches(species) }
+        case .ratio:
+            return sorted.filter { $0.mode == .ratio }
         case .single:
             return sorted.filter { $0.mode == .single }
         case .all:
@@ -60,7 +64,18 @@ struct FeedingLogSheet: View {
     }
 
     private var candidateFoods: [FoodItem] {
-        foods(for: activePet?.species, filter: foodFilter)
+        foods(for: activePet?.species, petID: selectedPetID, filter: foodFilter)
+    }
+
+    private var recentShortcutFoods: [FoodItem] {
+        let species = activePet?.species
+        let recentIDs = store.recentFoodIDs(for: selectedPetID)
+        let mapped = recentIDs.compactMap { id in
+            store.foods.first(where: { $0.id == id })
+        }.filter { food in
+            species.map { food.suitableFor.matches($0) } ?? true
+        }
+        return Array(mapped.prefix(4))
     }
 
     private var selectedFood: FoodItem? {
@@ -149,6 +164,23 @@ struct FeedingLogSheet: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingFoodPickerSheet) {
+                FoodPickerFloatingSheet(
+                    store: store,
+                    pet: activePet,
+                    selectedFoodID: selectedFood?.id,
+                    initialFilter: foodFilter,
+                    onSelect: { food in
+                        selectFood(food)
+                    },
+                    onCreateNew: { autoScan in
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(250))
+                            newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: autoScan)
+                        }
+                    }
+                )
+            }
             .onAppear {
                 loadInitialState()
             }
@@ -164,11 +196,8 @@ struct FeedingLogSheet: View {
                     let isSelected = pet.id == selectedPetID
                     Button {
                         selectedPetID = pet.id
-                        if let first = foods(for: pet.species, filter: foodFilter).first ?? store.foods.first {
-                            selectedFoodID = first.id
-                            if first.servingGrams > 0 {
-                                gramsText = PetFeedingStore.formatGrams(first.servingGrams)
-                            }
+                        if let first = foods(for: pet.species, petID: pet.id, filter: foodFilter).first ?? store.foods.first {
+                            selectFood(first)
                         }
                     } label: {
                         Text("\(pet.species.emoji) \(pet.name)")
@@ -240,11 +269,9 @@ struct FeedingLogSheet: View {
     private var foodPickerSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                HStack(spacing: 6) {
-                    filterChip(.recommended, title: recommendedFilterLabel)
-                    filterChip(.single, title: "单一原料")
-                    filterChip(.all, title: "全部")
-                }
+                Text("进食项目")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Menu {
                     Button {
@@ -268,9 +295,72 @@ struct FeedingLogSheet: View {
                 }
             }
 
-            if candidateFoods.isEmpty {
+            if let food = selectedFood {
+                let nut = food.nutrition
+                Button {
+                    isKeyboardActive = false
+                    showingFoodPickerSheet = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(food.category.color)
+                            .frame(width: 10, height: 10)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(food.name)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+
+                                Text(food.mode.badgeLabel)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+
+                                if food.mode == .ratio && food.isDryMatterBasis {
+                                    Text("干物质折算")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(Color(hex: "#10B981"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color(hex: "#10B981").opacity(0.14), in: Capsule())
+                                }
+                            }
+
+                            Text("\(Int(nut.kcalPer100g.rounded())) kcal/100g · 蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 6)
+
+                        HStack(spacing: 4) {
+                            Text("切换")
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(hex: "#2563EB"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: "#2563EB").opacity(0.12), in: Capsule())
+                    }
+                    .padding(14)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(Color(hex: "#2563EB").opacity(0.35), lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
                 HStack {
-                    Text("该筛选下暂无进食项目")
+                    Text("暂无进食项目，请先新建或拍照识别")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -278,85 +368,48 @@ struct FeedingLogSheet: View {
                         newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .camera)
                     }
                     .font(.caption.weight(.semibold))
-                    Button("手动添加") {
-                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: nil)
-                    }
-                    .font(.caption.weight(.semibold))
                 }
-                .padding(12)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-            } else {
+                .padding(14)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            }
+
+            if recentShortcutFoods.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(candidateFoods) { food in
-                            foodCardButton(food)
+                    HStack(spacing: 6) {
+                        Text("最近")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        ForEach(recentShortcutFoods) { item in
+                            let isCurrent = item.id == selectedFood?.id
+                            Button {
+                                selectFood(item)
+                            } label: {
+                                Text(item.name)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        isCurrent ? Color(hex: "#2563EB").opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground),
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(isCurrent ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.vertical, 2)
                 }
             }
         }
     }
 
-    private var recommendedFilterLabel: String {
-        guard let species = activePet?.species else { return "推荐" }
-        return "\(species.emoji) \(species.shortLabel)用+通用"
-    }
-
-    private func filterChip(_ option: LogFoodFilter, title: String) -> some View {
-        let isSelected = foodFilter == option
-        return Button {
-            foodFilter = option
-        } label: {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
-                )
+    private func selectFood(_ food: FoodItem) {
+        selectedFoodID = food.id
+        if food.servingGrams > 0 {
+            gramsText = PetFeedingStore.formatGrams(food.servingGrams)
         }
-        .buttonStyle(.plain)
-    }
-
-    private func foodCardButton(_ food: FoodItem) -> some View {
-        let isSelected = selectedFood?.id == food.id
-        let nut = food.nutrition
-        return Button {
-            selectedFoodID = food.id
-            if food.servingGrams > 0 {
-                gramsText = PetFeedingStore.formatGrams(food.servingGrams)
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(food.category.color)
-                        .frame(width: 8, height: 8)
-                    Text(food.name)
-                        .font(.caption.weight(.bold))
-                        .lineLimit(1)
-                }
-                Text("\(Int(nut.kcalPer100g.rounded())) kcal/100g")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 140, alignment: .leading)
-            .padding(11)
-            .background(
-                isSelected ? Color(hex: "#2563EB").opacity(0.12) : Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1.5)
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     private var weightInputSection: some View {
@@ -535,7 +588,7 @@ struct FeedingLogSheet: View {
             selectedPetID = petID
             mealSlot = slot
             let targetPet = store.pets.first(where: { $0.id == petID })
-            if let first = foods(for: targetPet?.species, filter: foodFilter).first ?? store.foods.first {
+            if let first = foods(for: targetPet?.species, petID: petID, filter: foodFilter).first ?? store.foods.first {
                 selectedFoodID = first.id
                 gramsText = first.servingGrams > 0 ? PetFeedingStore.formatGrams(first.servingGrams) : "30"
             }
@@ -563,5 +616,285 @@ struct FeedingLogSheet: View {
             )
         }
         dismiss()
+    }
+}
+
+/// 悬浮弹出式进食项目选择列表：支持搜索、按配方/单一原料/适用宠物过滤、展示最近喂过
+struct FoodPickerFloatingSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: PetFeedingStore
+    let pet: PetProfile?
+    let selectedFoodID: UUID?
+    let initialFilter: LogFoodFilter
+    let onSelect: (FoodItem) -> Void
+    let onCreateNew: (FoodScanAutoStart?) -> Void
+
+    @State private var filter: LogFoodFilter = .recommended
+    @State private var searchText: String = ""
+
+    private var recommendedTitle: String {
+        guard let species = pet?.species else { return "推荐" }
+        return "\(species.emoji) \(species.shortLabel)用+通用"
+    }
+
+    private var filteredFoods: [FoodItem] {
+        let sorted = store.foodsSorted(for: pet?.species, petID: pet?.id)
+        let scoped: [FoodItem] = sorted.filter { item in
+            switch filter {
+            case .recommended:
+                return pet?.species.map { item.suitableFor.matches($0) } ?? true
+            case .ratio:
+                return item.mode == .ratio
+            case .single:
+                return item.mode == .single
+            case .all:
+                return true
+            }
+        }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return scoped }
+        return scoped.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || $0.note.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var recentFoods: [FoodItem] {
+        guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              filter == .recommended || filter == .all else {
+            return []
+        }
+        let recentIDs = store.recentFoodIDs(for: pet?.id)
+        let allowedIDs = Set(filteredFoods.map(\.id))
+        return Array(
+            recentIDs
+                .filter { allowedIDs.contains($0) }
+                .compactMap { id in filteredFoods.first(where: { $0.id == id }) }
+                .prefix(4)
+        )
+    }
+
+    private var remainingFoods: [FoodItem] {
+        let recentSet = Set(recentFoods.map(\.id))
+        return filteredFoods.filter { !recentSet.contains($0.id) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    searchBar
+                    filterStrip
+                }
+                .padding(.horizontal)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+
+                Divider()
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if filteredFoods.isEmpty {
+                            ContentUnavailableView {
+                                Label("没有找到匹配的进食项目", systemImage: "magnifyingglass")
+                            } description: {
+                                Text("可切换上方筛选条件，或右上角新建 / 拍照识别")
+                            } actions: {
+                                Button("拍照识别包装") {
+                                    dismiss()
+                                    onCreateNew(.camera)
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .padding(.top, 24)
+                        } else {
+                            if !recentFoods.isEmpty {
+                                sectionHeader("最近喂过")
+                                ForEach(recentFoods) { item in
+                                    pickerRow(item)
+                                }
+                            }
+
+                            if !remainingFoods.isEmpty {
+                                sectionHeader(recentFoods.isEmpty ? "全部可选项目 (\(remainingFoods.count))" : "其他项目 (\(remainingFoods.count))")
+                                ForEach(remainingFoods) { item in
+                                    pickerRow(item)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 12)
+                }
+                .background(Color(uiColor: .systemGroupedBackground))
+            }
+            .navigationTitle("选择进食项目")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            dismiss()
+                            onCreateNew(.camera)
+                        } label: {
+                            Label("拍照识别成分表", systemImage: "camera")
+                        }
+                        Button {
+                            dismiss()
+                            onCreateNew(.photoLibrary)
+                        } label: {
+                            Label("从相册选图识别", systemImage: "photo.on.rectangle")
+                        }
+                        Button {
+                            dismiss()
+                            onCreateNew(nil)
+                        } label: {
+                            Label("手动新建", systemImage: "square.and.pencil")
+                        }
+                    } label: {
+                        Label("新建", systemImage: "plus")
+                    }
+                }
+            }
+            .onAppear {
+                filter = initialFilter
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("搜索名称或备注…", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var filterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterPill(.recommended, title: recommendedTitle)
+                filterPill(.ratio, title: "配方粮")
+                filterPill(.single, title: "单一原料")
+                filterPill(.all, title: "全部")
+            }
+        }
+    }
+
+    private func filterPill(_ target: LogFoodFilter, title: String) -> some View {
+        let isSelected = filter == target
+        return Button {
+            filter = target
+        } label: {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(
+                    isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+    }
+
+    private func pickerRow(_ food: FoodItem) -> some View {
+        let isSelected = food.id == selectedFoodID
+        let nut = food.nutrition
+        return Button {
+            onSelect(food)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(food.category.color)
+                    .frame(width: 9, height: 9)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(food.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        Text(food.suitableFor.emoji)
+                            .font(.caption2)
+
+                        Text(food.mode.badgeLabel)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+
+                        if food.mode == .ratio && food.isDryMatterBasis {
+                            Text("干物质")
+                                .font(.caption2)
+                                .foregroundStyle(Color(hex: "#10B981"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Color(hex: "#10B981").opacity(0.14), in: Capsule())
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("\(Int(nut.kcalPer100g.rounded())) kcal/100g · 蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g")
+                        if food.servingGrams > 0 {
+                            Text("· \(food.servingLabel.isEmpty ? "1份" : food.servingLabel) \(PetFeedingStore.formatGrams(food.servingGrams))g")
+                        }
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color(hex: "#2563EB"))
+                }
+            }
+            .padding(12)
+            .background(
+                isSelected ? Color(hex: "#2563EB").opacity(0.10) : Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1.2)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

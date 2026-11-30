@@ -7,9 +7,11 @@ struct SlicePickerView: View {
 
     @State private var photoItem: PhotosPickerItem?
     @State private var selectedImage: UIImage?
+    @State private var isLoadingPhoto = false
     @State private var activeKey: String = "systemMedium"
     @State private var offset: CGSize = .zero
     @State private var dragStart: CGSize?
+    @State private var containerWidth: CGFloat = max(1, UIScreen.main.bounds.width - 32)
     @State private var message: String?
     @State private var messageIsError = false
     @State private var savedKeys: Set<String> = []
@@ -26,7 +28,7 @@ struct SlicePickerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if !TransparentBackgroundStore.isAppGroupAvailable {
-                        Label("App Group 不可用,切片无法与小组件共享。重新用 Sideloadly 覆盖安装一次通常可恢复。", systemImage: "exclamationmark.triangle")
+                        Label("App Group 不可用，切片无法与小组件共享。使用免费 Apple ID 通过 AltStore 侧载时，系统通常会移除 App Group 权限。", systemImage: "exclamationmark.triangle")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
@@ -40,10 +42,30 @@ struct SlicePickerView: View {
                     }
 
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label("从相册选择桌面截图", systemImage: "photo.on.rectangle.angled")
+                        Label(selectedImage == nil ? "从相册选择桌面截图" : "重新选择桌面截图", systemImage: "photo.on.rectangle.angled")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onAppear {
+                                    if geo.size.width > 0 { containerWidth = geo.size.width }
+                                }
+                                .onChange(of: geo.size.width) { _, newWidth in
+                                    if newWidth > 0 { containerWidth = newWidth }
+                                }
+                        }
+                    )
+
+                    if isLoadingPhoto {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在加载截图...")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
 
                     if let selectedImage {
                         cropSection(image: selectedImage)
@@ -65,6 +87,13 @@ struct SlicePickerView: View {
                     Button("完成") { dismiss() }
                 }
             }
+            .onAppear {
+                refreshSavedKeys()
+            }
+            .onChange(of: photoItem) { _, newItem in
+                guard let newItem else { return }
+                loadPickedPhoto(newItem)
+            }
         }
     }
 
@@ -72,11 +101,21 @@ struct SlicePickerView: View {
 
     @ViewBuilder
     private func cropSection(image: UIImage) -> some View {
+        let preview = previewSize(for: image)
+        let crop = cropDisplaySize(for: preview)
+        let maxOffset = CGSize(
+            width: max(0, preview.width - crop.width),
+            height: max(0, preview.height - crop.height))
+
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 ForEach(options, id: \.key) { option in
                     Button {
-                        withAnimation { activeKey = option.key; offset = .zero }
+                        withAnimation {
+                            activeKey = option.key
+                            offset = .zero
+                            dragStart = nil
+                        }
                     } label: {
                         Text(option.label)
                             .font(.footnote.weight(.medium))
@@ -94,19 +133,13 @@ struct SlicePickerView: View {
                 }
             }
 
-            GeometryReader { geo in
-                let displayW = geo.size.width
-                let displayH = displayW * image.size.height / image.size.width
-                let crop = cropDisplaySize(displayW: displayW, displayH: displayH)
-                let maxOffset = CGSize(
-                    width: max(0, displayW - crop.width),
-                    height: max(0, displayH - crop.height))
-
+            HStack {
+                Spacer(minLength: 0)
                 ZStack(alignment: .topLeading) {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: displayW, height: displayH)
+                        .frame(width: preview.width, height: preview.height)
 
                     RoundedRectangle(cornerRadius: 10)
                         .fill(Color.white.opacity(0.10))
@@ -115,6 +148,7 @@ struct SlicePickerView: View {
                                 .strokeBorder(Color.white, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                         )
                         .frame(width: crop.width, height: crop.height)
+                        .contentShape(Rectangle())
                         .offset(offset)
                         .gesture(
                             DragGesture()
@@ -130,10 +164,9 @@ struct SlicePickerView: View {
                                 .onEnded { _ in dragStart = nil }
                         )
                 }
-                .frame(width: displayW, height: displayH)
+                .frame(width: preview.width, height: preview.height)
+                Spacer(minLength: 0)
             }
-            .frame(height: cropHeightConstraint(for: image))
-            .clipped()
 
             HStack {
                 Button("保存切片") {
@@ -182,16 +215,33 @@ struct SlicePickerView: View {
 
     // MARK: - 几何计算
 
-    private func cropDisplaySize(displayW: CGFloat, displayH: CGFloat) -> CGSize {
-        let pt = TransparentBackgroundStore.widgetPtSize(familyRawValue: activeKey)
-        let w = pt.width / TransparentBackgroundStore.screenPtSize.width * displayW
-        let h = pt.height / TransparentBackgroundStore.screenPtSize.height * displayH
-        return CGSize(width: w, height: h)
+    private var currentScreenPtSize: CGSize {
+        let bounds = UIScreen.main.bounds.size
+        if bounds.width > 0, bounds.height > 0 {
+            return bounds
+        }
+        return TransparentBackgroundStore.screenPtSize
     }
 
-    private func cropHeightConstraint(for image: UIImage) -> CGFloat {
-        // 展示区高度上限:屏幕高度的 62%,超出则由 .clipped() 裁掉,滚动查看
-        UIScreen.main.bounds.height * 0.62
+    private func previewSize(for image: UIImage) -> CGSize {
+        guard image.size.width > 0, image.size.height > 0 else {
+            return CGSize(width: containerWidth, height: containerWidth)
+        }
+        let maxW = max(1, containerWidth)
+        let maxH = max(1, currentScreenPtSize.height * 0.56)
+        let aspect = image.size.width / image.size.height
+        if maxW / aspect <= maxH {
+            return CGSize(width: maxW, height: maxW / aspect)
+        }
+        return CGSize(width: maxH * aspect, height: maxH)
+    }
+
+    private func cropDisplaySize(for preview: CGSize) -> CGSize {
+        let pt = TransparentBackgroundStore.widgetPtSize(familyRawValue: activeKey)
+        let screen = currentScreenPtSize
+        let w = min(preview.width, pt.width / screen.width * preview.width)
+        let h = min(preview.height, pt.height / screen.height * preview.height)
+        return CGSize(width: w, height: h)
     }
 
     private func clamped(_ size: CGSize, maxOffset: CGSize) -> CGSize {
@@ -200,34 +250,87 @@ struct SlicePickerView: View {
             height: min(max(0, size.height), maxOffset.height))
     }
 
-    // MARK: - 保存
+    // MARK: - 加载与保存
+
+    private func loadPickedPhoto(_ item: PhotosPickerItem) {
+        isLoadingPhoto = true
+        message = nil
+        Task {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let rawImage = UIImage(data: data),
+                      let normalized = normalizeUp(rawImage) else {
+                    await MainActor.run {
+                        isLoadingPhoto = false
+                        photoItem = nil
+                        message = "读取相册图片失败，请换一张截图重试"
+                        messageIsError = true
+                    }
+                    return
+                }
+                await MainActor.run {
+                    selectedImage = normalized
+                    offset = .zero
+                    dragStart = nil
+                    isLoadingPhoto = false
+                    photoItem = nil
+                }
+            } catch {
+                await MainActor.run {
+                    isLoadingPhoto = false
+                    photoItem = nil
+                    message = "读取图片失败：\(error.localizedDescription)"
+                    messageIsError = true
+                }
+            }
+        }
+    }
+
+    private func normalizeUp(_ image: UIImage) -> UIImage? {
+        guard image.size.width > 0, image.size.height > 0 else { return nil }
+        if image.imageOrientation == .up, image.cgImage != nil {
+            return image
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
+    }
 
     private func saveSlice(image: UIImage) {
-        let displayW = UIScreen.main.bounds.width
-        let displayH = displayW * image.size.height / image.size.width
-        let crop = cropDisplaySize(displayW: displayW, displayH: displayH)
-        let pxPerPt = image.size.width / displayW
-
-        let rect = CGRect(
-            x: offset.width * pxPerPt,
-            y: offset.height * pxPerPt,
-            width: crop.width * pxPerPt,
-            height: crop.height * pxPerPt)
-
-        guard rect.origin.x >= 0, rect.origin.y >= 0,
-              let cg = image.cgImage?.cropping(to: rect) else {
-            message = "裁剪失败,请重新对齐"
+        guard let cg = image.cgImage, cg.width > 0, cg.height > 0 else {
+            message = "裁剪失败，请重新选择截图"
             messageIsError = true
             return
         }
-        let cropped = UIImage(cgImage: cg, scale: image.scale, orientation: image.imageOrientation)
+        let preview = previewSize(for: image)
+        let crop = cropDisplaySize(for: preview)
+        let scaleX = CGFloat(cg.width) / preview.width
+        let scaleY = CGFloat(cg.height) / preview.height
+
+        let maxW = CGFloat(cg.width)
+        let maxH = CGFloat(cg.height)
+        let cropW = min(max(1, round(crop.width * scaleX)), maxW)
+        let cropH = min(max(1, round(crop.height * scaleY)), maxH)
+        let cropX = min(max(0, floor(offset.width * scaleX)), maxW - cropW)
+        let cropY = min(max(0, floor(offset.height * scaleY)), maxH - cropH)
+
+        let rect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
+        guard let croppedCG = cg.cropping(to: rect) else {
+            message = "裁剪失败，请重新对齐"
+            messageIsError = true
+            return
+        }
+        let cropped = UIImage(cgImage: croppedCG, scale: image.scale, orientation: .up)
         do {
             try TransparentBackgroundStore.save(cropped, familyRawValue: activeKey)
             refreshSavedKeys()
-            message = "已保存 \(activeLabel) 切片,小组件会在下次刷新时使用"
+            message = "已保存 \(activeLabel) 切片，小组件会在下次刷新时使用"
             messageIsError = false
         } catch {
-            message = "保存失败:\(error.localizedDescription)"
+            message = "保存失败：\(error.localizedDescription)"
             messageIsError = true
         }
     }

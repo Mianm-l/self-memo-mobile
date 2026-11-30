@@ -192,22 +192,38 @@ final class PetFeedingStore: ObservableObject {
         return !entries(for: petID, on: prevDay).isEmpty
     }
 
-    func foodsSorted(for species: PetSpecies?) -> [FoodItem] {
-        guard let species else { return foods }
-        return foods.sorted { lhs, rhs in
-            let lScore = suitabilityRank(lhs.suitableFor, target: species)
-            let rScore = suitabilityRank(rhs.suitableFor, target: species)
-            if lScore != rScore { return lScore < rScore }
-            return lhs.name < rhs.name
+    func recentFoodIDs(for petID: UUID?) -> [UUID] {
+        let scopedLogs = logs
+            .filter { petID == nil || $0.petID == petID }
+            .sorted { $0.createdAt > $1.createdAt }
+        var seen = Set<UUID>()
+        var ordered: [UUID] = []
+        for entry in scopedLogs where seen.insert(entry.foodID).inserted {
+            ordered.append(entry.foodID)
         }
+        return ordered
     }
 
-    private func suitabilityRank(_ suitability: FoodSuitability, target: PetSpecies) -> Int {
-        if (suitability == .cat && target == .cat) || (suitability == .dog && target == .dog) {
-            return 0
+    func foodsSorted(for species: PetSpecies?, petID: UUID? = nil) -> [FoodItem] {
+        let recentIDs = recentFoodIDs(for: petID)
+        let recentRank = Dictionary(uniqueKeysWithValues: recentIDs.enumerated().map { ($0.element, $0.offset) })
+        let baseIndex = Dictionary(uniqueKeysWithValues: foods.enumerated().map { ($0.element.id, $0.offset) })
+
+        return foods.sorted { lhs, rhs in
+            let lMatch = species.map { lhs.suitableFor.matches($0) } ?? true
+            let rMatch = species.map { rhs.suitableFor.matches($0) } ?? true
+            if lMatch != rMatch { return lMatch && !rMatch }
+
+            let lRecent = recentRank[lhs.id] ?? Int.max
+            let rRecent = recentRank[rhs.id] ?? Int.max
+            if lRecent != rRecent { return lRecent < rRecent }
+
+            if lhs.mode != rhs.mode {
+                return lhs.mode == .ratio
+            }
+
+            return (baseIndex[lhs.id] ?? 0) < (baseIndex[rhs.id] ?? 0)
         }
-        if suitability == .both { return 1 }
-        return 2
     }
 
     // MARK: - Mutations: Pets
@@ -456,7 +472,7 @@ final class PetFeedingStore: ObservableObject {
     private static func storageFileURL() -> URL? {
         let fileManager = FileManager.default
         let baseDir: URL?
-        if let groupContainer = fileManager.containerURL(forSecurityApplicationGroupIdentifier: TransparentBackgroundStore.appGroupID) {
+        if let groupContainer = TransparentBackgroundStore.appGroupContainerURL {
             baseDir = groupContainer.appendingPathComponent("feeding", isDirectory: true)
         } else {
             baseDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?

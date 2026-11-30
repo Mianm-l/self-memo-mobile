@@ -140,7 +140,7 @@ enum RemindersStore {
     }
 
     /// 抓取"今天"的待办与已完成,按提醒事项分类分组。
-    /// 待办 = 未完成且截止日期在今天或已逾期;已完成 = 今天内完成的。
+    /// 待办 = 未完成且截止日期在今天(忽略往日已逾期);已完成 = 今天内完成的。
     /// - Parameters:
     ///   - listID: 传 nil 汇总全部分类
     ///   - includeEmpty: true 时保留没有今天条目的分类(小组件需要展示空态)
@@ -166,8 +166,6 @@ enum RemindersStore {
 
         let calendar = Calendar.current
         let now = Date()
-        let dayStart = calendar.startOfDay(for: now)
-        let dayEnd = calendar.date(byAdding: DateComponents(day: 1, second: -1), to: dayStart) ?? dayStart
 
         let metaByList = Dictionary(uniqueKeysWithValues: calendars.map { cal in
             let title = cal.title.isEmpty ? "未命名分类" : cal.title
@@ -182,11 +180,22 @@ enum RemindersStore {
         var byList: [String: Bucket] = [:]
 
         for reminder in reminders {
+            let dueDate = reminder.dueDateComponents.flatMap { $0.date ?? calendar.date(from: $0) }
+            let completedAt: Date?
+            if reminder.isCompleted {
+                guard let when = reminder.completionDate ?? dueDate,
+                      calendar.isDate(when, inSameDayAs: now) else { continue }
+                completedAt = when
+            } else {
+                // 只读取当天待办,忽略往日已逾期条目
+                guard let due = dueDate, calendar.isDate(due, inSameDayAs: now) else { continue }
+                completedAt = nil
+            }
+
             let list = reminder.calendar?.calendarIdentifier ?? ""
             let meta = metaByList[list] ?? (title: "未命名分类", hex: "#2563EB")
-            let dueDate = reminder.dueDateComponents?.date
             let hasDueTime = reminder.dueDateComponents?.hour != nil
-            let overdue = !reminder.isCompleted && (dueDate.map { hasDueTime ? ($0 < now) : ($0 < dayStart) } ?? false)
+            let overdue = completedAt == nil && hasDueTime && (dueDate.map { $0 < now } ?? false)
             let item = ReminderItem(
                 itemID: reminder.calendarItemIdentifier,
                 title: reminder.title ?? "",
@@ -196,12 +205,9 @@ enum RemindersStore {
                 listName: meta.title,
                 colorHex: meta.hex)
 
-            if reminder.isCompleted {
-                let when = reminder.completionDate ?? dueDate ?? dayStart
-                if when >= dayStart && when <= dayEnd {
-                    byList[list, default: Bucket()].completed.append((when, item))
-                }
-            } else if let due = dueDate, due <= dayEnd {
+            if let completedAt {
+                byList[list, default: Bucket()].completed.append((completedAt, item))
+            } else {
                 byList[list, default: Bucket()].pending.append(item)
             }
         }

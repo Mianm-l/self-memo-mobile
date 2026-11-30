@@ -1,6 +1,20 @@
 import UIKit
 import WidgetKit
 
+enum TransparentBackgroundError: LocalizedError {
+    case appGroupUnavailable
+    case encodeFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .appGroupUnavailable:
+            return "App Group 不可用，无法写入共享容器（免费 Apple ID 通过 AltStore 侧载通常没有 App Group 权限）"
+        case .encodeFailed:
+            return "切片图片编码失败"
+        }
+    }
+}
+
 /// App Group 常量与透明背景切片的存取
 /// 原理:用户在 App 里选一张桌面截图,按组件尺寸裁出对应区块保存到 App Group 容器,
 /// 小组件的"透明"样式用它当背景 → 桌面上视觉上完全透出壁纸。
@@ -15,11 +29,31 @@ enum TransparentBackgroundStore {
         switch familyRawValue {
         case "systemSmall": return CGSize(width: 158, height: 158)
         case "systemMedium": return CGSize(width: 338, height: 158)
-        case "systemLarge": return CGSize(width: 158, height: 343)
+        case "systemLarge": return CGSize(width: 338, height: 354)
         case "systemExtraLargePortrait": return CGSize(width: 361, height: 482)
         case "systemExtraLarge": return CGSize(width: 667, height: 667)
         default: return CGSize(width: 158, height: 158)
         }
+    }
+
+    /// AltStore / SideStore 等工具重签名时可能改写 Group ID 并写入 Info.plist["ALTAppGroups"]
+    static var candidateAppGroupIDs: [String] {
+        var ids = [appGroupID]
+        if let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            for id in altGroups where !id.isEmpty && !ids.contains(id) {
+                ids.append(id)
+            }
+        }
+        return ids
+    }
+
+    static var appGroupContainerURL: URL? {
+        for id in candidateAppGroupIDs {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
+                return url
+            }
+        }
+        return nil
     }
 
     /// WidgetFamily.rawValue 是 Int,统一映射为字符串键(iOS 27 新家族走 default 分支)
@@ -42,7 +76,7 @@ enum TransparentBackgroundStore {
     }
 
     static func fileURL(familyRawValue: String) -> URL? {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
+        guard let container = appGroupContainerURL else {
             return nil
         }
         let dir = container.appendingPathComponent("transparent", isDirectory: true)
@@ -52,8 +86,12 @@ enum TransparentBackgroundStore {
 
     @MainActor
     static func save(_ image: UIImage, familyRawValue: String) throws {
-        guard let url = fileURL(familyRawValue: familyRawValue),
-              let data = image.pngData() else { return }
+        guard let url = fileURL(familyRawValue: familyRawValue) else {
+            throw TransparentBackgroundError.appGroupUnavailable
+        }
+        guard let data = image.pngData() else {
+            throw TransparentBackgroundError.encodeFailed
+        }
         try data.write(to: url, options: .atomic)
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -70,7 +108,7 @@ enum TransparentBackgroundStore {
     }
 
     static func savedFamilyKeys() -> [String] {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
+        guard let container = appGroupContainerURL else {
             return []
         }
         let dir = container.appendingPathComponent("transparent", isDirectory: true)
@@ -81,6 +119,6 @@ enum TransparentBackgroundStore {
     }
 
     static var isAppGroupAvailable: Bool {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) != nil
+        appGroupContainerURL != nil
     }
 }
