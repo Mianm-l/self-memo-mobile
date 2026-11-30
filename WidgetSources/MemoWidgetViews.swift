@@ -30,7 +30,7 @@ struct MemoWidgetView: View {
             lockScreenView
         } else if family == .systemExtraLarge && isRenderable {
             extraLargeView
-        } else if family == .systemExtraLargePortrait && isRenderable {
+        } else if #available(iOS 27.0, *), family == .systemExtraLargePortrait, isRenderable {
             singleColumnView(maxRows: 16)
         } else if family == .systemLarge && isRenderable {
             singleColumnView(maxRows: 10)

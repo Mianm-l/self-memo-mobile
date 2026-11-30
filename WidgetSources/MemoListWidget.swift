@@ -81,13 +81,22 @@ struct MemoProvider: AppIntentTimelineProvider {
 }
 
 struct MemoListWidget: Widget {
+    /// systemExtraLargePortrait 为 iOS 27.0+ 家族,低版本系统不声明
+    private var supportedFamilies: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryRectangular]
+        if #available(iOS 27.0, *) {
+            families.append(.systemExtraLargePortrait)
+        }
+        return families
+    }
+
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "MemoListWidget", intent: PickReminderList.self, provider: MemoProvider()) { entry in
             MemoWidgetView(entry: entry)
         }
         .configurationDisplayName("今日待办")
         .description("显示提醒事项里当天的待办和已完成,可添加到桌面与锁屏并直接勾选")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .systemExtraLargePortrait, .accessoryRectangular])
+        .supportedFamilies(supportedFamilies)
         // 允许系统在透明(Clear)外观下剥掉组件背景,套用 Liquid Glass 材质
         .containerBackgroundRemovable(true)
     }
