@@ -14,8 +14,9 @@
 - **待办**:未完成、且截止日期在今天或之前(含逾期)
 - **已完成**:今天内完成的(没有完成时间就用截止日)
 - 行样式:待办 = 分类色**空心圆**;已完成 = 置灰 + **空心圆内打勾**
-- **App 与小组件里的待办行都可以点击切换完成状态**,实时写回系统提醒事项(小组件为 iOS 17 交互按钮)
-- 小组件每 30 分钟向系统申请刷新(实际频率由 iOS 预算调度),点小组件跳系统"提醒事项"
+- **App、桌面小组件、锁屏矩形小组件与锁屏实时活动卡片都可以点击切换完成状态**,实时写回系统提醒事项并互相刷新同步
+- **锁屏实时活动 + 灵动岛**:纯本地 `ActivityKit`(`pushType: nil`,无需推送权限,免费 Apple ID 侧载可用),一次展示最多 4 条待办并支持右上角手动刷新;受系统 8 小时限制,已内置「挂起/刷新/关闭锁屏待办」快捷指令动作配合自动化定时续期
+- 小组件每 30 分钟向系统申请刷新(实际频率由 iOS 预算调度),点非按钮空白处跳系统"提醒事项"
 - 小组件可配置:长按小组件 → 编辑 → 选分类;**每个分类可以单独添加一个小组件**,不选分类则显示全部
 
 ## 为什么这么绕?
@@ -54,9 +55,9 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 
 ## 二次开发
 
-- `Sources/`:主 App(MouseMemoApp 入口、TodayView 今日列表)+ 共享层(RemindersStore、TodoRowView,双 target 共用)
-- `WidgetSources/`:小组件(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView)
-- 改口径(比如"当天"的定义、行数上限、刷新间隔)就在 RemindersStore / MemoListWidget 里调
+- `Sources/`:主 App(MouseMemoApp 入口、TodayView 今日列表、MemoAppShortcuts 快捷指令)+ 共享层(RemindersStore、TodoRowView、MemoActivityAttributes、MemoLiveActivityManager、ToggleLiveActivityIntent,双 target 共用)
+- `WidgetSources/`:小组件与实时活动(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView 桌面/锁屏小组件、MemoLiveActivity 锁屏实时活动与灵动岛、ToggleReminderIntent 小组件勾选)
+- 改口径(比如"当天"的定义、行数上限、刷新间隔)就在 RemindersStore / MemoListWidget / MemoLiveActivityManager 里调
 - 改完 `git push` → Actions 出新 ipa → AltStore 覆盖安装
 
 ## 目录结构
@@ -66,14 +67,20 @@ self-memo-mobile/
 ├── project.yml                        # XcodeGen:主 App + MemoWidget 扩展
 ├── Sources/
 │   ├── MouseMemoApp.swift             # 入口
-│   ├── TodayView.swift                # 今日待办列表 + 权限引导
-│   ├── RemindersStore.swift           # EventKit 抓取(共享给小组件)
-│   └── TodoRowView.swift              # 圆圈语义行视图(共享给小组件)
+│   ├── TodayView.swift                # 今日待办列表 + 实时活动控制 + 权限引导
+│   ├── MemoAppShortcuts.swift         # 快捷指令(挂起/刷新/关闭锁屏实时活动)
+│   ├── RemindersStore.swift           # EventKit 读写与合并摘要(双 target 共用)
+│   ├── TodoRowView.swift              # 圆圈语义行视图(双 target 共用)
+│   ├── MemoActivityAttributes.swift   # 实时活动数据模型(双 target 共用)
+│   ├── MemoLiveActivityManager.swift  # 实时活动生命周期管理(双 target 共用)
+│   └── ToggleLiveActivityIntent.swift # 实时活动卡片交互 Intent(双 target 共用)
 ├── WidgetSources/
 │   ├── MemoWidgets.swift              # WidgetBundle 入口
 │   ├── ReminderEntities.swift         # 分类实体 + 动态选项查询
 │   ├── MemoListWidget.swift           # 意图配置 + 时间线 Provider
-│   └── MemoWidgetViews.swift          # 小组件视图
+│   ├── MemoWidgetViews.swift          # 桌面/锁屏小组件视图
+│   ├── MemoLiveActivity.swift         # 锁屏实时活动 + 灵动岛视图
+│   └── ToggleReminderIntent.swift     # 小组件勾选 Intent
 ├── Resources/Assets.xcassets/         # App 图标
 └── .github/workflows/build.yml        # 云端构建流水线
 ```

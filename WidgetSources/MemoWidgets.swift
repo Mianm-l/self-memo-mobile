@@ -5,5 +5,6 @@ import SwiftUI
 struct MemoWidgets: WidgetBundle {
     var body: some Widget {
         MemoListWidget()
+        MemoLiveActivity()
     }
 }

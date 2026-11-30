@@ -1,10 +1,23 @@
 import EventKit
+import Foundation
 import SwiftUI
 
-struct ReminderItem {
+struct ReminderItem: Sendable {
     let itemID: String
     let title: String
     let dueDate: Date?
+    let colorHex: String
+
+    init(itemID: String, title: String, dueDate: Date?, colorHex: String = "#007AFF") {
+        self.itemID = itemID
+        self.title = title
+        self.dueDate = dueDate
+        self.colorHex = colorHex
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
 }
 
 struct ReminderGroup {
@@ -13,6 +26,43 @@ struct ReminderGroup {
     let color: Color
     var pending: [ReminderItem]
     var completed: [ReminderItem]
+}
+
+struct TodaySummary {
+    let listName: String
+    let listColor: Color
+    let pending: [ReminderItem]
+    let completed: [ReminderItem]
+}
+
+extension CGColor {
+    var srgbHex: String {
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let converted = converted(to: srgb, intent: .defaultIntent, options: nil),
+              let comps = converted.components,
+              comps.count >= 3 else {
+            return "#007AFF"
+        }
+        let r = Int((min(max(comps[0], 0), 1) * 255).rounded())
+        let g = Int((min(max(comps[1], 0), 1) * 255).rounded())
+        let b = Int((min(max(comps[2], 0), 1) * 255).rounded())
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var value: UInt64 = 0
+        guard cleaned.count == 6, Scanner(string: cleaned).scanHexInt64(&value) else {
+            self.init(UIColor.systemBlue)
+            return
+        }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: 1)
+    }
 }
 
 enum RemindersStore {
@@ -48,6 +98,18 @@ enum RemindersStore {
             .map { ($0.calendarIdentifier, $0.title) }
     }
 
+    static func reminderListID(named name: String?) -> String? {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed != "全部" else {
+            return nil
+        }
+        return reminderLists().first {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                .localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+        }?.id
+    }
+
     /// 抓取"今天"的待办与已完成,按提醒事项分类分组。
     /// 待办 = 未完成且截止日期在今天或已逾期;已完成 = 今天内完成的。
     /// - Parameters:
@@ -77,6 +139,10 @@ enum RemindersStore {
         let dayStart = calendar.startOfDay(for: Date())
         let dayEnd = calendar.date(byAdding: DateComponents(day: 1, second: -1), to: dayStart) ?? dayStart
 
+        let hexByList = Dictionary(uniqueKeysWithValues: calendars.map {
+            ($0.calendarIdentifier, $0.cgColor?.srgbHex ?? "#007AFF")
+        })
+
         struct Bucket {
             var pending: [ReminderItem] = []
             var completed: [(Date, ReminderItem)] = []
@@ -88,7 +154,8 @@ enum RemindersStore {
             let item = ReminderItem(
                 itemID: reminder.calendarItemIdentifier,
                 title: reminder.title ?? "",
-                dueDate: reminder.dueDateComponents?.date)
+                dueDate: reminder.dueDateComponents?.date,
+                colorHex: hexByList[list] ?? "#007AFF")
             if reminder.isCompleted {
                 let when = reminder.completionDate ?? reminder.dueDateComponents?.date ?? dayStart
                 if when >= dayStart && when <= dayEnd {
@@ -119,5 +186,25 @@ enum RemindersStore {
                     pending: [], completed: [])
                 : nil
         }
+    }
+
+    /// 供小组件与实时活动使用:listID 为 nil 时合并全部分类,否则返回指定分类
+    static func fetchTodaySummary(listID: String? = nil) async throws -> TodaySummary {
+        let groups = try await fetchTodayGroups(listID: listID, includeEmpty: true)
+        if listID != nil, let group = groups.first {
+            return TodaySummary(
+                listName: group.listName,
+                listColor: group.color,
+                pending: group.pending,
+                completed: group.completed)
+        }
+        let mergedPending = groups.flatMap(\.pending)
+            .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        let mergedCompleted = groups.flatMap(\.completed)
+        return TodaySummary(
+            listName: "全部",
+            listColor: Color(UIColor.systemBlue),
+            pending: mergedPending,
+            completed: mergedCompleted)
     }
 }
