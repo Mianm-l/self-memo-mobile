@@ -118,7 +118,9 @@ final class PetMedicalStore: ObservableObject {
             return ""
         }
         let bracketPairs: [(Character, Character)] = [("(", ")"), ("（", "）"), ("[", "]"), ("【", "】")]
-        if bracketPairs.contains(where: { trimmed.filter({ ch in ch == $0.0 }).count != trimmed.filter({ ch in ch == $0.1 }).count }) {
+        if bracketPairs.contains(where: { pair in
+            trimmed.filter { $0 == pair.0 }.count != trimmed.filter { $0 == pair.1 }.count
+        }) {
             return ""
         }
         let hasCJK = trimmed.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
