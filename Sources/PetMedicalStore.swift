@@ -1,6 +1,20 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+
+/// 从微信/文件等外部应用转发传入的待识别 PDF
+struct IncomingMedicalPDF: Identifiable, Equatable {
+    let id: UUID
+    let url: URL
+    let originalFileName: String
+
+    init(id: UUID = UUID(), url: URL, originalFileName: String) {
+        self.id = id
+        self.url = url
+        self.originalFileName = originalFileName
+    }
+}
 
 /// 宠物病史元数据 JSON 备份结构（不含二进制图片，轻量快速导出与恢复）
 struct PetMedicalBackupPayload: Codable {
@@ -44,6 +58,8 @@ final class PetMedicalStore: ObservableObject {
 
     @Published var visits: [MedicalVisit] = []
     @Published var reports: [MedicalReport] = []
+    @Published var pendingIncomingPDF: IncomingMedicalPDF? = nil
+    @Published var incomingPDFError: String? = nil
 
     private static let displayDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -423,6 +439,62 @@ final class PetMedicalStore: ObservableObject {
             )
         } catch {
             return nil
+        }
+    }
+
+    /// 接收来自微信「用其他应用打开」或系统分享的 PDF 文件，转存至沙盒临时目录供扫描弹窗直接解析
+    @MainActor
+    @discardableResult
+    func stageIncomingPDF(from sourceURL: URL) -> Bool {
+        guard sourceURL.isFileURL else { return false }
+
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { sourceURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let extIsPDF = sourceURL.pathExtension.lowercased() == "pdf"
+        let typeIsPDF = (try? sourceURL.resourceValues(forKeys: [.contentTypeKey]))?.contentType?.conforms(to: .pdf) ?? false
+
+        guard let data = try? Data(contentsOf: sourceURL), !data.isEmpty else {
+            if extIsPDF || typeIsPDF {
+                incomingPDFError = "无法读取传入的 PDF 文件，请先在微信中打开预览确认下载完成后再转发。"
+                return true
+            }
+            return false
+        }
+
+        let pdfMagic = Data("%PDF-".utf8)
+        let hasPDFHeader = data.prefix(pdfMagic.count) == pdfMagic
+        guard extIsPDF || typeIsPDF || hasPDFHeader else {
+            return false
+        }
+
+        let rawBaseName = sourceURL.deletingPathExtension().lastPathComponent
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeBaseName = rawBaseName.isEmpty ? "导入报告" : rawBaseName
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("IncomingPDF", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            let destURL = stagingDir.appendingPathComponent("\(safeBaseName).pdf")
+            try data.write(to: destURL, options: .atomic)
+
+            // 清理系统拷贝进 Documents/Inbox 的原始临时副本
+            if let docsInbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("Inbox", isDirectory: true)
+                .standardizedFileURL,
+               sourceURL.standardizedFileURL.path.hasPrefix(docsInbox.path) {
+                try? FileManager.default.removeItem(at: sourceURL)
+            }
+
+            incomingPDFError = nil
+            pendingIncomingPDF = IncomingMedicalPDF(url: destURL, originalFileName: safeBaseName)
+            return true
+        } catch {
+            incomingPDFError = "转存 PDF 失败：\(error.localizedDescription)"
+            return true
         }
     }
 

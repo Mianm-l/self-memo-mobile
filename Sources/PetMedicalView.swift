@@ -105,7 +105,7 @@ struct PetMedicalView: View {
                             Button {
                                 scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .pdfFile)
                             } label: {
-                                Label("导入 PDF 报告", systemImage: "doc.richtext")
+                                Label("导入 PDF 报告（支持微信转发）", systemImage: "doc.richtext")
                             }
                         }
 
@@ -236,6 +236,37 @@ struct PetMedicalView: View {
                     medicalStore.saveVisit(updated)
                 }
             }
+            .onAppear {
+                consumePendingIncomingPDF()
+            }
+            .onChange(of: medicalStore.pendingIncomingPDF) { _, _ in
+                consumePendingIncomingPDF()
+            }
+            .alert("PDF 导入失败", isPresented: Binding(
+                get: { medicalStore.incomingPDFError != nil },
+                set: { if !$0 { medicalStore.incomingPDFError = nil } }
+            )) {
+                Button("确定", role: .cancel) {
+                    medicalStore.incomingPDFError = nil
+                }
+            } message: {
+                Text(medicalStore.incomingPDFError ?? "")
+            }
+        }
+    }
+
+    private func consumePendingIncomingPDF() {
+        guard let incoming = medicalStore.pendingIncomingPDF else { return }
+        medicalStore.pendingIncomingPDF = nil
+        let petID = feedingStore.activePet?.id
+        if scannerTarget != nil {
+            scannerTarget = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                scannerTarget = ReportScannerTarget(petID: petID, initialPDFURL: incoming.url)
+            }
+        } else {
+            scannerTarget = ReportScannerTarget(petID: petID, initialPDFURL: incoming.url)
         }
     }
 

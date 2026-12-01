@@ -17,17 +17,20 @@ struct ReportScannerTarget: Identifiable {
     let petID: UUID?
     let visitID: UUID?
     let autoStart: ReportScanSourceMode?
+    let initialPDFURL: URL?
     let editingReport: MedicalReport?
 
     init(
         petID: UUID? = nil,
         visitID: UUID? = nil,
         autoStart: ReportScanSourceMode? = nil,
+        initialPDFURL: URL? = nil,
         editingReport: MedicalReport? = nil
     ) {
         self.petID = petID
         self.visitID = visitID
         self.autoStart = autoStart
+        self.initialPDFURL = initialPDFURL
         self.editingReport = editingReport
     }
 }
@@ -322,7 +325,7 @@ struct ReportScannerSheet: View {
         } header: {
             Text("采集检测报告")
         } footer: {
-            Text("支持多页连续拍摄纸质化验单、相册多图（如超声图+结论页）或医院导出的 PDF 报告，自动识别表头检验项目与数值。")
+            Text("支持拍照、相册多图或导入 PDF 报告；在微信里打开 PDF 点右上角「用其他应用打开」→「随手备忘」也可直接转发导入识别。")
         }
     }
 
@@ -710,7 +713,12 @@ struct ReportScannerSheet: View {
             selectedPetID = initialPetID
         }
 
-        if let autoStart = target.autoStart, !didAutoStart {
+        if let initialPDFURL = target.initialPDFURL, !didAutoStart {
+            didAutoStart = true
+            Task { @MainActor in
+                await recognizePDF(at: initialPDFURL)
+            }
+        } else if let autoStart = target.autoStart, !didAutoStart {
             didAutoStart = true
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(300))

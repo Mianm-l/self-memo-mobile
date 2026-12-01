@@ -35,7 +35,7 @@ struct MouseMemoApp: App {
                     .tag(AppTab.medical)
             }
             .onOpenURL { url in
-                handleDeepLink(url)
+                handleIncomingURL(url)
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
@@ -45,7 +45,14 @@ struct MouseMemoApp: App {
         }
     }
 
-    private func handleDeepLink(_ url: URL) {
+    private func handleIncomingURL(_ url: URL) {
+        if url.isFileURL {
+            if medicalStore.stageIncomingPDF(from: url) {
+                selectedTab = .medical
+            }
+            return
+        }
+
         guard url.scheme == "mousememo" else { return }
         if url.host == "feeding" {
             feedingStore.reloadFromDiskIfNewer()
