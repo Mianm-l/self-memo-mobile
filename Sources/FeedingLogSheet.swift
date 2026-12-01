@@ -16,8 +16,6 @@ enum FeedingLogSheetTarget: Identifiable {
 
 enum LogFoodFilter: String, CaseIterable, Identifiable {
     case recommended
-    case ratio
-    case single
     case all
 
     var id: String { rawValue }
@@ -54,10 +52,6 @@ struct FeedingLogSheet: View {
         case .recommended:
             guard let species else { return sorted }
             return sorted.filter { $0.suitableFor.matches(species) }
-        case .ratio:
-            return sorted.filter { $0.mode == .ratio }
-        case .single:
-            return sorted.filter { $0.mode == .single }
         case .all:
             return sorted
         }
@@ -173,10 +167,14 @@ struct FeedingLogSheet: View {
                     onSelect: { food in
                         selectFood(food)
                     },
-                    onCreateNew: { autoScan in
+                    onCreateNew: { autoScan, defaultCategory in
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(250))
-                            newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: autoScan)
+                            newFoodTarget = .create(
+                                defaultSpecies: activePet?.species,
+                                defaultCategory: defaultCategory,
+                                autoScan: autoScan
+                            )
                         }
                     }
                 )
@@ -249,15 +247,12 @@ struct FeedingLogSheet: View {
     }
 
     private func editingFoodHeader(_ entry: FeedingLogEntry) -> some View {
-        HStack {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(entry.category.color)
-                    .frame(width: 9, height: 9)
-                Text(entry.foodName)
-                    .font(.subheadline.weight(.bold))
-            }
-            Spacer()
+        HStack(spacing: 8) {
+            Text(entry.foodName)
+                .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+            FoodCategoryBadge(category: entry.category)
+            Spacer(minLength: 6)
             Text("\(Int(entry.kcalPer100g.rounded())) kcal/100g")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -275,17 +270,17 @@ struct FeedingLogSheet: View {
                 Spacer()
                 Menu {
                     Button {
-                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .camera)
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, defaultCategory: nil, autoScan: .camera)
                     } label: {
                         Label("拍照识别成分表", systemImage: "camera")
                     }
                     Button {
-                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .photoLibrary)
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, defaultCategory: nil, autoScan: .photoLibrary)
                     } label: {
                         Label("从相册选图识别", systemImage: "photo.on.rectangle")
                     }
                     Button {
-                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: nil)
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, defaultCategory: nil, autoScan: nil)
                     } label: {
                         Label("手动新建", systemImage: "square.and.pencil")
                     }
@@ -302,31 +297,27 @@ struct FeedingLogSheet: View {
                     showingFoodPickerSheet = true
                 } label: {
                     HStack(spacing: 12) {
-                        Circle()
-                            .fill(food.category.color)
-                            .frame(width: 10, height: 10)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(food.name)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(food.name)
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                            TagFlowLayout(spacing: 5, lineSpacing: 4) {
+                                FoodCategoryBadge(category: food.category)
 
-                                Text(food.mode.badgeLabel)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                if food.mode == .ratio {
+                                    FoodTagPill(text: food.mode.badgeLabel)
+                                } else if food.category != .single {
+                                    FoodTagPill(text: "热量直算")
+                                }
 
                                 if food.mode == .ratio && food.isDryMatterBasis {
-                                    Text("干物质折算")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(Color(hex: "#10B981"))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color(hex: "#10B981").opacity(0.14), in: Capsule())
+                                    FoodTagPill(
+                                        text: "干物质折算",
+                                        foreground: Color(hex: "#10B981"),
+                                        background: Color(hex: "#10B981").opacity(0.14)
+                                    )
                                 }
                             }
 
@@ -365,7 +356,7 @@ struct FeedingLogSheet: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("拍照录入") {
-                        newFoodTarget = .create(defaultSpecies: activePet?.species, autoScan: .camera)
+                        newFoodTarget = .create(defaultSpecies: activePet?.species, defaultCategory: nil, autoScan: .camera)
                     }
                     .font(.caption.weight(.semibold))
                 }
@@ -384,18 +375,23 @@ struct FeedingLogSheet: View {
                             Button {
                                 selectFood(item)
                             } label: {
-                                Text(item.name)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        isCurrent ? Color(hex: "#2563EB").opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground),
-                                        in: Capsule()
-                                    )
-                                    .overlay(
-                                        Capsule().strokeBorder(isCurrent ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
-                                    )
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(item.category.color)
+                                        .frame(width: 6, height: 6)
+                                    Text(item.name)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    isCurrent ? Color(hex: "#2563EB").opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(isCurrent ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
+                                )
                             }
                             .buttonStyle(.plain)
                         }
@@ -619,7 +615,14 @@ struct FeedingLogSheet: View {
     }
 }
 
-/// 悬浮弹出式进食项目选择列表：支持搜索、按配方/单一原料/适用宠物过滤、展示最近喂过
+private struct FoodPickerCategorySection: Identifiable {
+    let category: FoodCategory
+    let items: [FoodItem]
+
+    var id: FoodCategory { category }
+}
+
+/// 悬浮弹出式进食项目选择列表：支持搜索、按分类标签筛选与分组、按适用宠物过滤、展示最近喂过
 struct FoodPickerFloatingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: PetFeedingStore
@@ -627,9 +630,10 @@ struct FoodPickerFloatingSheet: View {
     let selectedFoodID: UUID?
     let initialFilter: LogFoodFilter
     let onSelect: (FoodItem) -> Void
-    let onCreateNew: (FoodScanAutoStart?) -> Void
+    let onCreateNew: (FoodScanAutoStart?, FoodCategory?) -> Void
 
     @State private var filter: LogFoodFilter = .recommended
+    @State private var selectedCategory: FoodCategory? = nil
     @State private var searchText: String = ""
 
     private var recommendedTitle: String {
@@ -637,53 +641,66 @@ struct FoodPickerFloatingSheet: View {
         return "\(species.emoji) \(species.shortLabel)用+通用"
     }
 
-    private var filteredFoods: [FoodItem] {
+    private var speciesScopedFoods: [FoodItem] {
         let sorted = store.foodsSorted(for: pet?.species, petID: pet?.id)
-        let scoped: [FoodItem] = sorted.filter { item in
-            switch filter {
-            case .recommended:
-                return pet.map { item.suitableFor.matches($0.species) } ?? true
-            case .ratio:
-                return item.mode == .ratio
-            case .single:
-                return item.mode == .single
-            case .all:
-                return true
+        switch filter {
+        case .recommended:
+            return sorted.filter { item in
+                pet.map { item.suitableFor.matches($0.species) } ?? true
             }
+        case .all:
+            return sorted
         }
+    }
+
+    private var searchScopedFoods: [FoodItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return scoped }
-        return scoped.filter {
-            $0.name.localizedCaseInsensitiveContains(query) || $0.note.localizedCaseInsensitiveContains(query)
+        guard !query.isEmpty else { return speciesScopedFoods }
+        return speciesScopedFoods.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.note.localizedCaseInsensitiveContains(query)
+                || $0.category.label.localizedCaseInsensitiveContains(query)
         }
+    }
+
+    private var filteredFoods: [FoodItem] {
+        guard let selectedCategory else { return searchScopedFoods }
+        return searchScopedFoods.filter { $0.category == selectedCategory }
     }
 
     private var recentFoods: [FoodItem] {
         guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              filter == .recommended || filter == .all else {
+              selectedCategory == nil else {
             return []
         }
         let recentIDs = store.recentFoodIDs(for: pet?.id)
-        let allowedIDs = Set(filteredFoods.map(\.id))
-        return Array(
-            recentIDs
-                .filter { allowedIDs.contains($0) }
-                .compactMap { id in filteredFoods.first(where: { $0.id == id }) }
-                .prefix(4)
-        )
+        let allowedByID = Dictionary(filteredFoods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return Array(recentIDs.compactMap { allowedByID[$0] }.prefix(4))
     }
 
-    private var remainingFoods: [FoodItem] {
-        let recentSet = Set(recentFoods.map(\.id))
-        return filteredFoods.filter { !recentSet.contains($0.id) }
+    private var categorizedSections: [FoodPickerCategorySection] {
+        let grouped = Dictionary(grouping: filteredFoods, by: \.category)
+        return FoodCategory.allCases.compactMap { category in
+            guard let items = grouped[category], !items.isEmpty else { return nil }
+            return FoodPickerCategorySection(category: category, items: items)
+        }
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VStack(spacing: 10) {
-                    searchBar
-                    filterStrip
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        FoodSearchBar(text: $searchText, placeholder: "搜索名称、分类或备注…")
+                        if pet != nil {
+                            speciesScopeButton
+                        }
+                    }
+
+                    FoodCategoryFilterStrip(
+                        selectedCategory: $selectedCategory,
+                        foods: searchScopedFoods
+                    )
                 }
                 .padding(.horizontal)
                 .padding(.top, 6)
@@ -694,29 +711,22 @@ struct FoodPickerFloatingSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if filteredFoods.isEmpty {
-                            ContentUnavailableView {
-                                Label("没有找到匹配的进食项目", systemImage: "magnifyingglass")
-                            } description: {
-                                Text("可切换上方筛选条件，或右上角新建 / 拍照识别")
-                            } actions: {
-                                Button("拍照识别包装") {
-                                    dismiss()
-                                    onCreateNew(.camera)
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-                            .padding(.top, 24)
+                            emptyStateView
                         } else {
                             if !recentFoods.isEmpty {
-                                sectionHeader("最近喂过")
+                                sectionHeader(title: "最近喂过", count: recentFoods.count, color: nil)
                                 ForEach(recentFoods) { item in
                                     pickerRow(item)
                                 }
                             }
 
-                            if !remainingFoods.isEmpty {
-                                sectionHeader(recentFoods.isEmpty ? "全部可选项目 (\(remainingFoods.count))" : "其他项目 (\(remainingFoods.count))")
-                                ForEach(remainingFoods) { item in
+                            ForEach(categorizedSections) { section in
+                                sectionHeader(
+                                    title: section.category.label,
+                                    count: section.items.count,
+                                    color: section.category.color
+                                )
+                                ForEach(section.items) { item in
                                     pickerRow(item)
                                 }
                             }
@@ -737,19 +747,19 @@ struct FoodPickerFloatingSheet: View {
                     Menu {
                         Button {
                             dismiss()
-                            onCreateNew(.camera)
+                            onCreateNew(.camera, selectedCategory)
                         } label: {
                             Label("拍照识别成分表", systemImage: "camera")
                         }
                         Button {
                             dismiss()
-                            onCreateNew(.photoLibrary)
+                            onCreateNew(.photoLibrary, selectedCategory)
                         } label: {
                             Label("从相册选图识别", systemImage: "photo.on.rectangle")
                         }
                         Button {
                             dismiss()
-                            onCreateNew(nil)
+                            onCreateNew(nil, selectedCategory)
                         } label: {
                             Label("手动新建", systemImage: "square.and.pencil")
                         }
@@ -766,64 +776,102 @@ struct FoodPickerFloatingSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("搜索名称或备注…", text: $searchText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+    private var speciesScopeButton: some View {
+        let isRecommended = filter == .recommended
+        return Menu {
+            Button {
+                filter = .recommended
+            } label: {
+                if isRecommended {
+                    Label(recommendedTitle, systemImage: "checkmark")
+                } else {
+                    Text(recommendedTitle)
                 }
-                .buttonStyle(.plain)
             }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private var filterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterPill(.recommended, title: recommendedTitle)
-                filterPill(.ratio, title: "配方粮")
-                filterPill(.single, title: "单一原料")
-                filterPill(.all, title: "全部")
+            Button {
+                filter = .all
+            } label: {
+                if !isRecommended {
+                    Label("全部适用宠物", systemImage: "checkmark")
+                } else {
+                    Text("全部适用宠物")
+                }
             }
-        }
-    }
-
-    private func filterPill(_ target: LogFoodFilter, title: String) -> some View {
-        let isSelected = filter == target
-        return Button {
-            filter = target
         } label: {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(
-                    isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
-                )
+            HStack(spacing: 4) {
+                Text(isRecommended ? (pet?.species.emoji ?? "🐾") : "🐾")
+                Text(isRecommended ? "\(pet?.species.shortLabel ?? "")用" : "全部")
+                    .font(.caption.weight(.semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(isRecommended ? Color(hex: "#2563EB") : .secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                isRecommended ? Color(hex: "#2563EB").opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 10)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(isRecommended ? Color(hex: "#2563EB").opacity(0.45) : Color.clear, lineWidth: 1)
+            )
         }
-        .buttonStyle(.plain)
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, 2)
+    private var emptyStateView: some View {
+        ContentUnavailableView {
+            Label(
+                selectedCategory.map { "「\($0.label)」暂无匹配项目" } ?? "没有找到匹配的进食项目",
+                systemImage: "magnifyingglass"
+            )
+        } description: {
+            Text("可切换上方分类标签或搜索条件，也可以新建项目")
+        } actions: {
+            if selectedCategory != nil {
+                Button("查看全部分类") {
+                    selectedCategory = nil
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if filter == .recommended && pet != nil {
+                Button("查看全部宠物适用") {
+                    filter = .all
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Button(selectedCategory != nil ? "新建此分类项目" : "拍照识别包装") {
+                dismiss()
+                onCreateNew(selectedCategory == nil ? .camera : nil, selectedCategory)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.top, 24)
+    }
+
+    private func sectionHeader(title: String, count: Int, color: Color?) -> some View {
+        HStack(spacing: 6) {
+            if let color {
+                Circle()
+                    .fill(color)
+                    .frame(width: 8, height: 8)
+            } else {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(color ?? .secondary)
+            Text("(\(count))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
     }
 
     private func pickerRow(_ food: FoodItem) -> some View {
@@ -834,34 +882,29 @@ struct FoodPickerFloatingSheet: View {
             dismiss()
         } label: {
             HStack(spacing: 12) {
-                Circle()
-                    .fill(food.category.color)
-                    .frame(width: 9, height: 9)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(food.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(food.name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                    TagFlowLayout(spacing: 5, lineSpacing: 4) {
+                        FoodCategoryBadge(category: food.category)
 
-                        Text(food.suitableFor.emoji)
-                            .font(.caption2)
+                        FoodTagPill(text: "\(food.suitableFor.emoji) \(food.suitableFor.label)")
 
-                        Text(food.mode.badgeLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        if food.mode == .ratio {
+                            FoodTagPill(text: food.mode.badgeLabel)
+                        } else if food.category != .single {
+                            FoodTagPill(text: "热量直算")
+                        }
 
                         if food.mode == .ratio && food.isDryMatterBasis {
-                            Text("干物质")
-                                .font(.caption2)
-                                .foregroundStyle(Color(hex: "#10B981"))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(Color(hex: "#10B981").opacity(0.14), in: Capsule())
+                            FoodTagPill(
+                                text: "干物质",
+                                foreground: Color(hex: "#10B981"),
+                                background: Color(hex: "#10B981").opacity(0.14)
+                            )
                         }
                     }
 

@@ -1,0 +1,900 @@
+import Foundation
+import SwiftUI
+
+/// 病史时间线事件类型
+enum MedicalEventType: String, Codable, CaseIterable, Identifiable {
+    case visit
+    case checkup
+    case medication
+    case vaccineDeworm
+    case symptom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .visit: return "门诊就诊"
+        case .checkup: return "化验/检查"
+        case .medication: return "用药记录"
+        case .vaccineDeworm: return "疫苗/驱虫"
+        case .symptom: return "症状观察"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .visit: return "cross.case.fill"
+        case .checkup: return "doc.text.magnifyingglass"
+        case .medication: return "pills.fill"
+        case .vaccineDeworm: return "syringe.fill"
+        case .symptom: return "waveform.path.ecg"
+        }
+    }
+
+    var colorHex: String {
+        switch self {
+        case .visit: return "#2563EB"
+        case .checkup: return "#0EA5E9"
+        case .medication: return "#8B5CF6"
+        case .vaccineDeworm: return "#10B981"
+        case .symptom: return "#F59E0B"
+        }
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+}
+
+/// 检测报告大类（用于图标、筛选与版式辅助；具体名称以报告表头识别出的 `title` 为准）
+enum MedicalReportCategory: String, Codable, CaseIterable, Identifiable {
+    case bloodMorphology
+    case immunoassay
+    case biochemistry
+    case ultrasound
+    case radiology
+    case urinalysis
+    case other
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .bloodMorphology: return "血常规/形态学"
+        case .immunoassay: return "免疫/炎症快检"
+        case .biochemistry: return "生化/血气"
+        case .ultrasound: return "超声影像"
+        case .radiology: return "DR/CT影像"
+        case .urinalysis: return "尿检/便检"
+        case .other: return "其他检测"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .bloodMorphology: return "血常规"
+        case .immunoassay: return "快检"
+        case .biochemistry: return "生化"
+        case .ultrasound: return "超声"
+        case .radiology: return "影像"
+        case .urinalysis: return "尿/便检"
+        case .other: return "检测"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .bloodMorphology: return "drop.fill"
+        case .immunoassay: return "testtube.2"
+        case .biochemistry: return "flask.fill"
+        case .ultrasound: return "waveform.circle.fill"
+        case .radiology: return "lungs.fill"
+        case .urinalysis: return "eyedropper.halffull"
+        case .other: return "doc.richtext.fill"
+        }
+    }
+
+    var colorHex: String {
+        switch self {
+        case .bloodMorphology: return "#EF4444"
+        case .immunoassay: return "#F59E0B"
+        case .biochemistry: return "#8B5CF6"
+        case .ultrasound: return "#2563EB"
+        case .radiology: return "#0EA5E9"
+        case .urinalysis: return "#10B981"
+        case .other: return "#64748B"
+        }
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+
+    var isImagingCategory: Bool {
+        self == .ultrasound || self == .radiology
+    }
+}
+
+/// 检验指标异常标记
+enum IndicatorFlag: String, Codable, CaseIterable, Identifiable {
+    case normal
+    case high
+    case low
+    case abnormal
+    case needsReview
+    case unknown
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .normal: return "正常"
+        case .high: return "↑ 偏高"
+        case .low: return "↓ 偏低"
+        case .abnormal: return "异常"
+        case .needsReview: return "待核对"
+        case .unknown: return "未判定"
+        }
+    }
+
+    var shortBadge: String {
+        switch self {
+        case .normal: return "正常"
+        case .high: return "↑ 高"
+        case .low: return "↓ 低"
+        case .abnormal: return "异常"
+        case .needsReview: return "待核对"
+        case .unknown: return "—"
+        }
+    }
+
+    var colorHex: String {
+        switch self {
+        case .normal: return "#10B981"
+        case .high: return "#EF4444"
+        case .low: return "#2563EB"
+        case .abnormal: return "#F59E0B"
+        case .needsReview: return "#F97316"
+        case .unknown: return "#64748B"
+        }
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+
+    var isAbnormal: Bool {
+        self == .high || self == .low || self == .abnormal
+    }
+}
+
+/// 单项检验指标（支持定量数值 + 定性结果 + 参考范围解析）
+struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var indexPrefix: String
+    var code: String
+    var canonicalCode: String
+    var name: String
+    var sectionName: String
+    var valueText: String
+    var numericValue: Double?
+    var unit: String
+    var referenceText: String
+    var refMin: Double?
+    var refMax: Double?
+    var flag: IndicatorFlag
+    var conclusion: String
+
+    init(
+        id: UUID = UUID(),
+        indexPrefix: String = "",
+        code: String = "",
+        canonicalCode: String? = nil,
+        name: String,
+        sectionName: String = "",
+        valueText: String,
+        numericValue: Double? = nil,
+        unit: String = "",
+        referenceText: String = "",
+        refMin: Double? = nil,
+        refMax: Double? = nil,
+        flag: IndicatorFlag? = nil,
+        conclusion: String = ""
+    ) {
+        self.id = id
+        self.indexPrefix = indexPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.code = trimmedCode
+        self.name = trimmedName
+        self.canonicalCode = canonicalCode ?? LabIndicatorCatalog.canonicalCode(code: trimmedCode, name: trimmedName)
+        self.sectionName = sectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let cleanVal = valueText.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.valueText = cleanVal
+        let parsedNumeric = numericValue ?? Self.parseNumericValue(cleanVal)
+        self.numericValue = parsedNumeric
+        self.unit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let cleanRef = referenceText.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.referenceText = cleanRef
+        let parsedRange = Self.parseReferenceRange(cleanRef)
+        self.refMin = refMin ?? parsedRange.min
+        self.refMax = refMax ?? parsedRange.max
+
+        let cleanConclusion = conclusion.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.conclusion = cleanConclusion
+        self.flag = flag ?? Self.evaluateFlag(
+            numericValue: parsedNumeric,
+            valueText: cleanVal,
+            refMin: self.refMin,
+            refMax: self.refMax,
+            hintText: cleanConclusion
+        )
+    }
+
+    var displayTitle: String {
+        let baseName = name.isEmpty ? code : name
+        if !code.isEmpty && !baseName.localizedCaseInsensitiveContains(code) {
+            return "\(baseName) (\(code))"
+        }
+        return baseName
+    }
+
+    var shortKey: String {
+        code.isEmpty ? (canonicalCode.isEmpty ? name : canonicalCode) : code
+    }
+
+    /// 映射到 [0, 1] 水平区间条用于展示（正常范围落在 0.25...0.75，便于视觉对齐低/正常/高）
+    var rangePositionRatio: Double? {
+        guard let value = numericValue else { return nil }
+        if let low = refMin, let high = refMax {
+            if high <= low {
+                return value <= low ? 0.5 : 0.85
+            }
+            let span = high - low
+            let normalized = (value - low) / span
+            let mapped = 0.25 + normalized * 0.50
+            return Swift.min(0.96, Swift.max(0.04, mapped))
+        }
+        if let high = refMax, high > 0 {
+            let ratio = value / high
+            let mapped = ratio <= 1.0
+                ? 0.20 + ratio * 0.50
+                : 0.70 + Swift.min(0.26, (ratio - 1.0) * 0.20)
+            return Swift.min(0.96, Swift.max(0.04, mapped))
+        }
+        if let low = refMin, low >= 0 {
+            let denom = Swift.max(1.0, low)
+            let ratio = value / denom
+            let mapped = ratio >= 1.0
+                ? 0.30 + Swift.min(0.45, (ratio - 1.0) * 0.25)
+                : 0.25 * Swift.max(0.1, ratio)
+            return Swift.min(0.96, Swift.max(0.04, mapped))
+        }
+        return nil
+    }
+
+    mutating func recalculateFlag(keepingManualReviewOverride: Bool = false) {
+        if keepingManualReviewOverride && (flag == .high || flag == .low || flag == .abnormal || flag == .normal) {
+            return
+        }
+        numericValue = Self.parseNumericValue(valueText)
+        let parsedRange = Self.parseReferenceRange(referenceText)
+        refMin = parsedRange.min
+        refMax = parsedRange.max
+        flag = Self.evaluateFlag(
+            numericValue: numericValue,
+            valueText: valueText,
+            refMin: refMin,
+            refMax: refMax,
+            hintText: conclusion
+        )
+    }
+
+    static func parseNumericValue(_ text: String) -> Double? {
+        let cleaned = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: " ", with: "")
+        guard !cleaned.isEmpty else { return nil }
+
+        // 跳过纯符号（如 "+" / "-" / "阴性"）
+        if cleaned == "+" || cleaned == "-" || cleaned == "±" {
+            return nil
+        }
+
+        // 去掉前置比较符 (<10, >150, ≤0.5)
+        let stripped = cleaned.replacingOccurrences(of: #"^[<>≤≥=]+"#, with: "", options: .regularExpression)
+        if let direct = Double(stripped) {
+            return direct
+        }
+        if let regex = try? NSRegularExpression(pattern: #"^([0-9]+(?:\.[0-9]+)?)"#),
+           let match = regex.firstMatch(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)),
+           let r = Range(match.range(at: 1), in: stripped) {
+            return Double(stripped[r])
+        }
+        return nil
+    }
+
+    static func parseReferenceRange(_ text: String) -> (min: Double?, max: Double?) {
+        let normalized = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "～", with: "-")
+            .replacingOccurrences(of: "~", with: "-")
+            .replacingOccurrences(of: "—", with: "-")
+            .replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "＜", with: "<")
+            .replacingOccurrences(of: "＞", with: ">")
+            .replacingOccurrences(of: "≤", with: "<=")
+            .replacingOccurrences(of: "≥", with: ">=")
+            .replacingOccurrences(of: ",", with: ".")
+
+        guard !normalized.isEmpty else { return (nil, nil) }
+
+        if let rangeRegex = try? NSRegularExpression(pattern: #"([0-9]+(?:\.[0-9]+)?)\s*-\s*([0-9]+(?:\.[0-9]+)?)"#),
+           let match = rangeRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
+           let r1 = Range(match.range(at: 1), in: normalized),
+           let r2 = Range(match.range(at: 2), in: normalized),
+           let low = Double(normalized[r1]),
+           let high = Double(normalized[r2]),
+           high >= low {
+            return (low, high)
+        }
+
+        if let upperRegex = try? NSRegularExpression(pattern: #"^<=?\s*([0-9]+(?:\.[0-9]+)?)"#),
+           let match = upperRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
+           let r = Range(match.range(at: 1), in: normalized),
+           let high = Double(normalized[r]) {
+            return (0, high)
+        }
+
+        if let lowerRegex = try? NSRegularExpression(pattern: #"^>=?\s*([0-9]+(?:\.[0-9]+)?)"#),
+           let match = lowerRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
+           let r = Range(match.range(at: 1), in: normalized),
+           let low = Double(normalized[r]) {
+            return (low, nil)
+        }
+
+        return (nil, nil)
+    }
+
+    static func evaluateFlag(
+        numericValue: Double?,
+        valueText: String,
+        refMin: Double?,
+        refMax: Double?,
+        hintText: String
+    ) -> IndicatorFlag {
+        let hint = hintText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valTrimmed = valueText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. 优先用数值与区间精准比较
+        if let val = numericValue {
+            if let maxVal = refMax, val > maxVal + 1e-9 {
+                return .high
+            }
+            if let minVal = refMin, val < minVal - 1e-9 {
+                return .low
+            }
+            if refMin != nil || refMax != nil {
+                // 特例：如参考 "<10" 且值正好在边界，先看结论词
+                if hint.contains("高") || hint.contains("↑") || hint.contains("炎症") || hint.contains("阳性") {
+                    return .high
+                }
+                return .normal
+            }
+        }
+
+        // 2. 无完整数值区间时参考显式标志与结论文字
+        let combined = "\(valTrimmed) \(hint)"
+        if combined.contains("↑") || combined.contains("偏高") || combined.contains("升高") || hint == "H" || hint == "+" {
+            return .high
+        }
+        if combined.contains("↓") || combined.contains("偏低") || combined.contains("降低") || hint == "L" || hint == "-" {
+            return .low
+        }
+        if combined.contains("阳性") || combined.contains("轻度") || combined.contains("中度") || combined.contains("重度") || combined.contains("异常") {
+            return .abnormal
+        }
+        if combined.contains("阴性") || combined.contains("正常") {
+            return .normal
+        }
+        if valTrimmed.isEmpty {
+            return .needsReview
+        }
+        return numericValue == nil ? .needsReview : .unknown
+    }
+}
+
+/// 影像/描述型检查所见条目（如超声各器官分段描述）
+struct ReportFindingItem: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var indexNumber: String
+    var organOrRegion: String
+    var content: String
+    var measurements: [String]
+    var isAbnormal: Bool
+
+    init(
+        id: UUID = UUID(),
+        indexNumber: String = "",
+        organOrRegion: String = "",
+        content: String,
+        measurements: [String]? = nil,
+        isAbnormal: Bool? = nil
+    ) {
+        self.id = id
+        self.indexNumber = indexNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.content = cleanContent
+        let trimmedOrgan = organOrRegion.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.organOrRegion = trimmedOrgan.isEmpty ? Self.inferOrgan(from: cleanContent) : trimmedOrgan
+        self.measurements = measurements ?? Self.extractMeasurements(from: cleanContent)
+        self.isAbnormal = isAbnormal ?? Self.detectAbnormality(in: cleanContent)
+    }
+
+    static func inferOrgan(from text: String) -> String {
+        let knownOrgans = [
+            "肝脏", "胆囊", "胆管", "胆总管", "胰腺", "脾脏", "双侧肾脏", "左肾", "右肾", "肾脏",
+            "膀胱", "胃", "十二指肠", "小肠", "结肠", "大肠", "肾上腺", "前列腺", "子宫", "卵巢",
+            "心脏", "肺部", "胸腔", "腹腔", "淋巴结", "腹膜", "甲状腺"
+        ]
+        for organ in knownOrgans where text.contains(organ) {
+            return organ
+        }
+        return ""
+    }
+
+    static func extractMeasurements(from text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"\d+(?:\.\d+)?\s*(?:cm|mm|ml|mL)"#, options: .caseInsensitive) else {
+            return []
+        }
+        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        return matches.compactMap { match in
+            guard let r = Range(match.range, in: text) else { return nil }
+            return String(text[r]).replacingOccurrences(of: " ", with: "")
+        }
+    }
+
+    static func detectAbnormality(in text: String) -> Bool {
+        let positiveHints = [
+            "增厚", "稍强", "回声增强", "低回声", "强回声", "不均匀", "扩张", "积气", "积液",
+            "结晶", "钙化", "囊性", "小囊", "结石", "肿物", "占位", "肿大", "萎缩", "异物",
+            "梗阻", "混浊", "絮状", "渗出", "变性", "受损", "异常"
+        ]
+        let negativeOverrides = ["未见明显异常", "未见明显扩张", "未见明显梗阻", "未见异常", "无明显异常"]
+        var working = text
+        for safe in negativeOverrides {
+            working = working.replacingOccurrences(of: safe, with: "")
+        }
+        return positiveHints.contains { working.contains($0) }
+    }
+}
+
+/// 附件类型
+enum AttachmentKind: String, Codable, Equatable {
+    case image
+    case pdf
+}
+
+/// 报告/病历原始文件附件（图片或 PDF 存储在磁盘独立目录，不在 JSON 里内嵌 Base64）
+struct MedicalAttachment: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var fileName: String
+    var kind: AttachmentKind
+    var pageCount: Int
+    var caption: String
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        fileName: String,
+        kind: AttachmentKind,
+        pageCount: Int = 1,
+        caption: String = "",
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.fileName = fileName
+        self.kind = kind
+        self.pageCount = pageCount
+        self.caption = caption
+        self.createdAt = createdAt
+    }
+}
+
+/// 结构化检测报告
+struct MedicalReport: Identifiable, Codable, Equatable {
+    var id: UUID
+    var petID: UUID
+    var visitID: UUID?
+    var category: MedicalReportCategory
+    var title: String
+    var reportNumber: String
+    var hospitalName: String
+    var doctorName: String
+    var sampleType: String
+    var reportDate: Date
+    var detectedPetName: String
+    var detectedPetInfo: String
+    var labItems: [LabIndicatorItem]
+    var findings: [ReportFindingItem]
+    var impressions: [String]
+    var clinicalHints: [String]
+    var attachments: [MedicalAttachment]
+    var rawOCRText: String
+    var note: String
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        petID: UUID,
+        visitID: UUID? = nil,
+        category: MedicalReportCategory = .other,
+        title: String,
+        reportNumber: String = "",
+        hospitalName: String = "",
+        doctorName: String = "",
+        sampleType: String = "",
+        reportDate: Date = Date(),
+        detectedPetName: String = "",
+        detectedPetInfo: String = "",
+        labItems: [LabIndicatorItem] = [],
+        findings: [ReportFindingItem] = [],
+        impressions: [String] = [],
+        clinicalHints: [String] = [],
+        attachments: [MedicalAttachment] = [],
+        rawOCRText: String = "",
+        note: String = "",
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.petID = petID
+        self.visitID = visitID
+        self.category = category
+        self.title = title
+        self.reportNumber = reportNumber
+        self.hospitalName = hospitalName
+        self.doctorName = doctorName
+        self.sampleType = sampleType
+        self.reportDate = reportDate
+        self.detectedPetName = detectedPetName
+        self.detectedPetInfo = detectedPetInfo
+        self.labItems = labItems
+        self.findings = findings
+        self.impressions = impressions
+        self.clinicalHints = clinicalHints
+        self.attachments = attachments
+        self.rawOCRText = rawOCRText
+        self.note = note
+        self.createdAt = createdAt
+    }
+
+    var abnormalLabItems: [LabIndicatorItem] {
+        labItems.filter { $0.flag.isAbnormal }
+    }
+
+    var needsReviewItems: [LabIndicatorItem] {
+        labItems.filter { $0.flag == .needsReview }
+    }
+
+    var abnormalFindingsCount: Int {
+        findings.filter(\.isAbnormal).count
+    }
+
+    var hasAnyAbnormality: Bool {
+        !abnormalLabItems.isEmpty || !impressions.isEmpty || abnormalFindingsCount > 0
+    }
+
+    var summaryBadgeText: String {
+        if !labItems.isEmpty {
+            let abn = abnormalLabItems.count
+            return abn > 0 ? "\(abn) 项异常 / \(labItems.count) 项" : "共 \(labItems.count) 项均正常"
+        }
+        if !impressions.isEmpty {
+            return "\(impressions.count) 条检查印象"
+        }
+        if !findings.isEmpty {
+            return "\(findings.count) 项所见"
+        }
+        return attachments.isEmpty ? "已归档" : "\(attachments.count) 份附件"
+    }
+}
+
+/// 单条用药方案
+struct MedicationEntry: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var name: String
+    var dosage: String
+    var frequency: String
+    var startDate: Date
+    var durationDays: Int?
+    var isOngoing: Bool
+    var note: String
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        dosage: String = "",
+        frequency: String = "",
+        startDate: Date = Date(),
+        durationDays: Int? = nil,
+        isOngoing: Bool = true,
+        note: String = ""
+    ) {
+        self.id = id
+        self.name = name
+        self.dosage = dosage
+        self.frequency = frequency
+        self.startDate = startDate
+        self.durationDays = durationDays
+        self.isOngoing = isOngoing
+        self.note = note
+    }
+
+    var summaryLine: String {
+        [dosage, frequency].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// 疫苗/驱虫预防类型
+enum PreventiveCategory: String, Codable, CaseIterable, Identifiable {
+    case vaccine
+    case internalDeworm
+    case externalDeworm
+    case combinedDeworm
+    case other
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .vaccine: return "疫苗接种"
+        case .internalDeworm: return "体内驱虫"
+        case .externalDeworm: return "体外驱虫"
+        case .combinedDeworm: return "内外同驱"
+        case .other: return "其他预防"
+        }
+    }
+
+    var suggestedIntervalDays: Int {
+        switch self {
+        case .vaccine: return 365
+        case .internalDeworm: return 90
+        case .externalDeworm: return 30
+        case .combinedDeworm: return 30
+        case .other: return 30
+        }
+    }
+}
+
+/// 疫苗与驱虫记录详情（含下次提醒联动信息）
+struct PreventiveDetail: Codable, Equatable, Hashable {
+    var category: PreventiveCategory
+    var productName: String
+    var nextDueDate: Date?
+    var linkedReminderID: String?
+    var linkedReminderListName: String?
+
+    init(
+        category: PreventiveCategory = .combinedDeworm,
+        productName: String = "",
+        nextDueDate: Date? = nil,
+        linkedReminderID: String? = nil,
+        linkedReminderListName: String? = nil
+    ) {
+        self.category = category
+        self.productName = productName
+        self.nextDueDate = nextDueDate
+        self.linkedReminderID = linkedReminderID
+        self.linkedReminderListName = linkedReminderListName
+    }
+}
+
+/// 病历 / 就诊 / 用药 / 预防事件记录
+struct MedicalVisit: Identifiable, Codable, Equatable {
+    var id: UUID
+    var petID: UUID
+    var visitDate: Date
+    var dayKey: String
+    var eventType: MedicalEventType
+    var title: String
+    var hospitalName: String
+    var doctorName: String
+    var symptoms: String
+    var diagnosis: String
+    var treatmentPlan: String
+    var medications: [MedicationEntry]
+    var preventive: PreventiveDetail?
+    var followUpDate: Date?
+    var followUpNote: String
+    var followUpReminderID: String?
+    var followUpReminderListName: String?
+    var attachments: [MedicalAttachment]
+    var note: String
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(
+        id: UUID = UUID(),
+        petID: UUID,
+        visitDate: Date = Date(),
+        dayKey: String? = nil,
+        eventType: MedicalEventType = .visit,
+        title: String,
+        hospitalName: String = "",
+        doctorName: String = "",
+        symptoms: String = "",
+        diagnosis: String = "",
+        treatmentPlan: String = "",
+        medications: [MedicationEntry] = [],
+        preventive: PreventiveDetail? = nil,
+        followUpDate: Date? = nil,
+        followUpNote: String = "",
+        followUpReminderID: String? = nil,
+        followUpReminderListName: String? = nil,
+        attachments: [MedicalAttachment] = [],
+        note: String = "",
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.petID = petID
+        self.visitDate = visitDate
+        self.dayKey = dayKey ?? PetFeedingStore.dayKey(for: visitDate)
+        self.eventType = eventType
+        self.title = title
+        self.hospitalName = hospitalName
+        self.doctorName = doctorName
+        self.symptoms = symptoms
+        self.diagnosis = diagnosis
+        self.treatmentPlan = treatmentPlan
+        self.medications = medications
+        self.preventive = preventive
+        self.followUpDate = followUpDate
+        self.followUpNote = followUpNote
+        self.followUpReminderID = followUpReminderID
+        self.followUpReminderListName = followUpReminderListName
+        self.attachments = attachments
+        self.note = note
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// 常见宠物检验指标规范化字典：跨不同医院/设备统一代号，未收录项目原样透传
+enum LabIndicatorCatalog {
+    private static let aliasMap: [String: String] = [
+        // 炎症与特殊蛋白
+        "CCRP": "cCRP",
+        "CRP": "cCRP",
+        "犬C反应蛋白": "cCRP",
+        "FSAA": "fSAA",
+        "SAA": "SAA",
+        "血清淀粉样蛋白": "SAA",
+        "CPL": "cPL",
+        "FPL": "fPL",
+        "犬胰腺脂肪酶": "cPL",
+        "猫胰腺脂肪酶": "fPL",
+        // 血常规白细胞系
+        "WBC": "WBC",
+        "白细胞": "WBC",
+        "白细胞数": "WBC",
+        "NEU#": "NEU#",
+        "中性粒细胞绝对值": "NEU#",
+        "NST#": "NST#",
+        "中性杆状核粒细胞绝对值": "NST#",
+        "NSG#": "NSG#",
+        "中性分叶核粒细胞绝对值": "NSG#",
+        "NSH#": "NSH#",
+        "中性多分叶核粒细胞绝对值": "NSH#",
+        "LYM#": "LYM#",
+        "淋巴细胞绝对值": "LYM#",
+        "SLYM#": "SLYM#",
+        "小淋巴细胞绝对值": "SLYM#",
+        "LLYM#": "LLYM#",
+        "大淋巴细胞绝对值": "LLYM#",
+        "MON#": "MON#",
+        "单核细胞绝对值": "MON#",
+        "EOS#": "EOS#",
+        "嗜酸性粒细胞绝对值": "EOS#",
+        "BAS#": "BAS#",
+        "嗜碱性粒细胞绝对值": "BAS#",
+        "NEU%": "NEU%",
+        "LYM%": "LYM%",
+        "MON%": "MON%",
+        "EOS%": "EOS%",
+        "BAS%": "BAS%",
+        // 红细胞与血小板系
+        "RBC": "RBC",
+        "红细胞": "RBC",
+        "红细胞数": "RBC",
+        "HGB": "HGB",
+        "血红蛋白": "HGB",
+        "血红蛋白浓度": "HGB",
+        "HCT": "HCT",
+        "红细胞压积": "HCT",
+        "MCV": "MCV",
+        "MCH": "MCH",
+        "MCHC": "MCHC",
+        "RDW-SD": "RDW-SD",
+        "RDW-CV": "RDW-CV",
+        "HDW-SD": "HDW-SD",
+        "HDW-CV": "HDW-CV",
+        "RET#": "RET#",
+        "RET%": "RET%",
+        "EPLT": "EPLT",
+        "总血小板数": "EPLT",
+        "PLT": "PLT#",
+        "PLT#": "PLT#",
+        "血小板绝对值": "PLT#",
+        "APLT#": "APLT#",
+        "凝集血小板绝对值": "APLT#",
+        "PCT": "PCT",
+        "MPV": "MPV",
+        // 常见生化 / 肝肾 / 电解质 / 血气
+        "ALT": "ALT",
+        "谷丙转氨酶": "ALT",
+        "AST": "AST",
+        "谷草转氨酶": "AST",
+        "ALP": "ALP",
+        "ALKP": "ALP",
+        "碱性磷酸酶": "ALP",
+        "GGT": "GGT",
+        "TBIL": "TBIL",
+        "总胆红素": "TBIL",
+        "BUN": "BUN",
+        "UREA": "BUN",
+        "尿素氮": "BUN",
+        "CREA": "CREA",
+        "CRE": "CREA",
+        "肌酐": "CREA",
+        "SDMA": "SDMA",
+        "对称二甲基精氨酸": "SDMA",
+        "GLU": "GLU",
+        "血糖": "GLU",
+        "TP": "TP",
+        "总蛋白": "TP",
+        "ALB": "ALB",
+        "白蛋白": "ALB",
+        "GLOB": "GLOB",
+        "球蛋白": "GLOB",
+        "A/G": "A/G",
+        "白球比": "A/G",
+        "CA": "Ca",
+        "PHOS": "PHOS",
+        "无机磷": "PHOS",
+        "AMY": "AMY",
+        "淀粉酶": "AMY",
+        "LIPA": "LIPA",
+        "脂肪酶": "LIPA",
+        "CHOL": "CHOL",
+        "总胆固醇": "CHOL",
+        "TG": "TG",
+        "甘油三酯": "TG",
+        "TT4": "TT4",
+        "T4": "TT4",
+        "总甲状腺素": "TT4",
+        "NT-PROBNP": "NT-proBNP",
+        "UPC": "UPC"
+    ]
+
+    static func canonicalCode(code: String, name: String) -> String {
+        let cleanCode = code
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .replacingOccurrences(of: " ", with: "")
+        if !cleanCode.isEmpty {
+            if let mapped = aliasMap[cleanCode] {
+                return mapped
+            }
+            return code.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (key, canonical) in aliasMap where cleanName.localizedCaseInsensitiveContains(key) {
+            return canonical
+        }
+        return cleanName
+    }
+}

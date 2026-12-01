@@ -6,16 +6,14 @@ enum FoodLibraryFilter: String, CaseIterable, Identifiable {
     case all
     case cat
     case dog
-    case single
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .all: return "全部"
+        case .all: return "全部宠物"
         case .cat: return "🐱 猫用/通用"
         case .dog: return "🐶 狗用/通用"
-        case .single: return "🥩 单一原料"
         }
     }
 }
@@ -26,67 +24,83 @@ enum FoodScanAutoStart: String {
 }
 
 enum FoodEditorTarget: Identifiable {
-    case create(defaultSpecies: PetSpecies?, autoScan: FoodScanAutoStart?)
+    case create(defaultSpecies: PetSpecies?, defaultCategory: FoodCategory?, autoScan: FoodScanAutoStart?)
     case edit(FoodItem)
 
     var id: String {
         switch self {
-        case .create(let sp, let scan):
-            return "create-\(sp?.rawValue ?? "any")-\(scan?.rawValue ?? "manual")"
+        case .create(let sp, let cat, let scan):
+            return "create-\(sp?.rawValue ?? "any")-\(cat?.rawValue ?? "any")-\(scan?.rawValue ?? "manual")"
         case .edit(let item):
             return item.id.uuidString
         }
     }
 }
 
-/// 设定进食项目库：统一管理配方粮（按粗蛋白/粗脂肪比例）与水煮/蒸制单一原料
+/// 设定进食项目库：统一管理配方粮（按粗蛋白/粗脂肪比例）与水煮/蒸制单一原料，支持按宠物与分类标签筛选
 struct FoodLibraryView: View {
     @ObservedObject var store: PetFeedingStore
     @State private var filter: FoodLibraryFilter = .all
+    @State private var selectedCategory: FoodCategory? = nil
+    @State private var searchText: String = ""
     @State private var editorTarget: FoodEditorTarget?
     @State private var pendingDeleteFood: FoodItem?
 
-    private var filteredFoods: [FoodItem] {
-        store.foods.filter { item in
+    private var speciesAndSearchFoods: [FoodItem] {
+        let bySpecies = store.foods.filter { item in
             switch filter {
             case .all: return true
             case .cat: return item.suitableFor == .cat || item.suitableFor == .both
             case .dog: return item.suitableFor == .dog || item.suitableFor == .both
-            case .single: return item.mode == .single
             }
+        }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return bySpecies }
+        return bySpecies.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.note.localizedCaseInsensitiveContains(query)
+                || $0.category.label.localizedCaseInsensitiveContains(query)
         }
     }
 
+    private var filteredFoods: [FoodItem] {
+        guard let selectedCategory else { return speciesAndSearchFoods }
+        return speciesAndSearchFoods.filter { $0.category == selectedCategory }
+    }
+
+    private var hasActiveFilters: Bool {
+        filter != .all || selectedCategory != nil || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                FoodSearchBar(text: $searchText, placeholder: "搜索名称、分类或备注…")
                 filterStrip
-
-                if filteredFoods.isEmpty {
-                    ContentUnavailableView {
-                        Label("暂无匹配的进食项目", systemImage: "tray")
-                    } description: {
-                        Text("点击右上角「+ 新建」添加猫粮、狗粮或单一原料")
-                    } actions: {
-                        Button("拍照识别包装") {
-                            editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: .camera)
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("手动新建项目") {
-                            editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: nil)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .padding(.top, 24)
-                } else {
-                    ForEach(filteredFoods) { item in
-                        foodCard(item)
-                    }
-                }
+                FoodCategoryFilterStrip(
+                    selectedCategory: $selectedCategory,
+                    foods: speciesAndSearchFoods
+                )
             }
             .padding(.horizontal)
-            .padding(.vertical, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if filteredFoods.isEmpty {
+                        emptyStateView
+                    } else {
+                        ForEach(filteredFoods) { item in
+                            foodCard(item)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 12)
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("设定进食项目")
@@ -94,13 +108,21 @@ struct FoodLibraryView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
-                    editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: .camera)
+                    editorTarget = .create(
+                        defaultSpecies: store.activePet?.species,
+                        defaultCategory: selectedCategory,
+                        autoScan: .camera
+                    )
                 } label: {
                     Label("拍照识别", systemImage: "camera.viewfinder")
                 }
 
                 Button {
-                    editorTarget = .create(defaultSpecies: store.activePet?.species, autoScan: nil)
+                    editorTarget = .create(
+                        defaultSpecies: store.activePet?.species,
+                        defaultCategory: selectedCategory,
+                        autoScan: nil
+                    )
                 } label: {
                     Label("新建", systemImage: "plus")
                 }
@@ -127,27 +149,56 @@ struct FoodLibraryView: View {
         }
     }
 
+    private var emptyStateView: some View {
+        ContentUnavailableView {
+            Label(
+                selectedCategory.map { "「\($0.label)」暂无进食项目" } ?? "暂无匹配的进食项目",
+                systemImage: "tray"
+            )
+        } description: {
+            Text(hasActiveFilters ? "可重置筛选条件，或新建该分类的进食项目" : "点击右上角「+ 新建」添加猫粮、狗粮或单一原料")
+        } actions: {
+            if hasActiveFilters {
+                Button("重置筛选条件") {
+                    filter = .all
+                    selectedCategory = nil
+                    searchText = ""
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Button("拍照识别包装") {
+                editorTarget = .create(
+                    defaultSpecies: store.activePet?.species,
+                    defaultCategory: selectedCategory,
+                    autoScan: .camera
+                )
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button("手动新建项目") {
+                editorTarget = .create(
+                    defaultSpecies: store.activePet?.species,
+                    defaultCategory: selectedCategory,
+                    autoScan: nil
+                )
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.top, 24)
+    }
+
     private var filterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(FoodLibraryFilter.allCases) { option in
-                    let isSelected = filter == option
-                    Button {
+                    let title = option == .all ? "\(option.label) (\(store.foods.count))" : option.label
+                    FoodFilterPill(
+                        title: title,
+                        isSelected: filter == option
+                    ) {
                         filter = option
-                    } label: {
-                        Text(option == .all ? "\(option.label) (\(store.foods.count))" : option.label)
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule().strokeBorder(isSelected ? Color(hex: "#2563EB") : Color(uiColor: .separator).opacity(0.3), lineWidth: 1)
-                            )
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -155,7 +206,12 @@ struct FoodLibraryView: View {
 
     private func foodCard(_ item: FoodItem) -> some View {
         let nut = item.nutrition
-        let formulaBadge = item.mode == .single ? "单一原料直算" : item.formulaType.shortBadge
+        let formulaBadge: String = {
+            if item.mode == .single {
+                return item.category == .single ? "热量直算" : "单一原料直算"
+            }
+            return item.formulaType.shortBadge
+        }()
         let macroText: String = {
             if item.mode == .single {
                 let base = "每100g: 蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g"
@@ -169,37 +225,24 @@ struct FoodLibraryView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(item.category.color)
-                            .frame(width: 9, height: 9)
-                        Text(item.name)
-                            .font(.subheadline.weight(.bold))
-                            .lineLimit(1)
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.name)
+                        .font(.subheadline.weight(.bold))
+                        .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        Text("\(item.suitableFor.emoji) \(item.suitableFor.label)")
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    TagFlowLayout(spacing: 5, lineSpacing: 4) {
+                        FoodCategoryBadge(category: item.category)
 
-                        Text(formulaBadge)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        FoodTagPill(text: "\(item.suitableFor.emoji) \(item.suitableFor.label)")
+
+                        FoodTagPill(text: formulaBadge)
 
                         if item.mode == .ratio && item.isDryMatterBasis {
-                            Text("干物质折算")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(Color(hex: "#10B981"))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color(hex: "#10B981").opacity(0.14), in: Capsule())
+                            FoodTagPill(
+                                text: "干物质折算",
+                                foreground: Color(hex: "#10B981"),
+                                background: Color(hex: "#10B981").opacity(0.14)
+                            )
                         }
                     }
 
@@ -231,9 +274,10 @@ struct FoodLibraryView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(item.category.label)
+                    Text(item.note.isEmpty ? "按克重称量" : item.note)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 Spacer()
@@ -484,9 +528,14 @@ struct FoodEditorSheet: View {
             .pickerStyle(.segmented)
             .onChange(of: mode) { _, newMode in
                 if newMode == .single {
-                    category = .single
+                    let previousCategory = category
                     if existingItem == nil && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         applyTemplate(SingleIngredientTemplate.presets[0])
+                        if previousCategory != .dry && previousCategory != .single {
+                            category = previousCategory
+                        }
+                    } else if existingItem == nil && category == .dry {
+                        category = .single
                     }
                 } else if category == .single {
                     category = .dry
@@ -713,15 +762,19 @@ struct FoodEditorSheet: View {
             servingLabel = item.servingLabel
             servingGramsText = item.servingGrams > 0 ? PetFeedingStore.formatGrams(item.servingGrams) : ""
             note = item.note
-        } else if case .create(let defaultSpecies, let autoScan) = target {
+        } else if case .create(let defaultSpecies, let defaultCategory, let autoScan) = target {
             if let defaultSpecies {
                 suitableFor = defaultSpecies == .dog ? .dog : .cat
             } else {
                 suitableFor = .both
             }
-            category = .dry
-            mode = .ratio
+            let resolvedCategory = defaultCategory ?? .dry
+            category = resolvedCategory
+            mode = resolvedCategory == .single ? .single : .ratio
             isDryMatterBasis = false
+            if resolvedCategory == .single && autoScan == nil {
+                applyTemplate(SingleIngredientTemplate.presets[0])
+            }
 
             if let autoScan, !didTriggerAutoScan {
                 didTriggerAutoScan = true
@@ -810,7 +863,11 @@ struct FoodEditorSheet: View {
                 suitableFor = suggestedSuitability
             }
             if let suggestedCategory = result.suggestedCategory {
-                category = suggestedCategory
+                if case .create(_, let defaultCategory, _) = target, defaultCategory != nil {
+                    // 保留用户在分类筛选下显式指定的默认分类
+                } else {
+                    category = suggestedCategory
+                }
             }
         }
 

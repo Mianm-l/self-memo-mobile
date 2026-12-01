@@ -60,6 +60,9 @@ struct TodayView: View {
             }
             .task { await reload() }
             .refreshable { await reload() }
+            .onReceive(NotificationCenter.default.publisher(for: RemindersStore.remindersDidChangeNotification)) { _ in
+                Task { await reload() }
+            }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     Task { await reload() }

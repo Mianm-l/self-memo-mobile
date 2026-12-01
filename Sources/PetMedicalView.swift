@@ -1,0 +1,959 @@
+import SwiftUI
+import WidgetKit
+
+enum MedicalTimelineFilter: String, CaseIterable, Identifiable {
+    case all
+    case abnormal
+    case lab
+    case imaging
+    case care
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "全部"
+        case .abnormal: return "有异常"
+        case .lab: return "化验/快检"
+        case .imaging: return "超声/影像"
+        case .care: return "用药/驱虫"
+        }
+    }
+}
+
+/// 「宠物病史」主视图：共享宠物切换、健康摘要卡、报告扫描录入、病历时间线与复诊/驱虫系统提醒联动
+struct PetMedicalView: View {
+    @ObservedObject var feedingStore: PetFeedingStore
+    @ObservedObject var medicalStore: PetMedicalStore
+
+    @State private var filter: MedicalTimelineFilter = .all
+    @State private var searchText: String = ""
+
+    @State private var scannerTarget: ReportScannerTarget? = nil
+    @State private var visitEditorTarget: MedicalVisitEditorTarget? = nil
+    @State private var directPetEditorTarget: PetEditorTarget? = nil
+    @State private var editingHealthTagsPetID: UUID? = nil
+    @State private var trendDashboardPetID: UUID? = nil
+    @State private var pdfExportPetID: UUID? = nil
+    @State private var showingBackupSheet = false
+    @State private var quickReminderContext: QuickReminderContext? = nil
+
+    private struct QuickReminderContext: Identifiable {
+        let id = UUID()
+        let visit: MedicalVisit
+        let kind: ReminderSyncDraft.SyncKind
+        let title: String
+        let notes: String
+        let dueDate: Date
+    }
+
+    private static let cobaltBlue = Color(hex: "#2563EB")
+    private static let mintGreen = Color(hex: "#10B981")
+    private static let amberOrange = Color(hex: "#F59E0B")
+    private static let coralRed = Color(hex: "#EF4444")
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if feedingStore.pets.isEmpty {
+                    emptyPetsView
+                } else if let pet = feedingStore.activePet {
+                    medicalScrollView(for: pet)
+                }
+            }
+            .navigationTitle("宠物病史")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingBackupSheet = true
+                    } label: {
+                        Label("备份", systemImage: "arrow.up.arrow.down.circle")
+                    }
+                }
+
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let petID = feedingStore.activePet?.id {
+                        Button {
+                            trendDashboardPetID = petID
+                        } label: {
+                            Label("趋势", systemImage: "chart.line.uptrend.xyaxis")
+                        }
+                    }
+
+                    Button {
+                        scannerTarget = ReportScannerTarget(
+                            petID: feedingStore.activePet?.id,
+                            autoStart: .documentCamera
+                        )
+                    } label: {
+                        Label("扫报告", systemImage: "doc.viewfinder")
+                    }
+
+                    Menu {
+                        Section("扫描 / 导入检测报告") {
+                            Button {
+                                scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .documentCamera)
+                            } label: {
+                                Label("拍照扫描报告（支持多页）", systemImage: "camera.viewfinder")
+                            }
+                            Button {
+                                scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .photoLibrary)
+                            } label: {
+                                Label("从相册选择报告图", systemImage: "photo.on.rectangle.angled")
+                            }
+                            Button {
+                                scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .pdfFile)
+                            } label: {
+                                Label("导入 PDF 报告", systemImage: "doc.richtext")
+                            }
+                        }
+
+                        if let petID = feedingStore.activePet?.id {
+                            Section("手动记录病史") {
+                                Button {
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .visit)
+                                } label: {
+                                    Label("记门诊就诊", systemImage: "cross.case")
+                                }
+                                Button {
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication)
+                                } label: {
+                                    Label("记用药记录", systemImage: "pills")
+                                }
+                                Button {
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm)
+                                } label: {
+                                    Label("记疫苗 / 驱虫", systemImage: "syringe")
+                                }
+                                Button {
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .symptom)
+                                } label: {
+                                    Label("记症状观察", systemImage: "waveform.path.ecg")
+                                }
+                            }
+
+                            Section("分析与导出") {
+                                Button {
+                                    trendDashboardPetID = petID
+                                } label: {
+                                    Label("检验指标变化趋势图", systemImage: "chart.line.uptrend.xyaxis")
+                                }
+                                Button {
+                                    pdfExportPetID = petID
+                                } label: {
+                                    Label("一键生成 PDF 病历摘要", systemImage: "doc.text.fill")
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("新增", systemImage: "plus")
+                    }
+                }
+            }
+            .sheet(item: $scannerTarget) { target in
+                ReportScannerSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    target: target
+                )
+            }
+            .sheet(item: $visitEditorTarget) { target in
+                MedicalVisitEditorSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    target: target
+                )
+            }
+            .sheet(item: $directPetEditorTarget) { target in
+                PetEditorSheet(store: feedingStore, target: target)
+            }
+            .sheet(item: Binding(
+                get: { editingHealthTagsPetID.map { IdentifiableUUID(id: $0) } },
+                set: { editingHealthTagsPetID = $0?.id }
+            )) { item in
+                PetHealthTagsEditorSheet(feedingStore: feedingStore, petID: item.id)
+            }
+            .sheet(item: Binding(
+                get: { trendDashboardPetID.map { IdentifiableUUID(id: $0) } },
+                set: { trendDashboardPetID = $0?.id }
+            )) { item in
+                LabTrendDashboardView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    petID: item.id
+                )
+            }
+            .sheet(item: Binding(
+                get: { pdfExportPetID.map { IdentifiableUUID(id: $0) } },
+                set: { pdfExportPetID = $0?.id }
+            )) { item in
+                MedicalSummaryExportSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    petID: item.id
+                )
+            }
+            .sheet(isPresented: $showingBackupSheet) {
+                PetMedicalBackupSheet(feedingStore: feedingStore, medicalStore: medicalStore)
+            }
+            .sheet(item: $quickReminderContext) { ctx in
+                CreateSystemReminderSheet(
+                    initialTitle: ctx.title,
+                    initialNotes: ctx.notes,
+                    initialDueDate: ctx.dueDate
+                ) { itemID, listName in
+                    var updated = ctx.visit
+                    switch ctx.kind {
+                    case .followUp:
+                        updated.followUpReminderID = itemID
+                        updated.followUpReminderListName = listName
+                    case .preventive:
+                        updated.preventive?.linkedReminderID = itemID
+                        updated.preventive?.linkedReminderListName = listName
+                    }
+                    medicalStore.saveVisit(updated)
+                }
+            }
+        }
+    }
+
+    // MARK: - Empty State
+
+    private var emptyPetsView: some View {
+        ContentUnavailableView {
+            Label("还没有添加宠物", systemImage: "cross.case.fill")
+        } description: {
+            Text("可直接拍照或导入 PDF 检测报告自动建档，也可以先手动添加宠物档案")
+        } actions: {
+            Button("扫报告自动建档") {
+                scannerTarget = ReportScannerTarget(autoStart: nil)
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button("添加第一只宠物") {
+                directPetEditorTarget = .create
+            }
+            .buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    // MARK: - Main Content
+
+    private func medicalScrollView(for pet: PetProfile) -> some View {
+        let visits = filteredVisits(for: pet.id)
+
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                petSwitcherStrip(activePet: pet)
+                healthHeroCard(for: pet)
+                searchAndFilterSection
+
+                if visits.isEmpty {
+                    emptyRecordsCard(for: pet)
+                } else {
+                    ForEach(visits) { visit in
+                        visitCard(visit, pet: pet)
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    // MARK: - Pet Switcher
+
+    private func petSwitcherStrip(activePet: PetProfile) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(feedingStore.pets) { pet in
+                    let isSelected = pet.id == activePet.id
+                    let reportCount = medicalStore.reports(for: pet.id).count
+                    let visitCount = medicalStore.visits(for: pet.id).count
+
+                    Button {
+                        feedingStore.selectedPetID = pet.id
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("\(pet.species.emoji) \(pet.name)")
+                                .font(.caption.weight(.semibold))
+                            if reportCount > 0 || visitCount > 0 {
+                                Text("\(visitCount)诊·\(reportCount)单")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(isSelected ? .primary : .secondary)
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(isSelected ? Self.cobaltBlue : Color.clear, lineWidth: 1.2)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    directPetEditorTarget = .create
+                } label: {
+                    Label("添加", systemImage: "plus")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                        .overlay(
+                            Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - Health Hero Card
+
+    private func healthHeroCard(for pet: PetProfile) -> some View {
+        let abnormalHighlights = medicalStore.recentHighlightedIndicators(for: pet.id, limit: 6)
+        let activeMeds = medicalStore.activeMedications(for: pet.id)
+        let upcomingReminders = medicalStore.upcomingRemindersSummary(for: pet.id)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("\(pet.species.emoji) \(pet.name)")
+                            .font(.headline)
+                        Text(petProfileMetaText(pet))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if !pet.breed.isEmpty {
+                        Text(pet.breed)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                Button("健康标签") {
+                    editingHealthTagsPetID = pet.id
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
+                Button("档案") {
+                    directPetEditorTarget = .edit(pet)
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            if !pet.chronicConditions.isEmpty || !pet.allergies.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(pet.allergies, id: \.self) { allergy in
+                            tagCapsule(text: "过敏：\(allergy)", color: Self.coralRed)
+                        }
+                        ForEach(pet.chronicConditions, id: \.self) { condition in
+                            tagCapsule(text: condition, color: Self.amberOrange)
+                        }
+                    }
+                }
+            }
+
+            if !abnormalHighlights.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("近期异常关注指标")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(abnormalHighlights, id: \.item.id) { entry in
+                                NavigationLink {
+                                    MedicalReportDetailView(
+                                        feedingStore: feedingStore,
+                                        medicalStore: medicalStore,
+                                        reportID: entry.report.id
+                                    )
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(entry.item.shortKey)
+                                            .font(.caption2.weight(.bold))
+                                        Text(entry.item.valueText)
+                                            .font(.caption2.weight(.semibold).monospacedDigit())
+                                        Text(entry.item.flag == .low ? "↓" : "↑")
+                                            .font(.caption2.weight(.bold))
+                                    }
+                                    .foregroundStyle(entry.item.flag.color)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(entry.item.flag.color.opacity(0.13), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !activeMeds.isEmpty || !upcomingReminders.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    if !activeMeds.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "pills.fill")
+                                .font(.caption)
+                                .foregroundStyle(Color(hex: "#8B5CF6"))
+                            Text("当前用药：\(activeMeds.map(\.name).joined(separator: "、"))")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                        }
+                    }
+
+                    ForEach(Array(upcomingReminders.prefix(2).enumerated()), id: \.offset) { _, item in
+                        HStack(spacing: 6) {
+                            Image(systemName: item.linkedReminderID == nil ? "bell.badge" : "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(item.linkedReminderID == nil ? Self.amberOrange : Self.mintGreen)
+                            Text("\(PetMedicalStore.formatShortDate(item.date)) · \(item.title)")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            if item.linkedReminderID != nil {
+                                Text("已同步提醒")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(Self.mintGreen)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Button {
+                    scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+                } label: {
+                    Label("扫描 / 导入报告", systemImage: "doc.viewfinder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .font(.caption.weight(.semibold))
+                .controlSize(.small)
+
+                Menu {
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .visit)
+                    } label: {
+                        Label("门诊就诊", systemImage: "cross.case")
+                    }
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .medication)
+                    } label: {
+                        Label("用药记录", systemImage: "pills")
+                    }
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .vaccineDeworm)
+                    } label: {
+                        Label("疫苗 / 驱虫", systemImage: "syringe")
+                    }
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .symptom)
+                    } label: {
+                        Label("症状观察", systemImage: "waveform.path.ecg")
+                    }
+                } label: {
+                    Label("记病历/驱虫", systemImage: "square.and.pencil")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .font(.caption.weight(.semibold))
+                .controlSize(.small)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    trendDashboardPetID = pet.id
+                } label: {
+                    Label("指标变化趋势", systemImage: "chart.line.uptrend.xyaxis")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .font(.caption.weight(.medium))
+                .controlSize(.small)
+
+                Button {
+                    pdfExportPetID = pet.id
+                } label: {
+                    Label("生成 PDF 病历摘要", systemImage: "doc.text")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .font(.caption.weight(.medium))
+                .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func tagCapsule(text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.13), in: Capsule())
+    }
+
+    // MARK: - Search & Filter
+
+    private var searchAndFilterSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("搜索医院、诊断、指标(如 cCRP)、药物…", text: $searchText)
+                    .font(.subheadline)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MedicalTimelineFilter.allCases) { option in
+                        let isSelected = filter == option
+                        Button {
+                            filter = option
+                        } label: {
+                            Text(option.label)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(
+                                    isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(isSelected ? Self.cobaltBlue : Color(uiColor: .separator).opacity(0.3), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Timeline Cards
+
+    private func visitCard(_ visit: MedicalVisit, pet: PetProfile) -> some View {
+        let attachedReports = medicalStore.reports(forVisit: visit.id)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            // 卡片头部：日期 + 类型 + 医院 + 操作
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Label(visit.eventType.label, systemImage: visit.eventType.systemImage)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(visit.eventType.color)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(visit.eventType.color.opacity(0.14), in: Capsule())
+
+                        Text(PetMedicalStore.formatDate(visit.visitDate))
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text(visit.title)
+                        .font(.subheadline.weight(.bold))
+
+                    if !visit.hospitalName.isEmpty || !visit.doctorName.isEmpty {
+                        Text([visit.hospitalName, visit.doctorName.isEmpty ? "" : "医生：\(visit.doctorName)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    Button {
+                        scannerTarget = ReportScannerTarget(petID: pet.id, visitID: visit.id, autoStart: nil)
+                    } label: {
+                        Image(systemName: "doc.badge.plus")
+                            .font(.subheadline)
+                            .padding(6)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, editingVisit: visit)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.subheadline)
+                            .padding(6)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+
+            // 症状 / 诊断 / 处置摘要
+            if !visit.symptoms.isEmpty {
+                detailSnippet(label: "症状", text: visit.symptoms)
+            }
+            if !visit.diagnosis.isEmpty {
+                detailSnippet(label: "诊断", text: visit.diagnosis)
+            }
+            if !visit.treatmentPlan.isEmpty {
+                detailSnippet(label: "处置", text: visit.treatmentPlan)
+            }
+
+            // 用药胶囊
+            if !visit.medications.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(visit.medications) { med in
+                        HStack(spacing: 6) {
+                            Image(systemName: "pills")
+                                .font(.caption2)
+                                .foregroundStyle(Color(hex: "#8B5CF6"))
+                            Text(med.name)
+                                .font(.caption.weight(.semibold))
+                            if !med.summaryLine.isEmpty {
+                                Text("· \(med.summaryLine)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if med.isOngoing {
+                                Text("用药中")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(Color(hex: "#8B5CF6"))
+                            }
+                        }
+                    }
+                }
+                .padding(8)
+                .background(Color(hex: "#8B5CF6").opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            // 疫苗 / 驱虫下次提醒联动条
+            if let prev = visit.preventive {
+                preventiveBanner(prev, visit: visit, pet: pet)
+            }
+
+            // 复诊提醒联动条
+            if let followUp = visit.followUpDate {
+                followUpBanner(followUp, visit: visit, pet: pet)
+            }
+
+            // 归并在此就诊下的所有检测报告（如 血常规 + cCRP + 腹超）
+            if !attachedReports.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("关联检测报告（\(attachedReports.count) 份）")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(attachedReports) { report in
+                        NavigationLink {
+                            MedicalReportDetailView(
+                                feedingStore: feedingStore,
+                                medicalStore: medicalStore,
+                                reportID: report.id
+                            )
+                        } label: {
+                            reportRowCard(report)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func detailSnippet(label: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(label)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .lineLimit(3)
+        }
+    }
+
+    private func preventiveBanner(_ prev: PreventiveDetail, visit: MedicalVisit, pet: PetProfile) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "syringe.fill")
+                .font(.caption)
+                .foregroundStyle(Self.mintGreen)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(prev.productName.isEmpty ? prev.category.label : "\(prev.category.label) · \(prev.productName)")
+                    .font(.caption.weight(.semibold))
+                if let next = prev.nextDueDate {
+                    Text("下次计划：\(PetMedicalStore.formatDate(next))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if let next = prev.nextDueDate {
+                if let listName = prev.linkedReminderListName {
+                    Label("已提醒·\(listName)", systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Self.mintGreen)
+                } else {
+                    Button("写入提醒") {
+                        let prod = prev.productName
+                        let title = prod.isEmpty ? "[\(pet.name)] \(prev.category.label)" : "[\(pet.name)] \(prev.category.label)（\(prod)）"
+                        quickReminderContext = QuickReminderContext(
+                            visit: visit,
+                            kind: .preventive,
+                            title: title,
+                            notes: "来自宠物病史 · 上次记录 \(PetMedicalStore.formatDate(visit.visitDate))",
+                            dueDate: next
+                        )
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                }
+            }
+        }
+        .padding(8)
+        .background(Self.mintGreen.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func followUpBanner(_ followUpDate: Date, visit: MedicalVisit, pet: PetProfile) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "calendar.badge.clock")
+                .font(.caption)
+                .foregroundStyle(Self.amberOrange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("复诊预约：\(PetMedicalStore.formatDate(followUpDate))")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                if !visit.followUpNote.isEmpty {
+                    Text(visit.followUpNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if let listName = visit.followUpReminderListName {
+                Label("已提醒·\(listName)", systemImage: "checkmark.circle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Self.mintGreen)
+            } else {
+                Button("写入提醒") {
+                    let detail = visit.followUpNote.isEmpty ? "\(visit.title)复诊" : visit.followUpNote
+                    let remTitle = visit.hospitalName.isEmpty
+                        ? "[\(pet.name)复诊] \(detail)"
+                        : "[\(pet.name)复诊] \(detail)（\(visit.hospitalName)）"
+                    quickReminderContext = QuickReminderContext(
+                        visit: visit,
+                        kind: .followUp,
+                        title: remTitle,
+                        notes: visit.diagnosis.isEmpty ? "来自宠物病史复诊提醒" : "诊断参考：\(visit.diagnosis)",
+                        dueDate: followUpDate
+                    )
+                }
+                .font(.caption2.weight(.semibold))
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+            }
+        }
+        .padding(8)
+        .background(Self.amberOrange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func reportRowCard(_ report: MedicalReport) -> some View {
+        let previewTags: [String] = {
+            if !report.abnormalLabItems.isEmpty {
+                return report.abnormalLabItems.prefix(3).map { item in
+                    "\(item.shortKey) \(item.valueText)\(item.flag == .low ? "↓" : "↑")"
+                }
+            }
+            if !report.impressions.isEmpty {
+                return Array(report.impressions.prefix(2))
+            }
+            return []
+        }()
+
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: report.category.systemImage)
+                .font(.subheadline)
+                .foregroundStyle(report.category.color)
+                .frame(width: 28, height: 28)
+                .background(report.category.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(report.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(report.summaryBadgeText)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(report.hasAnyAbnormality ? Self.coralRed : Self.mintGreen)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            (report.hasAnyAbnormality ? Self.coralRed : Self.mintGreen).opacity(0.12),
+                            in: Capsule()
+                        )
+                }
+
+                if !previewTags.isEmpty {
+                    Text(previewTags.joined(separator: " · "))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            Image(systemName: "chevron.right")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .padding(.top, 6)
+        }
+        .padding(10)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func emptyRecordsCard(for pet: PetProfile) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "doc.text.viewfinder")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text(searchText.isEmpty ? "「\(pet.name)」暂无病史记录" : "未找到匹配的病史记录")
+                .font(.subheadline.weight(.semibold))
+            Text("拍照扫描化验单、导入医院 PDF 报告，或手动记录就诊、用药、驱虫和复诊提醒")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if searchText.isEmpty {
+                Button("立即扫描首份检测报告") {
+                    scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(24)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Helpers
+
+    private func petProfileMetaText(_ pet: PetProfile) -> String {
+        var parts: [String] = [pet.species.shortLabel]
+        if pet.sex != .unknown {
+            parts.append(pet.sex.shortLabel)
+        }
+        if let age = pet.displayAgeText {
+            parts.append(age)
+        }
+        parts.append("\(PetFeedingStore.formatDecimal(pet.weightKg))kg")
+        return parts.joined(separator: " · ")
+    }
+
+    private func filteredVisits(for petID: UUID) -> [MedicalVisit] {
+        let all = medicalStore.visits(for: petID)
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        return all.filter { visit in
+            let attached = medicalStore.reports(forVisit: visit.id)
+
+            let passesFilter: Bool
+            switch filter {
+            case .all:
+                passesFilter = true
+            case .abnormal:
+                passesFilter = attached.contains(where: \.hasAnyAbnormality)
+            case .lab:
+                passesFilter = attached.contains { !$0.labItems.isEmpty || $0.category == .bloodMorphology || $0.category == .immunoassay || $0.category == .biochemistry || $0.category == .urinalysis }
+            case .imaging:
+                passesFilter = attached.contains { $0.category.isImagingCategory || !$0.findings.isEmpty }
+            case .care:
+                passesFilter = visit.eventType == .medication || visit.eventType == .vaccineDeworm || !visit.medications.isEmpty || visit.preventive != nil || visit.followUpDate != nil
+            }
+            guard passesFilter else { return false }
+
+            guard !query.isEmpty else { return true }
+            let visitBlob = [
+                visit.title,
+                visit.hospitalName,
+                visit.doctorName,
+                visit.symptoms,
+                visit.diagnosis,
+                visit.treatmentPlan,
+                visit.followUpNote,
+                visit.medications.map(\.name).joined(separator: " "),
+                visit.preventive?.productName ?? ""
+            ].joined(separator: " ").lowercased()
+
+            if visitBlob.contains(query) { return true }
+
+            return attached.contains { report in
+                if report.title.lowercased().contains(query) || report.hospitalName.lowercased().contains(query) {
+                    return true
+                }
+                if report.impressions.joined(separator: " ").lowercased().contains(query) {
+                    return true
+                }
+                if report.findings.map(\.content).joined(separator: " ").lowercased().contains(query) {
+                    return true
+                }
+                return report.labItems.contains {
+                    $0.name.lowercased().contains(query)
+                        || $0.code.lowercased().contains(query)
+                        || $0.canonicalCode.lowercased().contains(query)
+                        || $0.conclusion.lowercased().contains(query)
+                }
+            }
+        }
+    }
+}
+
+private struct IdentifiableUUID: Identifiable {
+    let id: UUID
+}

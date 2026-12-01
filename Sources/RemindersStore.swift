@@ -94,7 +94,23 @@ extension Color {
     }
 }
 
+enum ReminderCreateError: LocalizedError {
+    case permissionDenied
+    case noCalendarAvailable
+
+    var errorDescription: String? {
+        switch self {
+        case .permissionDenied:
+            return "未获得系统「提醒事项」权限，请到 设置 → 随手备忘 → 提醒事项 中开启权限"
+        case .noCalendarAvailable:
+            return "系统中没有可用的提醒事项列表"
+        }
+    }
+}
+
 enum RemindersStore {
+
+    static let remindersDidChangeNotification = Notification.Name("MouseMemoRemindersDidChange")
 
     static var authorizationStatus: EKAuthorizationStatus {
         EKEventStore.authorizationStatus(for: .reminder)
@@ -119,6 +135,80 @@ enum RemindersStore {
             reminder.isCompleted = completed
             try store.save(reminder, commit: true)
         }.value
+    }
+
+    /// 创建一条系统「提醒事项」（供复诊、疫苗、驱虫等联动第一页「今日待办」）
+    static func createReminder(
+        title: String,
+        notes: String? = nil,
+        dueDate: Date,
+        hasDueTime: Bool = false,
+        listID: String? = nil
+    ) async throws -> (itemID: String, listName: String) {
+        if authorizationStatus == .notDetermined {
+            _ = await requestAccess()
+        }
+        let status = authorizationStatus
+        guard status == .fullAccess || status == .writeOnly else {
+            throw ReminderCreateError.permissionDenied
+        }
+
+        let result = try await Task.detached(priority: .userInitiated) {
+            let store = EKEventStore()
+            let calendars = store.calendars(for: .reminder)
+            let targetCalendar: EKCalendar?
+            if let listID, let matched = calendars.first(where: { $0.calendarIdentifier == listID }) {
+                targetCalendar = matched
+            } else {
+                targetCalendar = store.defaultCalendarForNewReminders() ?? calendars.first
+            }
+            guard let calendar = targetCalendar else {
+                throw ReminderCreateError.noCalendarAvailable
+            }
+
+            let reminder = EKReminder(eventStore: store)
+            reminder.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let notes {
+                let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleanNotes.isEmpty {
+                    reminder.notes = cleanNotes
+                }
+            }
+            reminder.calendar = calendar
+
+            let cal = Calendar.current
+            let components: Set<Calendar.Component> = hasDueTime
+                ? [.year, .month, .day, .hour, .minute]
+                : [.year, .month, .day]
+            reminder.dueDateComponents = cal.dateComponents(components, from: dueDate)
+
+            let alarmDate: Date
+            if hasDueTime {
+                alarmDate = dueDate
+            } else {
+                alarmDate = cal.date(bySettingHour: 9, minute: 0, second: 0, of: dueDate) ?? dueDate
+            }
+            reminder.addAlarm(EKAlarm(absoluteDate: alarmDate))
+
+            try store.save(reminder, commit: true)
+            let listName = calendar.title.isEmpty ? "默认列表" : calendar.title
+            return (itemID: reminder.calendarItemIdentifier, listName: listName)
+        }.value
+
+        await MainActor.run {
+            NotificationCenter.default.post(name: remindersDidChangeNotification, object: nil)
+        }
+        return result
+    }
+
+    /// 查询已关联系统提醒事项的当前状态（需 fullAccess）
+    static func reminderStatus(itemID: String) -> (exists: Bool, isCompleted: Bool) {
+        guard authorizationStatus == .fullAccess else { return (false, false) }
+        let store = EKEventStore()
+        guard let reminder = store.calendarItem(withIdentifier: itemID) as? EKReminder else {
+            return (false, false)
+        }
+        return (true, reminder.isCompleted)
     }
 
     static func reminderLists() -> [(id: String, name: String)] {

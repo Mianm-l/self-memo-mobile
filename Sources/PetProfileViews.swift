@@ -136,11 +136,16 @@ struct PetEditorSheet: View {
     @State private var weightText: String = "4.0"
     @State private var merFactor: Double = 1.2
     @State private var targetKcalText: String = "238"
+    @State private var sex: PetSex = .unknown
+    @State private var breed: String = ""
+    @State private var ageText: String = ""
+    @State private var hasBirthDate: Bool = false
+    @State private var birthDate: Date = Date()
     @State private var showDeleteConfirm = false
     @FocusState private var focusedField: Field?
 
     private enum Field {
-        case name, weight, target
+        case name, weight, target, breed, age
     }
 
     private var existingPet: PetProfile? {
@@ -253,6 +258,36 @@ struct PetEditorSheet: View {
                     Text("公式：RER = 70 × 体重(kg)^0.75，再乘以绝育与活跃度系数。实际食量请结合体态与便便情况微调。")
                 }
 
+                Section("病史基础信息（可选）") {
+                    Picker("性别/绝育", selection: $sex) {
+                        ForEach(PetSex.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+
+                    HStack {
+                        Text("品种")
+                        Spacer()
+                        TextField("如：中华田园犬 / 银渐层", text: $breed)
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .breed)
+                    }
+
+                    Toggle("按出生日期自动算年龄", isOn: $hasBirthDate)
+
+                    if hasBirthDate {
+                        DatePicker("出生日期", selection: $birthDate, in: ...Date(), displayedComponents: .date)
+                    } else {
+                        HStack {
+                            Text("年龄描述")
+                            Spacer()
+                            TextField("如：12岁 / 2岁半", text: $ageText)
+                                .multilineTextAlignment(.trailing)
+                                .focused($focusedField, equals: .age)
+                        }
+                    }
+                }
+
                 if existingPet != nil {
                     Section {
                         Button("删除该宠物及历史喂食记录", role: .destructive) {
@@ -303,12 +338,27 @@ struct PetEditorSheet: View {
             weightText = PetFeedingStore.formatDecimal(pet.weightKg)
             merFactor = pet.merFactor
             targetKcalText = String(Int(pet.dailyTargetKcal.rounded()))
+            sex = pet.sex
+            breed = pet.breed
+            ageText = pet.ageText
+            if let existingBirth = pet.birthDate {
+                hasBirthDate = true
+                birthDate = existingBirth
+            } else {
+                hasBirthDate = false
+                birthDate = Date()
+            }
         } else {
             species = .cat
             merFactor = PetSpecies.cat.defaultMERFactor
             weightText = "4.0"
             let suggested = PetSpecies.calculateMER(weightKg: 4.0, factor: merFactor)
             targetKcalText = String(Int(suggested.rounded()))
+            sex = .unknown
+            breed = ""
+            ageText = ""
+            hasBirthDate = false
+            birthDate = Date()
         }
     }
 
@@ -319,7 +369,13 @@ struct PetEditorSheet: View {
             species: species,
             weightKg: parsedWeight,
             merFactor: merFactor,
-            dailyTargetKcal: parsedTarget
+            dailyTargetKcal: parsedTarget,
+            sex: sex,
+            breed: breed.trimmingCharacters(in: .whitespacesAndNewlines),
+            ageText: hasBirthDate ? "" : ageText.trimmingCharacters(in: .whitespacesAndNewlines),
+            birthDate: hasBirthDate ? birthDate : nil,
+            allergies: existingPet?.allergies ?? [],
+            chronicConditions: existingPet?.chronicConditions ?? []
         )
         store.savePet(pet)
         dismiss()

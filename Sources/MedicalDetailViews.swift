@@ -1,0 +1,1275 @@
+import SwiftUI
+import UIKit
+import WidgetKit
+
+// MARK: - Report Detail View
+
+/// 检测报告详情页：定量指标范围条 + 异常筛选 + 影像所见印象 + 原图/PDF 画廊
+struct MedicalReportDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var feedingStore: PetFeedingStore
+    @ObservedObject var medicalStore: PetMedicalStore
+    let reportID: UUID
+
+    @State private var showAbnormalOnly = false
+    @State private var showingEditSheet = false
+    @State private var showingGallery = false
+    @State private var showingRawText = false
+    @State private var showingDeleteConfirm = false
+    @State private var tagSavedFeedback: String? = nil
+
+    private var report: MedicalReport? {
+        medicalStore.reports.first(where: { $0.id == reportID })
+    }
+
+    private var pet: PetProfile? {
+        guard let report else { return nil }
+        return feedingStore.pets.first(where: { $0.id == report.petID })
+    }
+
+    var body: some View {
+        Group {
+            if let report {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        headerCard(report)
+
+                        if !report.impressions.isEmpty {
+                            impressionsCard(report)
+                        }
+
+                        if !report.labItems.isEmpty {
+                            labSectionCard(report)
+                        }
+
+                        if !report.findings.isEmpty {
+                            findingsCard(report)
+                        }
+
+                        if !report.clinicalHints.isEmpty {
+                            clinicalHintsCard(report)
+                        }
+
+                        if !report.note.isEmpty {
+                            noteCard(report.note)
+                        }
+
+                        attachmentsAndTraceCard(report)
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                }
+                .background(Color(uiColor: .systemGroupedBackground))
+                .navigationTitle(report.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                showingEditSheet = true
+                            } label: {
+                                Label("编辑 / 校对内容", systemImage: "pencil")
+                            }
+
+                            if report.visitID != nil && medicalStore.reports(forVisit: report.visitID!).count > 1 {
+                                Button {
+                                    medicalStore.detachReportToOwnVisit(reportID: report.id)
+                                } label: {
+                                    Label("拆分为独立就诊卡片", systemImage: "arrow.up.right.square")
+                                }
+                            }
+
+                            Button(role: .destructive) {
+                                showingDeleteConfirm = true
+                            } label: {
+                                Label("删除此报告", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+                .sheet(isPresented: $showingEditSheet) {
+                    ReportScannerSheet(
+                        feedingStore: feedingStore,
+                        medicalStore: medicalStore,
+                        target: ReportScannerTarget(petID: report.petID, visitID: report.visitID, editingReport: report)
+                    )
+                }
+                .sheet(isPresented: $showingGallery) {
+                    gallerySheet(for: report)
+                }
+                .sheet(isPresented: $showingRawText) {
+                    rawTextSheet(report.rawOCRText)
+                }
+                .alert("确认删除此报告？", isPresented: $showingDeleteConfirm) {
+                    Button("删除", role: .destructive) {
+                        medicalStore.deleteReport(id: report.id)
+                        dismiss()
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("将同时移除该报告保存的扫描原图或 PDF 附件。")
+                }
+            } else {
+                ContentUnavailableView("报告已被删除", systemImage: "doc.questionmark")
+            }
+        }
+    }
+
+    private func headerCard(_ report: MedicalReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label(report.category.label, systemImage: report.category.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(report.category.color)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(report.category.color.opacity(0.14), in: Capsule())
+
+                Spacer()
+
+                Text(report.summaryBadgeText)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(report.hasAnyAbnormality ? Color(hex: "#EF4444") : Color(hex: "#10B981"))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        (report.hasAnyAbnormality ? Color(hex: "#EF4444") : Color(hex: "#10B981")).opacity(0.13),
+                        in: Capsule()
+                    )
+            }
+
+            Text(report.title)
+                .font(.title3.weight(.bold))
+
+            VStack(alignment: .leading, spacing: 4) {
+                metaRow(label: "检测时间", value: PetMedicalStore.formatDateTime(report.reportDate))
+                if !report.hospitalName.isEmpty {
+                    metaRow(label: "检查医院", value: report.hospitalName)
+                }
+                if !report.doctorName.isEmpty {
+                    metaRow(label: "报告医生", value: report.doctorName)
+                }
+                if !report.sampleType.isEmpty {
+                    metaRow(label: "样本类型", value: report.sampleType)
+                }
+                if !report.reportNumber.isEmpty {
+                    metaRow(label: "报告编号", value: report.reportNumber)
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func metaRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 64, alignment: .leading)
+            Text(value)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer()
+        }
+    }
+
+    private func impressionsCard(_ report: MedicalReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("检查印象 / 诊断结论", systemImage: "exclamationmark.bubble.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color(hex: "#D97706"))
+                Spacer()
+                if let tagSavedFeedback {
+                    Text(tagSavedFeedback)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color(hex: "#10B981"))
+                }
+            }
+
+            ForEach(Array(report.impressions.enumerated()), id: \.offset) { idx, impression in
+                HStack(alignment: .top, spacing: 8) {
+                    Text("\(idx + 1).")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Color(hex: "#D97706"))
+                        .padding(.top, 2)
+                    Text(impression)
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let pet {
+                        let alreadyAdded = pet.chronicConditions.contains(impression)
+                        Button {
+                            addChronicTag(impression, to: pet)
+                        } label: {
+                            Text(alreadyAdded ? "已关注" : "+ 关注")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(alreadyAdded)
+                    }
+                }
+                if idx < report.impressions.count - 1 {
+                    Divider()
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(hex: "#F59E0B").opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color(hex: "#F59E0B").opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    private func labSectionCard(_ report: MedicalReport) -> some View {
+        let abnormalCount = report.abnormalLabItems.count
+        let displayed = (showAbnormalOnly && abnormalCount > 0)
+            ? report.abnormalLabItems
+            : report.labItems
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("检验指标明细")
+                    .font(.headline)
+                Spacer()
+                if abnormalCount > 0 {
+                    Picker("筛选", selection: $showAbnormalOnly) {
+                        Text("全部 (\(report.labItems.count))").tag(false)
+                        Text("异常 (\(abnormalCount))").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 175)
+                }
+            }
+
+            ForEach(Array(displayed.enumerated()), id: \.element.id) { idx, item in
+                if idx > 0 {
+                    Divider()
+                }
+                if let series = medicalStore.labTrendSeries(for: report.petID, canonicalKey: item.canonicalCode.isEmpty ? item.name : item.canonicalCode),
+                   item.numericValue != nil {
+                    NavigationLink {
+                        LabTrendSeriesDetailView(
+                            feedingStore: feedingStore,
+                            medicalStore: medicalStore,
+                            series: series
+                        )
+                    } label: {
+                        labIndicatorRow(item, showTrendHint: true)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    labIndicatorRow(item, showTrendHint: false)
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func labIndicatorRow(_ item: LabIndicatorItem, showTrendHint: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(item.displayTitle)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .primary)
+                        if showTrendHint {
+                            Image(systemName: "chart.xyaxis.line")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if !item.sectionName.isEmpty {
+                            Text(item.sectionName)
+                        }
+                        if !item.referenceText.isEmpty {
+                            Text("参考 \(item.referenceText)")
+                        }
+                        if !item.conclusion.isEmpty {
+                            Text("· \(item.conclusion)")
+                                .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .secondary)
+                        }
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(item.valueText)
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .primary)
+                        if !item.unit.isEmpty {
+                            Text(item.unit)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(item.flag.shortBadge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(item.flag.color)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(item.flag.color.opacity(0.14), in: Capsule())
+                }
+            }
+
+            if let ratio = item.rangePositionRatio {
+                IndicatorRangeBar(ratio: ratio, markerColor: item.flag.color)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func findingsCard(_ report: MedicalReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("检查所见")
+                .font(.headline)
+
+            ForEach(Array(report.findings.enumerated()), id: \.element.id) { idx, item in
+                if idx > 0 { Divider() }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if !item.indexNumber.isEmpty {
+                            Text("\(item.indexNumber).")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        if !item.organOrRegion.isEmpty {
+                            Text(item.organOrRegion)
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(
+                                    (item.isAbnormal ? Color(hex: "#EF4444") : Color(hex: "#2563EB")).opacity(0.13),
+                                    in: Capsule()
+                                )
+                                .foregroundStyle(item.isAbnormal ? Color(hex: "#EF4444") : Color(hex: "#2563EB"))
+                        }
+                        ForEach(item.measurements, id: \.self) { size in
+                            Text(size)
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        }
+                        Spacer()
+                        if item.isAbnormal {
+                            Text("关注")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color(hex: "#EF4444"))
+                        }
+                    }
+
+                    Text(item.content)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func clinicalHintsCard(_ report: MedicalReport) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DisclosureGroup("结果说明与临床诊断提示（\(report.clinicalHints.count) 条）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(report.clinicalHints.enumerated()), id: \.offset) { idx, hint in
+                        Text(hint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if idx < report.clinicalHints.count - 1 {
+                            Divider()
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func noteCard(_ note: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("个人备注")
+                .font(.subheadline.weight(.bold))
+            Text(note)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func attachmentsAndTraceCard(_ report: MedicalReport) -> some View {
+        let images = report.attachments.compactMap { medicalStore.loadAttachmentImage($0, ownerID: report.id) }
+        let pdfAttachment = report.attachments.first(where: { $0.kind == .pdf })
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("原始报告与扫描件")
+                    .font(.subheadline.weight(.bold))
+                Spacer()
+                if !report.rawOCRText.isEmpty {
+                    Button("查看 OCR 原文") {
+                        showingRawText = true
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+            }
+
+            if !images.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(images.enumerated()), id: \.offset) { index, img in
+                            Button {
+                                showingGallery = true
+                            } label: {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 82, height: 108)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(
+                                        Text("第\(index + 1)页")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.black.opacity(0.55), in: Capsule())
+                                            .padding(4),
+                                        alignment: .bottomLeading
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            } else if let pdfAtt = pdfAttachment {
+                Button {
+                    showingGallery = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "doc.richtext.fill")
+                            .font(.title2)
+                            .foregroundStyle(Color(hex: "#2563EB"))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pdfAtt.caption.isEmpty ? "原始 PDF 报告" : pdfAtt.caption)
+                                .font(.subheadline.weight(.semibold))
+                            Text("点击查看全部页面与超声/分布图")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("未附加原图或 PDF 文件")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func gallerySheet(for report: MedicalReport) -> some View {
+        let images = report.attachments.compactMap { medicalStore.loadAttachmentImage($0, ownerID: report.id) }
+        let pdfURL = report.attachments
+            .first(where: { $0.kind == .pdf })
+            .flatMap { medicalStore.attachmentURL(for: $0, ownerID: report.id) }
+        return AttachmentPreviewGallerySheet(title: report.title, images: images, pdfURL: pdfURL)
+    }
+
+    private func rawTextSheet(_ rawText: String) -> some View {
+        NavigationStack {
+            ScrollView {
+                Text(rawText)
+                    .font(.footnote.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding()
+            }
+            .navigationTitle("OCR 识别原文")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showingRawText = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func addChronicTag(_ tag: String, to pet: PetProfile) {
+        var updated = pet
+        if !updated.chronicConditions.contains(tag) {
+            updated.chronicConditions.append(tag)
+            let prev = feedingStore.selectedPetID
+            feedingStore.savePet(updated)
+            if let prev { feedingStore.selectedPetID = prev }
+            tagSavedFeedback = "已加入宠物慢性关注"
+        }
+    }
+}
+
+/// 仿血液形态学「低 | 正常 | 高」三段式区间可视化条
+struct IndicatorRangeBar: View {
+    let ratio: Double
+    let markerColor: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let markerX = Swift.max(5, Swift.min(w - 5, w * ratio))
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .frame(height: 5)
+
+                // 中段 25% ~ 75% 为正常参考绿区
+                Rectangle()
+                    .fill(Color(hex: "#10B981").opacity(0.32))
+                    .frame(width: w * 0.50, height: 5)
+                    .offset(x: w * 0.25)
+
+                Circle()
+                    .fill(markerColor)
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.2))
+                    .offset(x: markerX - 4.5)
+            }
+        }
+        .frame(height: 10)
+    }
+}
+
+// MARK: - Medical Visit Editor & Reminder Sync
+
+struct MedicalVisitEditorTarget: Identifiable {
+    let id = UUID()
+    let petID: UUID
+    let defaultEventType: MedicalEventType
+    let editingVisit: MedicalVisit?
+
+    init(petID: UUID, defaultEventType: MedicalEventType = .visit, editingVisit: MedicalVisit? = nil) {
+        self.petID = petID
+        self.defaultEventType = defaultEventType
+        self.editingVisit = editingVisit
+    }
+}
+
+struct ReminderSyncDraft: Identifiable {
+    let id = UUID()
+    let kind: SyncKind
+    let defaultTitle: String
+    let defaultNotes: String
+    let dueDate: Date
+
+    enum SyncKind {
+        case followUp
+        case preventive
+    }
+}
+
+/// 新增 / 编辑就诊记录、用药方案、疫苗/驱虫及复诊提醒（支持一键写入系统「提醒事项」联动第一页）
+struct MedicalVisitEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var feedingStore: PetFeedingStore
+    @ObservedObject var medicalStore: PetMedicalStore
+    let target: MedicalVisitEditorTarget
+
+    @State private var eventType: MedicalEventType = .visit
+    @State private var visitDate: Date = Date()
+    @State private var title: String = ""
+    @State private var hospitalName: String = ""
+    @State private var doctorName: String = ""
+    @State private var symptoms: String = ""
+    @State private var diagnosis: String = ""
+    @State private var treatmentPlan: String = ""
+    @State private var medications: [MedicationEntry] = []
+
+    // 疫苗 / 驱虫
+    @State private var preventiveCategory: PreventiveCategory = .combinedDeworm
+    @State private var preventiveProduct: String = ""
+    @State private var hasPreventiveNextDue: Bool = false
+    @State private var preventiveNextDue: Date = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
+    @State private var preventiveReminderID: String? = nil
+    @State private var preventiveReminderList: String? = nil
+
+    // 复诊提醒
+    @State private var hasFollowUp: Bool = false
+    @State private var followUpDate: Date = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+    @State private var followUpNote: String = ""
+    @State private var followUpReminderID: String? = nil
+    @State private var followUpReminderList: String? = nil
+
+    @State private var note: String = ""
+    @State private var showingAddMedication = false
+    @State private var reminderSyncDraft: ReminderSyncDraft? = nil
+    @State private var showDeleteConfirm = false
+    @State private var syncBanner: String? = nil
+
+    private var existingVisit: MedicalVisit? {
+        target.editingVisit
+    }
+
+    private var petName: String {
+        feedingStore.pets.first(where: { $0.id == target.petID })?.name ?? "宠物"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("事件类型与时间") {
+                    Picker("类型", selection: $eventType) {
+                        ForEach(MedicalEventType.allCases) { item in
+                            Text(item.label).tag(item)
+                        }
+                    }
+
+                    DatePicker("记录日期", selection: $visitDate, displayedComponents: [.date, .hourAndMinute])
+
+                    HStack {
+                        Text("标题")
+                        Spacer()
+                        TextField("如：急性肠胃炎复查 / 月度驱虫", text: $title)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    if eventType == .visit || eventType == .checkup {
+                        HStack {
+                            Text("医院")
+                            Spacer()
+                            TextField("如：海之大宠物医院世贸总院", text: $hospitalName)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        HStack {
+                            Text("医生")
+                            Spacer()
+                            TextField("可选", text: $doctorName)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+
+                if eventType == .vaccineDeworm {
+                    preventiveSection
+                } else {
+                    clinicalContentSection
+                }
+
+                medicationsSection
+                followUpSection
+
+                if let syncBanner {
+                    Section {
+                        Label(syncBanner, systemImage: "checkmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(Color(hex: "#10B981"))
+                    }
+                }
+
+                Section("其他备注") {
+                    TextField("可选备注", text: $note, axis: .vertical)
+                        .lineLimit(2...4)
+                }
+
+                if let existing = existingVisit {
+                    let attachedCount = medicalStore.reports(forVisit: existing.id).count
+                    Section {
+                        Button("删除此条记录", role: .destructive) {
+                            showDeleteConfirm = true
+                        }
+                    } footer: {
+                        if attachedCount > 0 {
+                            Text("该就诊下关联了 \(attachedCount) 份检测报告，删除就诊时可选择保留报告。")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(existingVisit == nil ? "新增病史记录" : "编辑病史记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") {
+                        saveAndClose()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                loadInitialState()
+            }
+            .sheet(isPresented: $showingAddMedication) {
+                MedicationEntryEditorSheet { entry in
+                    medications.append(entry)
+                }
+            }
+            .sheet(item: $reminderSyncDraft) { draft in
+                CreateSystemReminderSheet(
+                    initialTitle: draft.defaultTitle,
+                    initialNotes: draft.defaultNotes,
+                    initialDueDate: draft.dueDate
+                ) { itemID, listName in
+                    switch draft.kind {
+                    case .followUp:
+                        followUpReminderID = itemID
+                        followUpReminderList = listName
+                        syncBanner = "复诊提醒已写入系统「\(listName)」，到期当天将出现在「今日待办」"
+                    case .preventive:
+                        preventiveReminderID = itemID
+                        preventiveReminderList = listName
+                        syncBanner = "下次\(preventiveCategory.label)提醒已写入系统「\(listName)」"
+                    }
+                }
+            }
+            .alert("删除病史记录？", isPresented: $showDeleteConfirm) {
+                if let existing = existingVisit {
+                    let attachedCount = medicalStore.reports(forVisit: existing.id).count
+                    if attachedCount > 0 {
+                        Button("仅删就诊（保留 \(attachedCount) 份报告）") {
+                            medicalStore.deleteVisit(id: existing.id, deleteAttachedReports: false)
+                            dismiss()
+                        }
+                        Button("连同报告一起删除", role: .destructive) {
+                            medicalStore.deleteVisit(id: existing.id, deleteAttachedReports: true)
+                            dismiss()
+                        }
+                    } else {
+                        Button("删除", role: .destructive) {
+                            medicalStore.deleteVisit(id: existing.id, deleteAttachedReports: false)
+                            dismiss()
+                        }
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            }
+        }
+    }
+
+    private var clinicalContentSection: some View {
+        Section("症状、诊断与处置") {
+            TextField("主诉 / 症状（如：呕吐、精神沉郁、食欲减退）", text: $symptoms, axis: .vertical)
+                .lineLimit(1...3)
+            TextField("诊断结论（如：轻度炎症、胃内疑似异物）", text: $diagnosis, axis: .vertical)
+                .lineLimit(1...3)
+            TextField("医嘱与处置方案（如：禁食观察、清淡饮食、输液）", text: $treatmentPlan, axis: .vertical)
+                .lineLimit(1...4)
+        }
+    }
+
+    private var preventiveSection: some View {
+        Section("疫苗 / 驱虫详情") {
+            Picker("预防类别", selection: $preventiveCategory) {
+                ForEach(PreventiveCategory.allCases) { item in
+                    Text(item.label).tag(item)
+                }
+            }
+            .onChange(of: preventiveCategory) { _, newCat in
+                if existingVisit == nil {
+                    preventiveNextDue = Calendar.current.date(byAdding: .day, value: newCat.suggestedIntervalDays, to: visitDate) ?? visitDate
+                }
+            }
+
+            HStack {
+                Text("品牌 / 药名")
+                Spacer()
+                TextField("如：大宠爱 / 拜宠清 / 卫佳捌", text: $preventiveProduct)
+                    .multilineTextAlignment(.trailing)
+            }
+
+            Toggle("设置下次提醒日期", isOn: $hasPreventiveNextDue)
+
+            if hasPreventiveNextDue {
+                DatePicker("下次计划日期", selection: $preventiveNextDue, displayedComponents: .date)
+
+                HStack(spacing: 8) {
+                    quickOffsetButton("+30天") {
+                        preventiveNextDue = Calendar.current.date(byAdding: .day, value: 30, to: visitDate) ?? visitDate
+                    }
+                    quickOffsetButton("+90天") {
+                        preventiveNextDue = Calendar.current.date(byAdding: .day, value: 90, to: visitDate) ?? visitDate
+                    }
+                    quickOffsetButton("+1年") {
+                        preventiveNextDue = Calendar.current.date(byAdding: .year, value: 1, to: visitDate) ?? visitDate
+                    }
+                }
+
+                HStack {
+                    if let listName = preventiveReminderList {
+                        Label("已写入「\(listName)」", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(hex: "#10B981"))
+                    }
+                    Spacer()
+                    Button(preventiveReminderID == nil ? "一键写入提醒事项" : "重新写入提醒") {
+                        let prod = preventiveProduct.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let remTitle = prod.isEmpty
+                            ? "[\(petName)] \(preventiveCategory.label)"
+                            : "[\(petName)] \(preventiveCategory.label)（\(prod)）"
+                        reminderSyncDraft = ReminderSyncDraft(
+                            kind: .preventive,
+                            defaultTitle: remTitle,
+                            defaultNotes: "来自宠物病史 · 上次记录 \(PetMedicalStore.formatDate(visitDate))",
+                            dueDate: preventiveNextDue
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var medicationsSection: some View {
+        Section("用药方案") {
+            ForEach(Array(medications.enumerated()), id: \.element.id) { idx, med in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(med.name)
+                            .font(.subheadline.weight(.semibold))
+                        if !med.summaryLine.isEmpty {
+                            Text(med.summaryLine)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Toggle("用药中", isOn: Binding(
+                        get: { medications[idx].isOngoing },
+                        set: { medications[idx].isOngoing = $0 }
+                    ))
+                    .labelsHidden()
+                }
+                .swipeActions(edge: .trailing) {
+                    Button("删除", role: .destructive) {
+                        medications.remove(at: idx)
+                    }
+                }
+            }
+
+            Button {
+                showingAddMedication = true
+            } label: {
+                Label("添加一条用药记录", systemImage: "pills")
+            }
+        }
+    }
+
+    private var followUpSection: some View {
+        Section {
+            Toggle("需要复诊提醒", isOn: $hasFollowUp)
+            if hasFollowUp {
+                DatePicker("复诊日期", selection: $followUpDate, displayedComponents: .date)
+
+                HStack(spacing: 8) {
+                    quickOffsetButton("+3天") {
+                        followUpDate = Calendar.current.date(byAdding: .day, value: 3, to: visitDate) ?? visitDate
+                    }
+                    quickOffsetButton("+7天") {
+                        followUpDate = Calendar.current.date(byAdding: .day, value: 7, to: visitDate) ?? visitDate
+                    }
+                    quickOffsetButton("+14天") {
+                        followUpDate = Calendar.current.date(byAdding: .day, value: 14, to: visitDate) ?? visitDate
+                    }
+                    quickOffsetButton("+30天") {
+                        followUpDate = Calendar.current.date(byAdding: .day, value: 30, to: visitDate) ?? visitDate
+                    }
+                }
+
+                TextField("复诊项目（如：复查 cCRP / 腹超胃部复查）", text: $followUpNote)
+
+                HStack {
+                    if let listName = followUpReminderList {
+                        Label("已写入「\(listName)」", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(hex: "#10B981"))
+                    }
+                    Spacer()
+                    Button(followUpReminderID == nil ? "一键写入提醒事项" : "重新写入提醒") {
+                        let cleanNote = followUpNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let hosp = hospitalName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let detail = cleanNote.isEmpty ? (title.isEmpty ? "复查复诊" : "\(title)复诊") : cleanNote
+                        let remTitle = hosp.isEmpty ? "[\(petName)复诊] \(detail)" : "[\(petName)复诊] \(detail)（\(hosp)）"
+                        reminderSyncDraft = ReminderSyncDraft(
+                            kind: .followUp,
+                            defaultTitle: remTitle,
+                            defaultNotes: diagnosis.isEmpty ? "来自宠物病史复诊提醒" : "诊断参考：\(diagnosis)",
+                            dueDate: followUpDate
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+        } header: {
+            Text("复诊提醒（联动系统「提醒事项」与今日待办）")
+        }
+    }
+
+    private func quickOffsetButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(label, action: action)
+            .font(.caption.weight(.medium))
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+    }
+
+    private func loadInitialState() {
+        if let existing = existingVisit {
+            eventType = existing.eventType
+            visitDate = existing.visitDate
+            title = existing.title
+            hospitalName = existing.hospitalName
+            doctorName = existing.doctorName
+            symptoms = existing.symptoms
+            diagnosis = existing.diagnosis
+            treatmentPlan = existing.treatmentPlan
+            medications = existing.medications
+            if let prev = existing.preventive {
+                preventiveCategory = prev.category
+                preventiveProduct = prev.productName
+                if let next = prev.nextDueDate {
+                    hasPreventiveNextDue = true
+                    preventiveNextDue = next
+                }
+                preventiveReminderID = prev.linkedReminderID
+                preventiveReminderList = prev.linkedReminderListName
+            }
+            if let fDate = existing.followUpDate {
+                hasFollowUp = true
+                followUpDate = fDate
+            }
+            followUpNote = existing.followUpNote
+            followUpReminderID = existing.followUpReminderID
+            followUpReminderList = existing.followUpReminderListName
+            note = existing.note
+        } else {
+            eventType = target.defaultEventType
+            if eventType == .vaccineDeworm {
+                hasPreventiveNextDue = true
+                preventiveNextDue = Calendar.current.date(byAdding: .day, value: preventiveCategory.suggestedIntervalDays, to: Date()) ?? Date()
+            }
+        }
+    }
+
+    private func saveAndClose() {
+        let preventive: PreventiveDetail?
+        if eventType == .vaccineDeworm {
+            preventive = PreventiveDetail(
+                category: preventiveCategory,
+                productName: preventiveProduct.trimmingCharacters(in: .whitespacesAndNewlines),
+                nextDueDate: hasPreventiveNextDue ? preventiveNextDue : nil,
+                linkedReminderID: preventiveReminderID,
+                linkedReminderListName: preventiveReminderList
+            )
+        } else {
+            preventive = nil
+        }
+
+        let resolvedTitle: String
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            resolvedTitle = trimmedTitle
+        } else if eventType == .vaccineDeworm {
+            let prod = preventiveProduct.trimmingCharacters(in: .whitespacesAndNewlines)
+            resolvedTitle = prod.isEmpty ? preventiveCategory.label : "\(preventiveCategory.label) · \(prod)"
+        } else if !hospitalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            resolvedTitle = "\(hospitalName.trimmingCharacters(in: .whitespacesAndNewlines)) · \(eventType.label)"
+        } else {
+            resolvedTitle = eventType.label
+        }
+
+        let visit = MedicalVisit(
+            id: existingVisit?.id ?? UUID(),
+            petID: target.petID,
+            visitDate: visitDate,
+            eventType: eventType,
+            title: resolvedTitle,
+            hospitalName: hospitalName,
+            doctorName: doctorName,
+            symptoms: symptoms.trimmingCharacters(in: .whitespacesAndNewlines),
+            diagnosis: diagnosis.trimmingCharacters(in: .whitespacesAndNewlines),
+            treatmentPlan: treatmentPlan.trimmingCharacters(in: .whitespacesAndNewlines),
+            medications: medications,
+            preventive: preventive,
+            followUpDate: hasFollowUp ? followUpDate : nil,
+            followUpNote: followUpNote.trimmingCharacters(in: .whitespacesAndNewlines),
+            followUpReminderID: followUpReminderID,
+            followUpReminderListName: followUpReminderList,
+            attachments: existingVisit?.attachments ?? [],
+            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+            createdAt: existingVisit?.createdAt ?? Date(),
+            updatedAt: Date()
+        )
+        medicalStore.saveVisit(visit)
+        dismiss()
+    }
+}
+
+/// 添加单条用药记录弹窗
+struct MedicationEntryEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let onSave: (MedicationEntry) -> Void
+
+    @State private var name: String = ""
+    @State private var dosage: String = ""
+    @State private var frequency: String = "每日2次"
+    @State private var isOngoing: Bool = true
+    @State private var note: String = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("药物信息") {
+                    TextField("药品名称（如：速诺 / 奥美拉唑）", text: $name)
+                    TextField("单次剂量（如：1片 / 2.5ml）", text: $dosage)
+                    TextField("频次（如：每日2次 / 饭前30分钟）", text: $frequency)
+                    Toggle("目前仍在用药", isOn: $isOngoing)
+                    TextField("备注（可选）", text: $note)
+                }
+            }
+            .navigationTitle("添加用药记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("添加") {
+                        let entry = MedicationEntry(
+                            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                            dosage: dosage.trimmingCharacters(in: .whitespacesAndNewlines),
+                            frequency: frequency.trimmingCharacters(in: .whitespacesAndNewlines),
+                            isOngoing: isOngoing,
+                            note: note.trimmingCharacters(in: .whitespacesAndNewlines)
+                        )
+                        onSave(entry)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// 一键写入系统「提醒事项」确认弹窗（联动第一页「今日待办」与桌面小组件）
+struct CreateSystemReminderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let initialTitle: String
+    let initialNotes: String
+    let initialDueDate: Date
+    let onCreated: (String, String) -> Void
+
+    @State private var title: String = ""
+    @State private var notes: String = ""
+    @State private var dueDate: Date = Date()
+    @State private var includeDueTime: Bool = false
+    @State private var availableLists: [(id: String, name: String)] = []
+    @State private var selectedListID: String = ""
+    @State private var isSaving = false
+    @State private var errorMessage: String? = nil
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("提醒内容") {
+                    TextField("提醒标题", text: $title)
+                    TextField("备注（可选）", text: $notes, axis: .vertical)
+                        .lineLimit(2...4)
+                }
+
+                Section("时间与所属分类") {
+                    Toggle("指定具体时间点", isOn: $includeDueTime)
+                    DatePicker(
+                        "到期时间",
+                        selection: $dueDate,
+                        displayedComponents: includeDueTime ? [.date, .hourAndMinute] : [.date]
+                    )
+
+                    if !availableLists.isEmpty {
+                        Picker("写入提醒列表", selection: $selectedListID) {
+                            ForEach(availableLists, id: \.id) { list in
+                                Text(list.name).tag(list.id)
+                            }
+                        }
+                    }
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("写入系统提醒事项")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("确认写入") {
+                        Task { await commitReminder() }
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                title = initialTitle
+                notes = initialNotes
+                dueDate = initialDueDate
+                availableLists = RemindersStore.reminderLists()
+                if let first = availableLists.first {
+                    selectedListID = first.id
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    @MainActor
+    private func commitReminder() async {
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+
+        do {
+            let result = try await RemindersStore.createReminder(
+                title: title,
+                notes: notes,
+                dueDate: dueDate,
+                hasDueTime: includeDueTime,
+                listID: selectedListID.isEmpty ? nil : selectedListID
+            )
+            await MemoLiveActivityManager.refreshAll()
+            WidgetCenter.shared.reloadAllTimelines()
+            onCreated(result.itemID, result.listName)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// 宠物慢性关注与过敏史快速维护弹窗
+struct PetHealthTagsEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var feedingStore: PetFeedingStore
+    let petID: UUID
+
+    @State private var chronicConditions: [String] = []
+    @State private var allergies: [String] = []
+    @State private var newChronicText: String = ""
+    @State private var newAllergyText: String = ""
+
+    private var pet: PetProfile? {
+        feedingStore.pets.first(where: { $0.id == petID })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("慢性病 / 重点关注标签") {
+                    ForEach(chronicConditions, id: \.self) { tag in
+                        Text(tag)
+                    }
+                    .onDelete { offsets in
+                        chronicConditions.remove(atOffsets: offsets)
+                    }
+
+                    HStack {
+                        TextField("如：前列腺囊性增生 / 肾盂结晶", text: $newChronicText)
+                        Button("添加") {
+                            let clean = newChronicText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !clean.isEmpty, !chronicConditions.contains(clean) else { return }
+                            chronicConditions.append(clean)
+                            newChronicText = ""
+                        }
+                        .disabled(newChronicText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+
+                Section("过敏史 / 忌口提醒") {
+                    ForEach(allergies, id: \.self) { tag in
+                        Text(tag)
+                    }
+                    .onDelete { offsets in
+                        allergies.remove(atOffsets: offsets)
+                    }
+
+                    HStack {
+                        TextField("如：鸡肉敏感 / 青霉素过敏", text: $newAllergyText)
+                        Button("添加") {
+                            let clean = newAllergyText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !clean.isEmpty, !allergies.contains(clean) else { return }
+                            allergies.append(clean)
+                            newAllergyText = ""
+                        }
+                        .disabled(newAllergyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .navigationTitle("\(pet?.name ?? "宠物") · 健康标签")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") {
+                        if var updated = pet {
+                            updated.chronicConditions = chronicConditions
+                            updated.allergies = allergies
+                            let prev = feedingStore.selectedPetID
+                            feedingStore.savePet(updated)
+                            if let prev { feedingStore.selectedPetID = prev }
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                if let pet {
+                    chronicConditions = pet.chronicConditions
+                    allergies = pet.allergies
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

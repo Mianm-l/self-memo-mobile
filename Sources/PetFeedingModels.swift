@@ -75,6 +75,37 @@ struct MERFactorPreset: Identifiable, Hashable {
     var id: Double { factor }
 }
 
+/// 宠物性别与绝育状态
+enum PetSex: String, Codable, CaseIterable, Identifiable {
+    case unknown
+    case male
+    case neuteredMale
+    case female
+    case spayedFemale
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .unknown: return "未设置"
+        case .male: return "雄性（未绝育）"
+        case .neuteredMale: return "雄性（已绝育）"
+        case .female: return "雌性（未绝育）"
+        case .spayedFemale: return "雌性（已绝育）"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .unknown: return "未设性别"
+        case .male: return "雄"
+        case .neuteredMale: return "雄·绝育"
+        case .female: return "雌"
+        case .spayedFemale: return "雌·绝育"
+        }
+    }
+}
+
 /// 宠物档案
 struct PetProfile: Identifiable, Codable, Equatable {
     var id: UUID
@@ -84,13 +115,27 @@ struct PetProfile: Identifiable, Codable, Equatable {
     var merFactor: Double
     var dailyTargetKcal: Double
 
+    // 病史档案可选字段（向后兼容旧版 JSON）
+    var sex: PetSex
+    var breed: String
+    var ageText: String
+    var birthDate: Date?
+    var allergies: [String]
+    var chronicConditions: [String]
+
     init(
         id: UUID = UUID(),
         name: String,
         species: PetSpecies,
         weightKg: Double,
         merFactor: Double? = nil,
-        dailyTargetKcal: Double? = nil
+        dailyTargetKcal: Double? = nil,
+        sex: PetSex = .unknown,
+        breed: String = "",
+        ageText: String = "",
+        birthDate: Date? = nil,
+        allergies: [String] = [],
+        chronicConditions: [String] = []
     ) {
         let resolvedFactor = merFactor ?? species.defaultMERFactor
         self.id = id
@@ -99,6 +144,49 @@ struct PetProfile: Identifiable, Codable, Equatable {
         self.weightKg = weightKg
         self.merFactor = resolvedFactor
         self.dailyTargetKcal = dailyTargetKcal ?? PetSpecies.calculateMER(weightKg: weightKg, factor: resolvedFactor).rounded()
+        self.sex = sex
+        self.breed = breed
+        self.ageText = ageText
+        self.birthDate = birthDate
+        self.allergies = allergies
+        self.chronicConditions = chronicConditions
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        species = try container.decode(PetSpecies.self, forKey: .species)
+        weightKg = try container.decode(Double.self, forKey: .weightKg)
+        merFactor = try container.decode(Double.self, forKey: .merFactor)
+        dailyTargetKcal = try container.decode(Double.self, forKey: .dailyTargetKcal)
+        sex = try container.decodeIfPresent(PetSex.self, forKey: .sex) ?? .unknown
+        breed = try container.decodeIfPresent(String.self, forKey: .breed) ?? ""
+        ageText = try container.decodeIfPresent(String.self, forKey: .ageText) ?? ""
+        birthDate = try container.decodeIfPresent(Date.self, forKey: .birthDate)
+        allergies = try container.decodeIfPresent([String].self, forKey: .allergies) ?? []
+        chronicConditions = try container.decodeIfPresent([String].self, forKey: .chronicConditions) ?? []
+    }
+
+    /// 计算用于界面展示的年龄文本（优先按出生日期实时计算，其次回退手动年龄描述）
+    var displayAgeText: String? {
+        if let birthDate {
+            let comps = Calendar.current.dateComponents([.year, .month], from: birthDate, to: Date())
+            let years = Swift.max(0, comps.year ?? 0)
+            let months = Swift.max(0, comps.month ?? 0)
+            if years > 0 && months > 0 {
+                return "\(years)岁\(months)个月"
+            }
+            if years > 0 {
+                return "\(years)岁"
+            }
+            if months > 0 {
+                return "\(months)个月"
+            }
+            return "不足1个月"
+        }
+        let trimmed = ageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 
