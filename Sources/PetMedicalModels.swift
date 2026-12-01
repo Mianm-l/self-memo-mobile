@@ -234,11 +234,12 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
     }
 
     var displayTitle: String {
-        let baseName = name.isEmpty ? code : name
-        if !code.isEmpty && !baseName.localizedCaseInsensitiveContains(code) {
-            return "\(baseName) (\(code))"
-        }
-        return baseName
+        LabIndicatorCatalog.sanitizedDisplayTitle(
+            name: name,
+            code: code,
+            canonicalCode: canonicalCode,
+            valueText: valueText
+        )
     }
 
     var shortKey: String {
@@ -324,6 +325,9 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
             .replacingOccurrences(of: "~", with: "-")
             .replacingOccurrences(of: "—", with: "-")
             .replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: "－", with: "-")
+            .replacingOccurrences(of: "--", with: "-")
             .replacingOccurrences(of: "＜", with: "<")
             .replacingOccurrences(of: "＞", with: ">")
             .replacingOccurrences(of: "≤", with: "<=")
@@ -469,6 +473,76 @@ struct ReportFindingItem: Identifiable, Codable, Equatable, Hashable {
             working = working.replacingOccurrences(of: safe, with: "")
         }
         return positiveHints.contains { working.contains($0) }
+    }
+
+    /// 清理历史 OCR 残留（如行尾重复子句、同段粘连的 `8.小肠...`），仅在发生拆分时重新判定异常状态
+    static func cleanedForDisplay(_ findings: [ReportFindingItem]) -> [ReportFindingItem] {
+        var result: [ReportFindingItem] = []
+        let inlineSplitRegex = try? NSRegularExpression(
+            pattern: #"(?<=[\s。；;，,])(\d{1,2})[\.、]\s*(?=[\u{4e00}-\u{9fff}])"#
+        )
+
+        for finding in findings {
+            let dedupedContent = deduplicateRepeatedTail(in: finding.content)
+            guard let inlineSplitRegex else {
+                var item = finding
+                item.content = dedupedContent
+                result.append(item)
+                continue
+            }
+
+            let nsContent = dedupedContent as NSString
+            let matches = inlineSplitRegex.matches(
+                in: dedupedContent,
+                range: NSRange(location: 0, length: nsContent.length)
+            )
+            if matches.isEmpty {
+                var item = finding
+                item.content = dedupedContent
+                result.append(item)
+                continue
+            }
+
+            var currentStart = 0
+            var currentIndex = finding.indexNumber
+            for match in matches {
+                let prefixLen = match.range.location - currentStart
+                if prefixLen > 0 {
+                    let body = nsContent.substring(with: NSRange(location: currentStart, length: prefixLen))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !body.isEmpty {
+                        result.append(ReportFindingItem(indexNumber: currentIndex, content: body))
+                    }
+                }
+                currentIndex = nsContent.substring(with: match.range(at: 1))
+                currentStart = match.range.location + match.range.length
+            }
+            if currentStart < nsContent.length {
+                let tailBody = nsContent.substring(from: currentStart)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tailBody.isEmpty {
+                    result.append(ReportFindingItem(indexNumber: currentIndex, content: tailBody))
+                }
+            }
+        }
+        return result
+    }
+
+    static func deduplicateRepeatedTail(in text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains(" ") else { return trimmed }
+
+        let spaceIndices = trimmed.indices.filter { trimmed[$0] == " " }
+        for idx in spaceIndices {
+            let prefix = String(trimmed[..<idx]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let suffix = String(trimmed[trimmed.index(after: idx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let compactSuffix = suffix.replacingOccurrences(of: " ", with: "")
+            let compactPrefix = prefix.replacingOccurrences(of: " ", with: "")
+            if compactSuffix.count >= 8 && compactPrefix.contains(compactSuffix) {
+                return prefix
+            }
+        }
+        return trimmed
     }
 }
 
@@ -981,5 +1055,110 @@ enum LabIndicatorCatalog {
             return canonical
         }
         return cleanName
+    }
+
+    /// 清理重复拼接的 OCR 指标名（如「白细胞数 (WBC) 1.白细胞数 (WBC) ... 22.27」）并规范化缩写括号
+    static func sanitizedDisplayTitle(
+        name: String,
+        code: String,
+        canonicalCode: String = "",
+        valueText: String = ""
+    ) -> String {
+        var working = name
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCanonical = canonicalCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanVal = valueText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. 剥离误粘连到名称末尾的检测数值
+        if !cleanVal.isEmpty, working.hasSuffix(" \(cleanVal)") {
+            working = String(working.dropLast(cleanVal.count + 1))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if working.contains("(") || working.contains("（") {
+            working = working.replacingOccurrences(
+                of: #"\s+\d+\.\d+$"#,
+                with: "",
+                options: .regularExpression
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        // 2. 若名称内包含多段重复的「中文名 (CODE)」，提纯为单段干净名称
+        if let extracted = extractRepeatedNameAndCode(from: working) {
+            let finalCode = cleanCode.isEmpty ? (extracted.code.isEmpty ? cleanCanonical : extracted.code) : cleanCode
+            if !finalCode.isEmpty && !extracted.name.localizedCaseInsensitiveContains(finalCode) {
+                return "\(extracted.name) (\(finalCode))"
+            }
+            return extracted.name
+        }
+
+        // 3. 剥离意外残留在首部的序号（如 "1.白细胞数"）
+        if let idxRegex = try? NSRegularExpression(pattern: #"^\d{1,2}(?:-\d{1,2})?\s*[\.\、]\s*(.+)$"#),
+           let m = idxRegex.firstMatch(in: working, range: NSRange(location: 0, length: (working as NSString).length)),
+           let r = Range(m.range(at: 1), in: working) {
+            let stripped = String(working[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !stripped.isEmpty {
+                working = stripped
+            }
+        }
+
+        // 4. 折叠相邻重复或整段重复的空格词段
+        let tokens = working.split(separator: " ").map(String.init)
+        if tokens.count >= 2 {
+            if tokens.count % 2 == 0 {
+                let half = tokens.count / 2
+                let firstHalf = tokens[0..<half].joined(separator: " ")
+                let secondHalf = tokens[half...].joined(separator: " ")
+                if firstHalf.caseInsensitiveCompare(secondHalf) == .orderedSame {
+                    working = firstHalf
+                }
+            }
+            let currentTokens = working.split(separator: " ").map(String.init)
+            var collapsed: [String] = []
+            for tok in currentTokens {
+                if let prev = collapsed.last, prev.caseInsensitiveCompare(tok) == .orderedSame {
+                    continue
+                }
+                collapsed.append(tok)
+            }
+            working = collapsed.joined(separator: " ")
+        }
+
+        let base = working.isEmpty ? (cleanCode.isEmpty ? cleanCanonical : cleanCode) : working
+        let targetCode = cleanCode.isEmpty ? cleanCanonical : cleanCode
+        if !targetCode.isEmpty && !base.localizedCaseInsensitiveContains(targetCode) {
+            return "\(base) (\(targetCode))"
+        }
+        return base
+    }
+
+    static func extractRepeatedNameAndCode(from working: String) -> (name: String, code: String)? {
+        guard let segRegex = try? NSRegularExpression(
+            pattern: #"(?:\d{1,2}(?:-\d{1,2})?\s*[\.\、]\s*)?([^\(（]+?)\s*[\(（]\s*([A-Za-z0-9#%/\-]{1,16})\s*[\)）]"#
+        ) else {
+            return nil
+        }
+        let nsWorking = working as NSString
+        let matches = segRegex.matches(in: working, range: NSRange(location: 0, length: nsWorking.length))
+        guard matches.count >= 2 else { return nil }
+
+        var bestName = ""
+        var bestCode = ""
+        for m in matches {
+            let segName = nsWorking.substring(with: m.range(at: 1))
+                .replacingOccurrences(of: #"^\d{1,2}(?:-\d{1,2})?\s*[\.\、]\s*"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let segCode = nsWorking.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if bestName.isEmpty || segName.count > bestName.count {
+                bestName = segName
+            }
+            if bestCode.isEmpty {
+                bestCode = segCode
+            }
+        }
+        guard !bestName.isEmpty else { return nil }
+        return (bestName, bestCode)
     }
 }

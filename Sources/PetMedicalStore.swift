@@ -100,6 +100,44 @@ final class PetMedicalStore: ObservableObject {
         shortMonthDayFormatter.string(from: date)
     }
 
+    /// 过滤 OCR 误抓取的报告免责声明、纯日期或残缺括号碎片（如「报告为人工手动输入...」「x)」）
+    static func sanitizedDoctorName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        let noiseKeywords = [
+            "人工", "手动", "笔误", "不影响", "影像诊断", "仅供参考", "仅对此样本",
+            "仅对此次", "如有疑问", "请联系", "样本负责", "此报告", "该报告",
+            "临床意义", "结果说明"
+        ]
+        if noiseKeywords.contains(where: { trimmed.localizedCaseInsensitiveContains($0) }) {
+            return ""
+        }
+        let hasSentencePunctuation = trimmed.contains("，") || trimmed.contains("。") || trimmed.contains("；") || trimmed.contains(",")
+        if hasSentencePunctuation || trimmed.count > 16 {
+            return ""
+        }
+        let bracketPairs: [(Character, Character)] = [("(", ")"), ("（", "）"), ("[", "]"), ("【", "】")]
+        if bracketPairs.contains(where: { trimmed.filter({ ch in ch == $0.0 }).count != trimmed.filter({ ch in ch == $0.1 }).count }) {
+            return ""
+        }
+        let hasCJK = trimmed.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        if !hasCJK {
+            let letterCount = trimmed.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+            if letterCount < 2 {
+                return ""
+            }
+            let unitNoise: Set<String> = ["kg", "ml", "cm", "mm", "fl", "pg", "1x"]
+            if unitNoise.contains(trimmed.lowercased()) {
+                return ""
+            }
+        }
+        if trimmed.range(of: #"^\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2}"#, options: .regularExpression) != nil {
+            return ""
+        }
+        return trimmed
+    }
+
     static func normalizeHospitalName(_ name: String) -> String {
         var s = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let suffixes = ["世贸总院", "总院", "分院", "旗舰店", "院区"]

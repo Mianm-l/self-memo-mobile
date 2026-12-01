@@ -149,8 +149,9 @@ struct MedicalReportDetailView: View {
                 if !report.hospitalName.isEmpty {
                     metaRow(label: "检查医院", value: report.hospitalName)
                 }
-                if !report.doctorName.isEmpty {
-                    metaRow(label: "报告医生", value: report.doctorName)
+                let cleanDoctor = PetMedicalStore.sanitizedDoctorName(report.doctorName)
+                if !cleanDoctor.isEmpty {
+                    metaRow(label: "报告医生", value: cleanDoctor)
                 }
                 if !report.sampleType.isEmpty {
                     metaRow(label: "样本类型", value: report.sampleType)

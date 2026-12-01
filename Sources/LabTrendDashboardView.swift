@@ -124,12 +124,12 @@ extension PetMedicalStore {
 
         return buckets.map { key, value in
             let sortedPoints = value.points.sorted { $0.date < $1.date }
-            let displayName: String = {
-                if !value.name.isEmpty && value.name != value.code {
-                    return "\(value.name) (\(value.code))"
-                }
-                return value.code
-            }()
+            let displayName = LabIndicatorCatalog.sanitizedDisplayTitle(
+                name: value.name,
+                code: value.code,
+                canonicalCode: key,
+                valueText: sortedPoints.last?.valueText ?? ""
+            )
             return LabTrendSeries(
                 id: key,
                 canonicalCode: value.code,
