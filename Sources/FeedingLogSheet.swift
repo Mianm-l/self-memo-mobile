@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum FeedingLogSheetTarget: Identifiable {
-    case create(petID: UUID, mealSlot: MealSlot)
+    case create(petID: UUID, mealSlot: MealSlot, preselectedFoodID: UUID? = nil, initialGrams: Double? = nil)
     case edit(FeedingLogEntry)
 
     var id: String {
         switch self {
-        case .create(let petID, let slot):
-            return "create-\(petID.uuidString)-\(slot.rawValue)"
+        case .create(let petID, let slot, let preselectedFoodID, _):
+            return "create-\(petID.uuidString)-\(slot.rawValue)-\(preselectedFoodID?.uuidString ?? "auto")"
         case .edit(let entry):
             return "edit-\(entry.id.uuidString)"
         }
@@ -101,6 +101,27 @@ struct FeedingLogSheet: View {
             return (intake.kcal, intake.proteinG, intake.fatG, intake.carbG, nut.kcalPer100g)
         }
         return (0, 0, 0, 0, 0)
+    }
+
+    private var baselineConsumedKcal: Double {
+        let daySummary = store.summary(for: selectedPetID, on: store.selectedDate)
+        if let entry = editingEntry {
+            return Swift.max(0, daySummary.totalKcal - entry.kcal)
+        }
+        return daySummary.totalKcal
+    }
+
+    private var remainingDeficitKcal: Double {
+        guard let pet = activePet else { return 0 }
+        return Swift.max(0, pet.dailyTargetKcal - baselineConsumedKcal)
+    }
+
+    private var deficitFillGrams: Double? {
+        guard remainingDeficitKcal >= 1.0, previewMetrics.kcalPer100g > 0.1 else { return nil }
+        let grams = FeedingDeficitAdvisor.practicalGrams(
+            forExact: remainingDeficitKcal / previewMetrics.kcalPer100g * 100.0
+        )
+        return grams > 0 ? grams : nil
     }
 
     private var canSubmit: Bool {
@@ -449,21 +470,46 @@ struct FeedingLogSheet: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if editingEntry == nil, let food = selectedFood, food.servingGrams > 0 {
-                    let label = food.servingLabel.isEmpty ? "1份" : food.servingLabel
-                    Button {
-                        gramsText = PetFeedingStore.formatGrams(food.servingGrams)
-                    } label: {
-                        Text("常用 \(label) (\(PetFeedingStore.formatGrams(food.servingGrams))g)")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color(hex: "#10B981").opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#10B981").opacity(0.45), lineWidth: 1)
-                            )
+            }
+
+            if (editingEntry == nil && (selectedFood?.servingGrams ?? 0) > 0) || deficitFillGrams != nil {
+                TagFlowLayout(spacing: 6, lineSpacing: 6) {
+                    if let fillGrams = deficitFillGrams {
+                        Button {
+                            gramsText = PetFeedingStore.formatGrams(fillGrams)
+                            isKeyboardActive = false
+                        } label: {
+                            Text("补缺口 \(PetFeedingStore.formatGrams(fillGrams))g (差\(Int(remainingDeficitKcal.rounded()))kcal)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color(hex: "#2563EB"))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color(hex: "#2563EB").opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#2563EB").opacity(0.45), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+
+                    if editingEntry == nil, let food = selectedFood, food.servingGrams > 0 {
+                        let label = food.servingLabel.isEmpty ? "1份" : food.servingLabel
+                        Button {
+                            gramsText = PetFeedingStore.formatGrams(food.servingGrams)
+                            isKeyboardActive = false
+                        } label: {
+                            Text("常用 \(label) (\(PetFeedingStore.formatGrams(food.servingGrams))g)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color(hex: "#10B981"))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color(hex: "#10B981").opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#10B981").opacity(0.45), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
 
@@ -510,6 +556,9 @@ struct FeedingLogSheet: View {
     private var previewCard: some View {
         let m = previewMetrics
         let petName = activePet?.name ?? ""
+        let targetKcal = activePet?.dailyTargetKcal ?? 0
+        let projectedTotal = baselineConsumedKcal + m.kcal
+
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(petName.isEmpty ? "本次计算热量" : "本次计算热量 (\(petName))")
@@ -526,6 +575,39 @@ struct FeedingLogSheet: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
+
+            if targetKcal > 0 {
+                let ratio = projectedTotal / targetKcal
+                let statusText: String = {
+                    if ratio >= 0.90 && ratio <= 1.10 {
+                        return "刚好达标"
+                    }
+                    if ratio > 1.10 {
+                        return "超出 \(Int((projectedTotal - targetKcal).rounded())) kcal"
+                    }
+                    return "还差 \(Int(Swift.max(0, targetKcal - projectedTotal).rounded())) kcal"
+                }()
+                let statusColor: Color = {
+                    if ratio >= 0.90 && ratio <= 1.10 {
+                        return Color(hex: "#10B981")
+                    }
+                    if ratio > 1.10 {
+                        return Color(hex: "#F59E0B")
+                    }
+                    return .secondary
+                }()
+
+                Divider()
+                HStack {
+                    Text("记入后当日 \(Int(projectedTotal.rounded())) / \(Int(targetKcal.rounded())) kcal")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(statusText)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(statusColor)
+                }
+                .font(.caption.monospacedDigit())
+            }
         }
         .padding(14)
         .background(Color(hex: "#2563EB").opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
@@ -580,11 +662,24 @@ struct FeedingLogSheet: View {
 
     private func loadInitialState() {
         switch target {
-        case .create(let petID, let slot):
+        case .create(let petID, let slot, let preselectedFoodID, let initialGrams):
             selectedPetID = petID
             mealSlot = slot
             let targetPet = store.pets.first(where: { $0.id == petID })
-            if let first = foods(for: targetPet?.species, petID: petID, filter: foodFilter).first ?? store.foods.first {
+            if let preselectedFoodID,
+               let preselected = store.foods.first(where: { $0.id == preselectedFoodID }) {
+                if let species = targetPet?.species, !preselected.suitableFor.matches(species) {
+                    foodFilter = .all
+                }
+                selectedFoodID = preselected.id
+                if let initialGrams, initialGrams > 0 {
+                    gramsText = PetFeedingStore.formatGrams(initialGrams)
+                } else if preselected.servingGrams > 0 {
+                    gramsText = PetFeedingStore.formatGrams(preselected.servingGrams)
+                } else {
+                    gramsText = "30"
+                }
+            } else if let first = foods(for: targetPet?.species, petID: petID, filter: foodFilter).first ?? store.foods.first {
                 selectedFoodID = first.id
                 gramsText = first.servingGrams > 0 ? PetFeedingStore.formatGrams(first.servingGrams) : "30"
             }

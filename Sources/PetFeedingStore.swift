@@ -281,26 +281,46 @@ final class PetFeedingStore: ObservableObject {
         grams: Double,
         note: String
     ) {
-        let validGrams = Swift.max(0.1, grams)
-        let nut = food.nutrition
-        let entry = FeedingLogEntry(
-            id: UUID(),
+        addLogEntries(
             petID: petID,
-            dayKey: Self.dayKey(for: date),
+            date: date,
             mealSlot: mealSlot,
-            foodID: food.id,
-            foodName: food.name,
-            mode: food.mode,
-            category: food.category,
-            kcalPer100g: nut.kcalPer100g,
-            proteinPct: nut.proteinPct,
-            fatPct: nut.fatPct,
-            carbPct: nut.carbPct,
-            grams: validGrams,
-            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            createdAt: Date()
+            items: [(food: food, grams: grams, note: note)]
         )
-        logs.append(entry)
+    }
+
+    /// 批量记入多条进食记录（用于智能组合喂食一次记入）
+    func addLogEntries(
+        petID: UUID,
+        date: Date,
+        mealSlot: MealSlot,
+        items: [(food: FoodItem, grams: Double, note: String)]
+    ) {
+        guard !items.isEmpty else { return }
+        let targetKey = Self.dayKey(for: date)
+        let baseNow = Date()
+        for (offset, item) in items.enumerated() {
+            let validGrams = Swift.max(0.1, item.grams)
+            let nut = item.food.nutrition
+            let entry = FeedingLogEntry(
+                id: UUID(),
+                petID: petID,
+                dayKey: targetKey,
+                mealSlot: mealSlot,
+                foodID: item.food.id,
+                foodName: item.food.name,
+                mode: item.food.mode,
+                category: item.food.category,
+                kcalPer100g: nut.kcalPer100g,
+                proteinPct: nut.proteinPct,
+                fatPct: nut.fatPct,
+                carbPct: nut.carbPct,
+                grams: validGrams,
+                note: item.note.trimmingCharacters(in: .whitespacesAndNewlines),
+                createdAt: baseNow.addingTimeInterval(TimeInterval(offset) * 0.001)
+            )
+            logs.append(entry)
+        }
         selectedPetID = petID
         save()
     }

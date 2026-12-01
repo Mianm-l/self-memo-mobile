@@ -9,6 +9,7 @@ struct PetFeedingView: View {
     @State private var showingDatePicker = false
     @State private var directPetEditorTarget: PetEditorTarget?
     @State private var logSheetTarget: FeedingLogSheetTarget?
+    @State private var suggestionSheetPet: PetProfile?
 
     private static let cobaltBlue = Color(hex: "#2563EB")
     private static let mintGreen = Color(hex: "#10B981")
@@ -59,6 +60,23 @@ struct PetFeedingView: View {
             .sheet(item: $logSheetTarget) { target in
                 FeedingLogSheet(store: store, target: target)
             }
+            .sheet(item: $suggestionSheetPet) { pet in
+                FeedingSuggestionSheet(
+                    store: store,
+                    pet: pet,
+                    initialMealSlot: defaultMealSlotForCurrentTime()
+                ) { food, grams, targetSlot in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        logSheetTarget = .create(
+                            petID: pet.id,
+                            mealSlot: targetSlot,
+                            preselectedFoodID: food.id,
+                            initialGrams: grams
+                        )
+                    }
+                }
+            }
             .sheet(isPresented: $showingDatePicker) {
                 datePickerSheet
             }
@@ -97,6 +115,7 @@ struct PetFeedingView: View {
                 petSwitcherStrip(activePet: pet)
                 dateSwitcherBar
                 heroCard(for: pet, summary: summary)
+                deficitSuggestionSection(for: pet, summary: summary)
 
                 ForEach(MealSlot.mainMeals) { slot in
                     mealSectionCard(for: pet, slot: slot, entries: store.entries(for: pet.id, on: store.selectedDate, mealSlot: slot))
@@ -322,6 +341,224 @@ struct PetFeedingView: View {
             dotColor?.opacity(0.12) ?? Color(uiColor: .tertiarySystemFill),
             in: Capsule()
         )
+    }
+
+    // MARK: - Deficit Suggestion Section
+
+    @ViewBuilder
+    private func deficitSuggestionSection(for pet: PetProfile, summary: DailyFeedingSummary) -> some View {
+        let defaultSlot = defaultMealSlotForCurrentTime()
+        let advice = FeedingDeficitAdvisor.advise(
+            pet: pet,
+            summary: summary,
+            foods: store.foods,
+            recentFoodIDs: store.recentFoodIDs(for: pet.id),
+            mealSlot: defaultSlot
+        )
+
+        if advice.hasDeficit {
+            if advice.isBelowTargetRange {
+                deficitFullSuggestionCard(pet: pet, advice: advice, defaultSlot: defaultSlot)
+            } else {
+                Button {
+                    suggestionSheetPet = pet
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Self.mintGreen)
+                        Text("\(store.isTodaySelected ? "今日" : "当日")已接近目标（还可补 \(Int(advice.dailyDeficitKcal.rounded())) kcal）")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("补餐建议 →")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Self.cobaltBlue)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func deficitFullSuggestionCard(
+        pet: PetProfile,
+        advice: FeedingDeficitAdvice,
+        defaultSlot: MealSlot
+    ) -> some View {
+        let dayLabel = store.isTodaySelected ? "今日" : "当日"
+        let deficitInt = Int(advice.dailyDeficitKcal.rounded())
+        let topSingle = advice.singleSuggestions.first
+        let topCombo = advice.comboSuggestions.first
+        let secondSingle = advice.singleSuggestions.dropFirst().first
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Self.cobaltBlue)
+                Text("\(dayLabel)缺口喂食建议")
+                    .font(.subheadline.weight(.bold))
+                Text("缺口 \(deficitInt) kcal")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Self.cobaltBlue)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Self.cobaltBlue.opacity(0.12), in: Capsule())
+
+                Spacer()
+
+                Button("全部方案 →") {
+                    suggestionSheetPet = pet
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Self.cobaltBlue)
+            }
+
+            if let firstSingle = topSingle {
+                Divider()
+                singleSuggestionPreviewRow(pet: pet, suggestion: firstSingle, defaultSlot: defaultSlot)
+
+                if let combo = topCombo {
+                    Divider()
+                    comboSuggestionPreviewRow(pet: pet, combo: combo, defaultSlot: defaultSlot)
+                } else if let second = secondSingle {
+                    Divider()
+                    singleSuggestionPreviewRow(pet: pet, suggestion: second, defaultSlot: defaultSlot)
+                }
+            } else {
+                Divider()
+                HStack {
+                    Text("暂无匹配\(pet.species.shortLabel)用的进食项目")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("查看或筛选") {
+                        suggestionSheetPet = pet
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Self.cobaltBlue)
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func singleSuggestionPreviewRow(
+        pet: PetProfile,
+        suggestion: SingleFoodSuggestion,
+        defaultSlot: MealSlot
+    ) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                logSheetTarget = .create(
+                    petID: pet.id,
+                    mealSlot: defaultSlot,
+                    preselectedFoodID: suggestion.food.id,
+                    initialGrams: suggestion.grams
+                )
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(suggestion.food.category.color)
+                            .frame(width: 6, height: 6)
+                        Text(suggestion.food.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if let tag = suggestion.reasonTags.first {
+                            Text(tag)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Self.mintGreen)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Self.mintGreen.opacity(0.12), in: Capsule())
+                        }
+                    }
+
+                    let servingSuffix = suggestion.servingHint.map { " (\($0))" } ?? ""
+                    Text("建议 \(PetFeedingStore.formatGrams(suggestion.grams))g\(servingSuffix) · 约 \(Int(suggestion.kcal.rounded())) kcal")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button("+ \(defaultSlot.label)") {
+                store.addLogEntry(
+                    petID: pet.id,
+                    date: store.selectedDate,
+                    mealSlot: defaultSlot,
+                    food: suggestion.food,
+                    grams: suggestion.grams,
+                    note: ""
+                )
+            }
+            .buttonStyle(.bordered)
+            .font(.caption.weight(.semibold))
+            .controlSize(.small)
+        }
+    }
+
+    private func comboSuggestionPreviewRow(
+        pet: PetProfile,
+        combo: ComboFoodSuggestion,
+        defaultSlot: MealSlot
+    ) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                suggestionSheetPet = pet
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text("\(combo.primary.food.name) + \(combo.secondary.food.name)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(combo.subtitleTag)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Self.cobaltBlue)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Self.cobaltBlue.opacity(0.12), in: Capsule())
+                    }
+
+                    let pHint = combo.primary.servingHint.map { "\($0)/" } ?? ""
+                    Text("\(pHint)\(PetFeedingStore.formatGrams(combo.primary.grams))g + \(PetFeedingStore.formatGrams(combo.secondary.grams))g · 约 \(Int(combo.totalKcal.rounded())) kcal")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button("+ \(defaultSlot.label)") {
+                store.addLogEntries(
+                    petID: pet.id,
+                    date: store.selectedDate,
+                    mealSlot: defaultSlot,
+                    items: [
+                        (food: combo.primary.food, grams: combo.primary.grams, note: "缺口搭配"),
+                        (food: combo.secondary.food, grams: combo.secondary.grams, note: "缺口搭配"),
+                    ]
+                )
+            }
+            .buttonStyle(.bordered)
+            .font(.caption.weight(.semibold))
+            .controlSize(.small)
+        }
     }
 
     // MARK: - Meal Cards
