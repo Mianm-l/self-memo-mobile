@@ -144,7 +144,7 @@ struct PetFeedingView: View {
                     let dotColor = statusColor(forRatio: daySummary.totalKcal / target)
 
                     Button {
-                        store.selectedPetID = pet.id
+                        store.selectPet(id: pet.id)
                     } label: {
                         HStack(spacing: 5) {
                             Text("\(pet.species.emoji) \(pet.name)")
@@ -836,10 +836,6 @@ struct PetFeedingView: View {
     }
 
     private func defaultMealSlotForCurrentTime() -> MealSlot {
-        let hour = Calendar.current.component(.hour, from: Date())
-        if hour < 10 { return .breakfast }
-        if hour < 15 { return .lunch }
-        if hour < 21 { return .dinner }
-        return .snack
+        PetFeedingStore.defaultMealSlot()
     }
 }

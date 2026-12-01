@@ -82,7 +82,7 @@ struct PetManagerSheet: View {
 
         return HStack(spacing: 12) {
             Button {
-                store.selectedPetID = pet.id
+                store.selectPet(id: pet.id)
                 dismiss()
             } label: {
                 HStack(spacing: 10) {

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import WidgetKit
 
 /// 全量导出/导入使用的标准化备份结构（支持人类可读 ISO8601 时间）
 struct PetFeedingBackupPayload: Codable {
@@ -42,6 +43,8 @@ final class PetFeedingStore: ObservableObject {
     @Published var logs: [FeedingLogEntry] = []
     @Published var selectedPetID: UUID?
     @Published var selectedDate: Date
+
+    private var lastLoadedFileModDate: Date?
 
     private static let dayKeyFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -86,6 +89,20 @@ final class PetFeedingStore: ObservableObject {
 
     var isYesterdaySelected: Bool {
         Calendar.current.isDateInYesterday(selectedDate)
+    }
+
+    func selectPet(id: UUID) {
+        guard selectedPetID != id else { return }
+        selectedPetID = id
+        save()
+    }
+
+    static func defaultMealSlot(for date: Date = Date()) -> MealSlot {
+        let hour = Calendar.current.component(.hour, from: date)
+        if hour < 10 { return .breakfast }
+        if hour < 15 { return .lunch }
+        if hour < 21 { return .dinner }
+        return .snack
     }
 
     // MARK: - Date Helpers
@@ -142,7 +159,14 @@ final class PetFeedingStore: ObservableObject {
     }
 
     func summary(for petID: UUID, on date: Date) -> DailyFeedingSummary {
-        let dayEntries = entries(for: petID, on: date)
+        Self.summary(in: logs, for: petID, on: date)
+    }
+
+    static func summary(in logs: [FeedingLogEntry], for petID: UUID, on date: Date) -> DailyFeedingSummary {
+        let key = dayKey(for: date)
+        let dayEntries = logs
+            .filter { $0.petID == petID && $0.dayKey == key }
+            .sorted { $0.createdAt < $1.createdAt }
         var totalKcal = 0.0
         var totalGrams = 0.0
         var proteinG = 0.0
@@ -193,6 +217,10 @@ final class PetFeedingStore: ObservableObject {
     }
 
     func recentFoodIDs(for petID: UUID?) -> [UUID] {
+        Self.recentFoodIDs(in: logs, for: petID)
+    }
+
+    static func recentFoodIDs(in logs: [FeedingLogEntry], for petID: UUID?) -> [UUID] {
         let scopedLogs = logs
             .filter { petID == nil || $0.petID == petID }
             .sorted { $0.createdAt > $1.createdAt }
@@ -289,6 +317,36 @@ final class PetFeedingStore: ObservableObject {
         )
     }
 
+    private static func makeLogEntry(
+        petID: UUID,
+        dayKey: String,
+        mealSlot: MealSlot,
+        food: FoodItem,
+        grams: Double,
+        note: String,
+        createdAt: Date
+    ) -> FeedingLogEntry {
+        let validGrams = Swift.max(0.1, grams)
+        let nut = food.nutrition
+        return FeedingLogEntry(
+            id: UUID(),
+            petID: petID,
+            dayKey: dayKey,
+            mealSlot: mealSlot,
+            foodID: food.id,
+            foodName: food.name,
+            mode: food.mode,
+            category: food.category,
+            kcalPer100g: nut.kcalPer100g,
+            proteinPct: nut.proteinPct,
+            fatPct: nut.fatPct,
+            carbPct: nut.carbPct,
+            grams: validGrams,
+            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+            createdAt: createdAt
+        )
+    }
+
     /// 批量记入多条进食记录（用于智能组合喂食一次记入）
     func addLogEntries(
         petID: UUID,
@@ -300,23 +358,13 @@ final class PetFeedingStore: ObservableObject {
         let targetKey = Self.dayKey(for: date)
         let baseNow = Date()
         for (offset, item) in items.enumerated() {
-            let validGrams = Swift.max(0.1, item.grams)
-            let nut = item.food.nutrition
-            let entry = FeedingLogEntry(
-                id: UUID(),
+            let entry = Self.makeLogEntry(
                 petID: petID,
                 dayKey: targetKey,
                 mealSlot: mealSlot,
-                foodID: item.food.id,
-                foodName: item.food.name,
-                mode: item.food.mode,
-                category: item.food.category,
-                kcalPer100g: nut.kcalPer100g,
-                proteinPct: nut.proteinPct,
-                fatPct: nut.fatPct,
-                carbPct: nut.carbPct,
-                grams: validGrams,
-                note: item.note.trimmingCharacters(in: .whitespacesAndNewlines),
+                food: item.food,
+                grams: item.grams,
+                note: item.note,
                 createdAt: baseNow.addingTimeInterval(TimeInterval(offset) * 0.001)
             )
             logs.append(entry)
@@ -487,6 +535,92 @@ final class PetFeedingStore: ObservableObject {
         save()
     }
 
+    // MARK: - Widget Snapshot & Background Sync
+
+    struct WidgetSnapshot {
+        let pets: [PetProfile]
+        let foods: [FoodItem]
+        let logs: [FeedingLogEntry]
+        let selectedPetID: UUID?
+    }
+
+    static func loadWidgetSnapshot() -> WidgetSnapshot? {
+        guard let url = storageFileURL(),
+              FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {
+            return nil
+        }
+        return WidgetSnapshot(
+            pets: payload.pets,
+            foods: payload.foods,
+            logs: payload.logs,
+            selectedPetID: payload.selectedPetID
+        )
+    }
+
+    @discardableResult
+    static func appendWidgetLogEntries(
+        petID: UUID,
+        date: Date,
+        mealSlot: MealSlot,
+        items: [(foodID: UUID, grams: Double, note: String)]
+    ) -> Bool {
+        guard !items.isEmpty,
+              let url = storageFileURL(),
+              FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              var payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {
+            return false
+        }
+
+        let targetKey = dayKey(for: date)
+        let baseNow = Date()
+        var appendedAny = false
+
+        for (offset, item) in items.enumerated() {
+            guard let food = payload.foods.first(where: { $0.id == item.foodID }) else { continue }
+            let entry = makeLogEntry(
+                petID: petID,
+                dayKey: targetKey,
+                mealSlot: mealSlot,
+                food: food,
+                grams: item.grams,
+                note: item.note,
+                createdAt: baseNow.addingTimeInterval(TimeInterval(offset) * 0.001)
+            )
+            payload.logs.append(entry)
+            appendedAny = true
+        }
+
+        guard appendedAny, let encoded = try? JSONEncoder().encode(payload) else {
+            return false
+        }
+        try? encoded.write(to: url, options: .atomic)
+        WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
+        return true
+    }
+
+    func reloadFromDiskIfNewer() {
+        guard let url = Self.storageFileURL(),
+              FileManager.default.fileExists(atPath: url.path),
+              let modDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
+            return
+        }
+        if let lastLoadedFileModDate, modDate <= lastLoadedFileModDate {
+            return
+        }
+        guard let data = try? Data(contentsOf: url),
+              let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {
+            return
+        }
+        self.pets = payload.pets
+        self.foods = payload.foods
+        self.logs = payload.logs
+        self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
+        self.lastLoadedFileModDate = modDate
+    }
+
     // MARK: - Persistence
 
     private static func storageFileURL() -> URL? {
@@ -515,6 +649,7 @@ final class PetFeedingStore: ObservableObject {
         self.foods = payload.foods
         self.logs = payload.logs
         self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
+        self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
     private func seedInitialFoodsIfNeeded() {
@@ -533,5 +668,7 @@ final class PetFeedingStore: ObservableObject {
         )
         guard let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: url, options: .atomic)
+        self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
     }
 }
