@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -570,16 +571,42 @@ struct IndicatorRangeBar: View {
 
 // MARK: - Medical Visit Editor & Reminder Sync
 
+enum MedicineBoxScanMode: String {
+    case camera
+    case photoLibrary
+}
+
+enum MedicationEditorTarget: Identifiable {
+    case create(autoScan: MedicineBoxScanMode?)
+    case edit(MedicationEntry)
+
+    var id: String {
+        switch self {
+        case .create(let scan):
+            return "med-create-\(scan?.rawValue ?? "manual")"
+        case .edit(let entry):
+            return "med-edit-\(entry.id.uuidString)"
+        }
+    }
+}
+
 struct MedicalVisitEditorTarget: Identifiable {
     let id = UUID()
     let petID: UUID
     let defaultEventType: MedicalEventType
     let editingVisit: MedicalVisit?
+    let autoScanBox: MedicineBoxScanMode?
 
-    init(petID: UUID, defaultEventType: MedicalEventType = .visit, editingVisit: MedicalVisit? = nil) {
+    init(
+        petID: UUID,
+        defaultEventType: MedicalEventType = .visit,
+        editingVisit: MedicalVisit? = nil,
+        autoScanBox: MedicineBoxScanMode? = nil
+    ) {
         self.petID = petID
         self.defaultEventType = defaultEventType
         self.editingVisit = editingVisit
+        self.autoScanBox = autoScanBox
     }
 }
 
@@ -615,11 +642,25 @@ struct MedicalVisitEditorSheet: View {
 
     // 疫苗 / 驱虫
     @State private var preventiveCategory: PreventiveCategory = .combinedDeworm
+    @State private var preventiveBrand: String = ""
     @State private var preventiveProduct: String = ""
+    @State private var preventiveDosage: String = ""
+    @State private var preventiveWeightRange: String = ""
+    @State private var preventiveRawOCR: String = ""
     @State private var hasPreventiveNextDue: Bool = false
     @State private var preventiveNextDue: Date = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
     @State private var preventiveReminderID: String? = nil
     @State private var preventiveReminderList: String? = nil
+
+    // 药盒 / 驱虫盒扫描状态
+    @State private var showingPreventiveCamera = false
+    @State private var showingPreventivePhotoPicker = false
+    @State private var preventivePhotoItem: PhotosPickerItem? = nil
+    @State private var isScanningPreventiveBox = false
+    @State private var preventiveScanMessage: String? = nil
+    @State private var preventiveScanIsError = false
+    @State private var showingPreventiveRawOCR = false
+    @State private var scannedBoxImages: [UIImage] = []
 
     // 复诊提醒
     @State private var hasFollowUp: Bool = false
@@ -629,10 +670,11 @@ struct MedicalVisitEditorSheet: View {
     @State private var followUpReminderList: String? = nil
 
     @State private var note: String = ""
-    @State private var showingAddMedication = false
+    @State private var medicationSheetTarget: MedicationEditorTarget? = nil
     @State private var reminderSyncDraft: ReminderSyncDraft? = nil
     @State private var showDeleteConfirm = false
     @State private var syncBanner: String? = nil
+    @State private var didAutoStartBoxScan = false
 
     private var existingVisit: MedicalVisit? {
         target.editingVisit
@@ -679,11 +721,15 @@ struct MedicalVisitEditorSheet: View {
 
                 if eventType == .vaccineDeworm {
                     preventiveSection
+                    medicationsSection
+                } else if eventType == .medication {
+                    medicationsSection
+                    clinicalContentSection
                 } else {
                     clinicalContentSection
+                    medicationsSection
                 }
 
-                medicationsSection
                 followUpSection
 
                 if let syncBanner {
@@ -728,9 +774,41 @@ struct MedicalVisitEditorSheet: View {
             .onAppear {
                 loadInitialState()
             }
-            .sheet(isPresented: $showingAddMedication) {
-                MedicationEntryEditorSheet { entry in
-                    medications.append(entry)
+            .fullScreenCover(isPresented: $showingPreventiveCamera) {
+                CameraImagePicker { captured in
+                    Task { await runPreventiveBoxOCR(on: captured) }
+                }
+                .ignoresSafeArea()
+            }
+            .photosPicker(isPresented: $showingPreventivePhotoPicker, selection: $preventivePhotoItem, matching: .images)
+            .onChange(of: preventivePhotoItem) { _, newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        await runPreventiveBoxOCR(on: image)
+                    } else {
+                        preventiveScanMessage = "读取相册图片失败，请重试"
+                        preventiveScanIsError = true
+                    }
+                    preventivePhotoItem = nil
+                }
+            }
+            .sheet(isPresented: $showingPreventiveRawOCR) {
+                rawOCRTextModal(title: "驱虫/药盒识别原文", text: preventiveRawOCR) {
+                    showingPreventiveRawOCR = false
+                }
+            }
+            .sheet(item: $medicationSheetTarget) { medTarget in
+                MedicationEntryEditorSheet(target: medTarget) { entry, boxImage in
+                    if let idx = medications.firstIndex(where: { $0.id == entry.id }) {
+                        medications[idx] = entry
+                    } else {
+                        medications.append(entry)
+                    }
+                    if let boxImage {
+                        scannedBoxImages.append(boxImage)
+                    }
                 }
             }
             .sheet(item: $reminderSyncDraft) { draft in
@@ -787,7 +865,55 @@ struct MedicalVisitEditorSheet: View {
     }
 
     private var preventiveSection: some View {
-        Section("疫苗 / 驱虫详情") {
+        Section {
+            HStack(spacing: 8) {
+                Button {
+                    launchPreventiveCamera()
+                } label: {
+                    Label("拍照扫驱虫/疫苗盒", systemImage: "camera.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isScanningPreventiveBox)
+
+                Button {
+                    showingPreventivePhotoPicker = true
+                } label: {
+                    Label("相册识图", systemImage: "photo.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(isScanningPreventiveBox)
+            }
+            .font(.caption.weight(.semibold))
+            .controlSize(.small)
+
+            if isScanningPreventiveBox {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在离线识别药盒品牌、规格与适用体重…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let preventiveScanMessage {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(
+                        preventiveScanMessage,
+                        systemImage: preventiveScanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(preventiveScanIsError ? Color.red : Color(hex: "#10B981"))
+
+                    if !preventiveRawOCR.isEmpty {
+                        Button("查看药盒识别原文") {
+                            showingPreventiveRawOCR = true
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+
             Picker("预防类别", selection: $preventiveCategory) {
                 ForEach(PreventiveCategory.allCases) { item in
                     Text(item.label).tag(item)
@@ -800,9 +926,30 @@ struct MedicalVisitEditorSheet: View {
             }
 
             HStack {
-                Text("品牌 / 药名")
+                Text("品牌 / 厂家")
                 Spacer()
-                TextField("如：大宠爱 / 拜宠清 / 卫佳捌", text: $preventiveProduct)
+                TextField("如：勃林格 / 硕腾 / 礼蓝", text: $preventiveBrand)
+                    .multilineTextAlignment(.trailing)
+            }
+
+            HStack {
+                Text("药名 / 产品名")
+                Spacer()
+                TextField("如：超可信 / 大宠爱 / 拜宠清 / 卫佳捌", text: $preventiveProduct)
+                    .multilineTextAlignment(.trailing)
+            }
+
+            HStack {
+                Text("规格 / 计量")
+                Spacer()
+                TextField("如：1粒 / 1支 (0.7ml)", text: $preventiveDosage)
+                    .multilineTextAlignment(.trailing)
+            }
+
+            HStack {
+                Text("适用体重")
+                Spacer()
+                TextField("如：7.5-15kg（可选）", text: $preventiveWeightRange)
                     .multilineTextAlignment(.trailing)
             }
 
@@ -832,9 +979,12 @@ struct MedicalVisitEditorSheet: View {
                     Spacer()
                     Button(preventiveReminderID == nil ? "一键写入提醒事项" : "重新写入提醒") {
                         let prod = preventiveProduct.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let remTitle = prod.isEmpty
+                        let brand = preventiveBrand.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let namePart = [brand, prod].filter { !$0.isEmpty }.joined(separator: " ")
+                        let dosePart = preventiveDosage.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let remTitle = namePart.isEmpty
                             ? "[\(petName)] \(preventiveCategory.label)"
-                            : "[\(petName)] \(preventiveCategory.label)（\(prod)）"
+                            : "[\(petName)] \(preventiveCategory.label)（\(namePart)\(dosePart.isEmpty ? "" : " · \(dosePart)")）"
                         reminderSyncDraft = ReminderSyncDraft(
                             kind: .preventive,
                             defaultTitle: remTitle,
@@ -846,23 +996,38 @@ struct MedicalVisitEditorSheet: View {
                     .controlSize(.small)
                 }
             }
+        } header: {
+            Text("疫苗 / 驱虫详情（支持扫盒或手填）")
         }
     }
 
     private var medicationsSection: some View {
-        Section("用药方案") {
+        Section {
             ForEach(Array(medications.enumerated()), id: \.element.id) { idx, med in
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(med.name)
-                            .font(.subheadline.weight(.semibold))
-                        if !med.summaryLine.isEmpty {
-                            Text(med.summaryLine)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    Button {
+                        medicationSheetTarget = .edit(med)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(med.displayNameWithBrand)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if !med.summaryLine.isEmpty {
+                                Text(med.summaryLine)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !med.activeIngredient.isEmpty {
+                                Text("成分：\(med.activeIngredient)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    Spacer()
+                    .buttonStyle(.plain)
+
                     Toggle("用药中", isOn: Binding(
                         get: { medications[idx].isOngoing },
                         set: { medications[idx].isOngoing = $0 }
@@ -876,11 +1041,27 @@ struct MedicalVisitEditorSheet: View {
                 }
             }
 
-            Button {
-                showingAddMedication = true
-            } label: {
-                Label("添加一条用药记录", systemImage: "pills")
+            HStack(spacing: 8) {
+                Button {
+                    medicationSheetTarget = .create(autoScan: .camera)
+                } label: {
+                    Label("扫药盒添加", systemImage: "camera.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    medicationSheetTarget = .create(autoScan: nil)
+                } label: {
+                    Label("手动记用药", systemImage: "pills")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
+            .font(.caption.weight(.semibold))
+            .controlSize(.small)
+        } header: {
+            Text("用药记录（点击条目可修改品牌与计量）")
         }
     }
 
@@ -942,6 +1123,85 @@ struct MedicalVisitEditorSheet: View {
             .controlSize(.mini)
     }
 
+    private func launchPreventiveCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            preventiveScanMessage = "当前设备无法调用相机，请使用右侧「相册识图」"
+            preventiveScanIsError = true
+            return
+        }
+        showingPreventiveCamera = true
+    }
+
+    @MainActor
+    private func runPreventiveBoxOCR(on image: UIImage) async {
+        isScanningPreventiveBox = true
+        preventiveScanMessage = nil
+        preventiveScanIsError = false
+        scannedBoxImages.append(image)
+        defer { isScanningPreventiveBox = false }
+
+        do {
+            let result = try await MedicineBoxOCR.recognize(image: image)
+            preventiveRawOCR = result.rawText
+            guard result.hasAnyMatch else {
+                preventiveScanMessage = "未能从药盒中提取品牌或规格，可点下方查看原文或手动补充"
+                preventiveScanIsError = true
+                return
+            }
+
+            var matched: [String] = []
+            if let cat = result.suggestedPreventiveCategory {
+                preventiveCategory = cat
+                preventiveNextDue = Calendar.current.date(byAdding: .day, value: cat.suggestedIntervalDays, to: visitDate) ?? visitDate
+                matched.append(cat.label)
+            }
+            if !result.brand.isEmpty {
+                preventiveBrand = result.brand
+                matched.append(result.brand)
+            }
+            if !result.productName.isEmpty {
+                preventiveProduct = result.productName
+                matched.append(result.productName)
+            }
+            let combinedDose = [result.suggestedDosage, result.specification]
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+            if !combinedDose.isEmpty {
+                preventiveDosage = combinedDose
+                matched.append("规格/计量")
+            }
+            if !result.targetWeightRange.isEmpty {
+                preventiveWeightRange = result.targetWeightRange
+                matched.append(result.targetWeightRange)
+            }
+            preventiveScanMessage = "已识别：\(matched.joined(separator: "、"))，请核对后保存"
+            preventiveScanIsError = false
+        } catch {
+            preventiveScanMessage = "识别失败：\(error.localizedDescription)"
+            preventiveScanIsError = true
+        }
+    }
+
+    private func rawOCRTextModal(title: String, text: String, onClose: @escaping () -> Void) -> some View {
+        NavigationStack {
+            ScrollView {
+                Text(text.isEmpty ? "暂无识别文本" : text)
+                    .font(.footnote.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding()
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成", action: onClose)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
     private func loadInitialState() {
         if let existing = existingVisit {
             eventType = existing.eventType
@@ -955,7 +1215,11 @@ struct MedicalVisitEditorSheet: View {
             medications = existing.medications
             if let prev = existing.preventive {
                 preventiveCategory = prev.category
+                preventiveBrand = prev.brand
                 preventiveProduct = prev.productName
+                preventiveDosage = prev.dosageText
+                preventiveWeightRange = prev.targetWeightRange
+                preventiveRawOCR = prev.rawOCRText
                 if let next = prev.nextDueDate {
                     hasPreventiveNextDue = true
                     preventiveNextDue = next
@@ -977,18 +1241,39 @@ struct MedicalVisitEditorSheet: View {
                 hasPreventiveNextDue = true
                 preventiveNextDue = Calendar.current.date(byAdding: .day, value: preventiveCategory.suggestedIntervalDays, to: Date()) ?? Date()
             }
+            if let autoScan = target.autoScanBox, !didAutoStartBoxScan {
+                didAutoStartBoxScan = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if eventType == .vaccineDeworm {
+                        if autoScan == .camera {
+                            launchPreventiveCamera()
+                        } else {
+                            showingPreventivePhotoPicker = true
+                        }
+                    } else if eventType == .medication {
+                        medicationSheetTarget = .create(autoScan: autoScan)
+                    }
+                }
+            }
         }
     }
 
     private func saveAndClose() {
+        let visitID = existingVisit?.id ?? UUID()
+
         let preventive: PreventiveDetail?
         if eventType == .vaccineDeworm {
             preventive = PreventiveDetail(
                 category: preventiveCategory,
+                brand: preventiveBrand.trimmingCharacters(in: .whitespacesAndNewlines),
                 productName: preventiveProduct.trimmingCharacters(in: .whitespacesAndNewlines),
+                dosageText: preventiveDosage.trimmingCharacters(in: .whitespacesAndNewlines),
+                targetWeightRange: preventiveWeightRange.trimmingCharacters(in: .whitespacesAndNewlines),
                 nextDueDate: hasPreventiveNextDue ? preventiveNextDue : nil,
                 linkedReminderID: preventiveReminderID,
-                linkedReminderListName: preventiveReminderList
+                linkedReminderListName: preventiveReminderList,
+                rawOCRText: preventiveRawOCR
             )
         } else {
             preventive = nil
@@ -999,16 +1284,28 @@ struct MedicalVisitEditorSheet: View {
         if !trimmedTitle.isEmpty {
             resolvedTitle = trimmedTitle
         } else if eventType == .vaccineDeworm {
+            let brand = preventiveBrand.trimmingCharacters(in: .whitespacesAndNewlines)
             let prod = preventiveProduct.trimmingCharacters(in: .whitespacesAndNewlines)
-            resolvedTitle = prod.isEmpty ? preventiveCategory.label : "\(preventiveCategory.label) · \(prod)"
+            let namePart = [brand, prod].filter { !$0.isEmpty }.joined(separator: " ")
+            resolvedTitle = namePart.isEmpty ? preventiveCategory.label : "\(preventiveCategory.label) · \(namePart)"
+        } else if eventType == .medication, let firstMed = medications.first {
+            resolvedTitle = medications.count > 1
+                ? "\(firstMed.displayNameWithBrand) 等 \(medications.count) 种用药"
+                : "用药 · \(firstMed.displayNameWithBrand)"
         } else if !hospitalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             resolvedTitle = "\(hospitalName.trimmingCharacters(in: .whitespacesAndNewlines)) · \(eventType.label)"
         } else {
             resolvedTitle = eventType.label
         }
 
+        var mergedAttachments = existingVisit?.attachments ?? []
+        if !scannedBoxImages.isEmpty {
+            let saved = medicalStore.saveImageAttachments(scannedBoxImages, ownerID: visitID)
+            mergedAttachments.append(contentsOf: saved)
+        }
+
         let visit = MedicalVisit(
-            id: existingVisit?.id ?? UUID(),
+            id: visitID,
             petID: target.petID,
             visitDate: visitDate,
             eventType: eventType,
@@ -1024,7 +1321,7 @@ struct MedicalVisitEditorSheet: View {
             followUpNote: followUpNote.trimmingCharacters(in: .whitespacesAndNewlines),
             followUpReminderID: followUpReminderID,
             followUpReminderListName: followUpReminderList,
-            attachments: existingVisit?.attachments ?? [],
+            attachments: mergedAttachments,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             createdAt: existingVisit?.createdAt ?? Date(),
             updatedAt: Date()
@@ -1034,52 +1331,317 @@ struct MedicalVisitEditorSheet: View {
     }
 }
 
-/// 添加单条用药记录弹窗
+/// 添加 / 编辑单条用药记录弹窗（支持拍照/相册扫描药盒自动填入品牌、规格与计量）
 struct MedicationEntryEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let onSave: (MedicationEntry) -> Void
+    let target: MedicationEditorTarget
+    let onSave: (MedicationEntry, UIImage?) -> Void
 
     @State private var name: String = ""
+    @State private var brand: String = ""
+    @State private var specification: String = ""
+    @State private var activeIngredient: String = ""
     @State private var dosage: String = ""
     @State private var frequency: String = "每日2次"
+    @State private var durationDaysText: String = ""
     @State private var isOngoing: Bool = true
     @State private var note: String = ""
+    @State private var rawOCRText: String = ""
+
+    @State private var capturedBoxImage: UIImage? = nil
+    @State private var showingCamera = false
+    @State private var showingPhotoPicker = false
+    @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var isRecognizing = false
+    @State private var scanMessage: String? = nil
+    @State private var scanIsError = false
+    @State private var showingRawOCR = false
+    @State private var didAutoStart = false
+
+    private var existingEntry: MedicationEntry? {
+        if case .edit(let entry) = target { return entry }
+        return nil
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("药物信息") {
-                    TextField("药品名称（如：速诺 / 奥美拉唑）", text: $name)
-                    TextField("单次剂量（如：1片 / 2.5ml）", text: $dosage)
-                    TextField("频次（如：每日2次 / 饭前30分钟）", text: $frequency)
+                Section {
+                    HStack(spacing: 8) {
+                        Button {
+                            launchCamera()
+                        } label: {
+                            Label("拍照扫药盒", systemImage: "camera.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isRecognizing)
+
+                        Button {
+                            showingPhotoPicker = true
+                        } label: {
+                            Label("相册识图", systemImage: "photo.on.rectangle")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isRecognizing)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .controlSize(.small)
+
+                    if isRecognizing {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在离线识别药盒品牌、规格与剂量…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let scanMessage {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(
+                                scanMessage,
+                                systemImage: scanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(scanIsError ? Color.red : Color(hex: "#10B981"))
+
+                            if !rawOCRText.isEmpty {
+                                Button("查看识别原文") {
+                                    showingRawOCR = true
+                                }
+                                .font(.caption2.weight(.semibold))
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("药盒扫描自动填表（可选）")
+                }
+
+                Section("药品品牌与规格") {
+                    HStack {
+                        Text("药品名称")
+                        Spacer()
+                        TextField("如：速诺 / 奥美拉唑", text: $name)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("品牌 / 厂家")
+                        Spacer()
+                        TextField("如：硕腾 Zoetis（可选）", text: $brand)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("包装规格")
+                        Spacer()
+                        TextField("如：50mg×10片（可选）", text: $specification)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("主要成分")
+                        Spacer()
+                        TextField("如：阿莫西林克拉维酸钾", text: $activeIngredient)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+
+                Section("使用计量与频次") {
+                    HStack {
+                        Text("单次计量")
+                        Spacer()
+                        TextField("如：1片 / 0.5片 / 2.5ml", text: $dosage)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("用药频次")
+                        Spacer()
+                        TextField("如：每日2次", text: $frequency)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(["每日1次", "每日2次", "每日3次", "每12小时1次", "必要时"], id: \.self) { preset in
+                                Button(preset) {
+                                    frequency = preset
+                                }
+                                .font(.caption2.weight(.medium))
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
+                    }
+                    HStack {
+                        Text("疗程天数")
+                        Spacer()
+                        TextField("可选，如：7", text: $durationDaysText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .frame(width: 80)
+                        Text("天")
+                            .foregroundStyle(.secondary)
+                    }
                     Toggle("目前仍在用药", isOn: $isOngoing)
-                    TextField("备注（可选）", text: $note)
+                    TextField("备注（如：饭后喂服 / 掰半粒）", text: $note)
                 }
             }
-            .navigationTitle("添加用药记录")
+            .navigationTitle(existingEntry == nil ? "添加用药记录" : "编辑用药记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("添加") {
+                    Button(existingEntry == nil ? "添加" : "保存") {
+                        let days = Int(durationDaysText.trimmingCharacters(in: .whitespacesAndNewlines))
                         let entry = MedicationEntry(
+                            id: existingEntry?.id ?? UUID(),
                             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                            brand: brand.trimmingCharacters(in: .whitespacesAndNewlines),
+                            specification: specification.trimmingCharacters(in: .whitespacesAndNewlines),
+                            activeIngredient: activeIngredient.trimmingCharacters(in: .whitespacesAndNewlines),
                             dosage: dosage.trimmingCharacters(in: .whitespacesAndNewlines),
                             frequency: frequency.trimmingCharacters(in: .whitespacesAndNewlines),
+                            startDate: existingEntry?.startDate ?? Date(),
+                            durationDays: (days ?? 0) > 0 ? days : nil,
                             isOngoing: isOngoing,
-                            note: note.trimmingCharacters(in: .whitespacesAndNewlines)
+                            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                            rawOCRText: rawOCRText
                         )
-                        onSave(entry)
+                        onSave(entry, capturedBoxImage)
                         dismiss()
                     }
                     .fontWeight(.semibold)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .onAppear {
+                loadInitial()
+            }
+            .fullScreenCover(isPresented: $showingCamera) {
+                CameraImagePicker { captured in
+                    Task { await runOCR(on: captured) }
+                }
+                .ignoresSafeArea()
+            }
+            .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhotoItem, matching: .images)
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        await runOCR(on: image)
+                    } else {
+                        scanMessage = "读取相册图片失败，请重试"
+                        scanIsError = true
+                    }
+                    selectedPhotoItem = nil
+                }
+            }
+            .sheet(isPresented: $showingRawOCR) {
+                NavigationStack {
+                    ScrollView {
+                        Text(rawOCRText.isEmpty ? "暂无识别文本" : rawOCRText)
+                            .font(.footnote.monospaced())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding()
+                    }
+                    .navigationTitle("药盒识别原文")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("完成") { showingRawOCR = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
         }
-        .presentationDetents([.medium])
+    }
+
+    private func loadInitial() {
+        if let entry = existingEntry {
+            name = entry.name
+            brand = entry.brand
+            specification = entry.specification
+            activeIngredient = entry.activeIngredient
+            dosage = entry.dosage
+            frequency = entry.frequency
+            durationDaysText = entry.durationDays.map(String.init) ?? ""
+            isOngoing = entry.isOngoing
+            note = entry.note
+            rawOCRText = entry.rawOCRText
+        } else if case .create(let autoScan) = target, let autoScan, !didAutoStart {
+            didAutoStart = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                if autoScan == .camera {
+                    launchCamera()
+                } else {
+                    showingPhotoPicker = true
+                }
+            }
+        }
+    }
+
+    private func launchCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            scanMessage = "当前设备无法调用相机，请使用右侧「相册识图」"
+            scanIsError = true
+            return
+        }
+        showingCamera = true
+    }
+
+    @MainActor
+    private func runOCR(on image: UIImage) async {
+        isRecognizing = true
+        scanMessage = nil
+        scanIsError = false
+        capturedBoxImage = image
+        defer { isRecognizing = false }
+
+        do {
+            let result = try await MedicineBoxOCR.recognize(image: image)
+            rawOCRText = result.rawText
+            guard result.hasAnyMatch else {
+                scanMessage = "未识别出明确的药品名或规格，可查看原文或手动填写"
+                scanIsError = true
+                return
+            }
+
+            var matched: [String] = []
+            if !result.productName.isEmpty {
+                name = result.productName
+                matched.append("药名")
+            }
+            if !result.brand.isEmpty {
+                brand = result.brand
+                matched.append("品牌")
+            }
+            if !result.specification.isEmpty {
+                specification = result.specification
+                matched.append("规格")
+            }
+            if !result.activeIngredient.isEmpty {
+                activeIngredient = result.activeIngredient
+                matched.append("成分")
+            }
+            if !result.suggestedDosage.isEmpty {
+                dosage = result.suggestedDosage
+                matched.append("计量")
+            }
+            if !result.suggestedFrequency.isEmpty {
+                frequency = result.suggestedFrequency
+                matched.append("频次")
+            }
+            scanMessage = "已识别：\(matched.joined(separator: "、"))，请按医嘱核对计量"
+            scanIsError = false
+        } catch {
+            scanMessage = "识别失败：\(error.localizedDescription)"
+            scanIsError = true
+        }
     }
 }
 

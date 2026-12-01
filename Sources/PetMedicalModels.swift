@@ -606,35 +606,73 @@ struct MedicalReport: Identifiable, Codable, Equatable {
 struct MedicationEntry: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
     var name: String
+    var brand: String
+    var specification: String
+    var activeIngredient: String
     var dosage: String
     var frequency: String
     var startDate: Date
     var durationDays: Int?
     var isOngoing: Bool
     var note: String
+    var rawOCRText: String
 
     init(
         id: UUID = UUID(),
         name: String,
+        brand: String = "",
+        specification: String = "",
+        activeIngredient: String = "",
         dosage: String = "",
         frequency: String = "",
         startDate: Date = Date(),
         durationDays: Int? = nil,
         isOngoing: Bool = true,
-        note: String = ""
+        note: String = "",
+        rawOCRText: String = ""
     ) {
         self.id = id
         self.name = name
+        self.brand = brand
+        self.specification = specification
+        self.activeIngredient = activeIngredient
         self.dosage = dosage
         self.frequency = frequency
         self.startDate = startDate
         self.durationDays = durationDays
         self.isOngoing = isOngoing
         self.note = note
+        self.rawOCRText = rawOCRText
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        brand = try container.decodeIfPresent(String.self, forKey: .brand) ?? ""
+        specification = try container.decodeIfPresent(String.self, forKey: .specification) ?? ""
+        activeIngredient = try container.decodeIfPresent(String.self, forKey: .activeIngredient) ?? ""
+        dosage = try container.decodeIfPresent(String.self, forKey: .dosage) ?? ""
+        frequency = try container.decodeIfPresent(String.self, forKey: .frequency) ?? ""
+        startDate = try container.decodeIfPresent(Date.self, forKey: .startDate) ?? Date()
+        durationDays = try container.decodeIfPresent(Int.self, forKey: .durationDays)
+        isOngoing = try container.decodeIfPresent(Bool.self, forKey: .isOngoing) ?? true
+        note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
+        rawOCRText = try container.decodeIfPresent(String.self, forKey: .rawOCRText) ?? ""
+    }
+
+    var displayNameWithBrand: String {
+        let b = brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        return b.isEmpty ? name : "[\(b)] \(name)"
     }
 
     var summaryLine: String {
-        [dosage, frequency].filter { !$0.isEmpty }.joined(separator: " · ")
+        var parts: [String] = []
+        if !specification.isEmpty { parts.append(specification) }
+        if !dosage.isEmpty { parts.append(dosage) }
+        if !frequency.isEmpty { parts.append(frequency) }
+        if let days = durationDays, days > 0 { parts.append("共\(days)天") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -669,26 +707,73 @@ enum PreventiveCategory: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 疫苗与驱虫记录详情（含下次提醒联动信息）
+/// 疫苗与驱虫记录详情（含品牌、计量、适用体重及下次提醒联动信息）
 struct PreventiveDetail: Codable, Equatable, Hashable {
     var category: PreventiveCategory
+    var brand: String
     var productName: String
+    var dosageText: String
+    var targetWeightRange: String
     var nextDueDate: Date?
     var linkedReminderID: String?
     var linkedReminderListName: String?
+    var rawOCRText: String
 
     init(
         category: PreventiveCategory = .combinedDeworm,
+        brand: String = "",
         productName: String = "",
+        dosageText: String = "",
+        targetWeightRange: String = "",
         nextDueDate: Date? = nil,
         linkedReminderID: String? = nil,
-        linkedReminderListName: String? = nil
+        linkedReminderListName: String? = nil,
+        rawOCRText: String = ""
     ) {
         self.category = category
+        self.brand = brand
         self.productName = productName
+        self.dosageText = dosageText
+        self.targetWeightRange = targetWeightRange
         self.nextDueDate = nextDueDate
         self.linkedReminderID = linkedReminderID
         self.linkedReminderListName = linkedReminderListName
+        self.rawOCRText = rawOCRText
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        category = try container.decode(PreventiveCategory.self, forKey: .category)
+        brand = try container.decodeIfPresent(String.self, forKey: .brand) ?? ""
+        productName = try container.decodeIfPresent(String.self, forKey: .productName) ?? ""
+        dosageText = try container.decodeIfPresent(String.self, forKey: .dosageText) ?? ""
+        targetWeightRange = try container.decodeIfPresent(String.self, forKey: .targetWeightRange) ?? ""
+        nextDueDate = try container.decodeIfPresent(Date.self, forKey: .nextDueDate)
+        linkedReminderID = try container.decodeIfPresent(String.self, forKey: .linkedReminderID)
+        linkedReminderListName = try container.decodeIfPresent(String.self, forKey: .linkedReminderListName)
+        rawOCRText = try container.decodeIfPresent(String.self, forKey: .rawOCRText) ?? ""
+    }
+
+    var displayHeadline: String {
+        let prod = productName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        if prod.isEmpty && b.isEmpty {
+            return category.label
+        }
+        if b.isEmpty {
+            return "\(category.label) · \(prod)"
+        }
+        if prod.isEmpty {
+            return "\(category.label) · \(b)"
+        }
+        return "\(category.label) · \(b) \(prod)"
+    }
+
+    var detailMetaSummary: String {
+        var parts: [String] = []
+        if !dosageText.isEmpty { parts.append("计量 \(dosageText)") }
+        if !targetWeightRange.isEmpty { parts.append("适用 \(targetWeightRange)") }
+        return parts.joined(separator: " · ")
     }
 }
 

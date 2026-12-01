@@ -307,7 +307,7 @@ enum MedicalSummaryPDFExporter {
         }
         if !activeMeds.isEmpty {
             let medTexts = activeMeds.map { med in
-                med.summaryLine.isEmpty ? med.name : "\(med.name)（\(med.summaryLine)）"
+                med.summaryLine.isEmpty ? med.displayNameWithBrand : "\(med.displayNameWithBrand)（\(med.summaryLine)）"
             }
             lines.append("当前在用药物：\(medTexts.joined(separator: "；"))")
         }
@@ -495,11 +495,12 @@ enum MedicalSummaryPDFExporter {
             ("医嘱处置", visit.treatmentPlan),
             ("用药方案", visit.medications.map { m in
                 let detail = m.summaryLine.isEmpty ? "" : "（\(m.summaryLine)）"
-                return "\(m.name)\(detail)\(m.isOngoing ? "[在用]" : "")"
+                return "\(m.displayNameWithBrand)\(detail)\(m.isOngoing ? "[在用]" : "")"
             }.joined(separator: "；")),
             ("预防记录", visit.preventive.map { prev in
+                let meta = prev.detailMetaSummary.isEmpty ? "" : "（\(prev.detailMetaSummary)）"
                 let nextStr = prev.nextDueDate.map { "，下次 \(PetMedicalStore.formatDate($0))" } ?? ""
-                return "\(prev.category.label) \(prev.productName)\(nextStr)"
+                return "\(prev.displayHeadline)\(meta)\(nextStr)"
             } ?? ""),
             ("复诊计划", visit.followUpDate.map {
                 "\(PetMedicalStore.formatDate($0)) \(visit.followUpNote)"

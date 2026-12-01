@@ -35,6 +35,7 @@ struct PetMedicalView: View {
     @State private var editingHealthTagsPetID: UUID? = nil
     @State private var trendDashboardPetID: UUID? = nil
     @State private var pdfExportPetID: UUID? = nil
+    @State private var viewingVisitAttachments: MedicalVisit? = nil
     @State private var showingBackupSheet = false
     @State private var quickReminderContext: QuickReminderContext? = nil
 
@@ -109,21 +110,34 @@ struct PetMedicalView: View {
                         }
 
                         if let petID = feedingStore.activePet?.id {
-                            Section("手动记录病史") {
+                            Section("用药 / 驱虫（支持扫药盒或手填）") {
                                 Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .visit)
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication, autoScanBox: .camera)
                                 } label: {
-                                    Label("记门诊就诊", systemImage: "cross.case")
+                                    Label("拍照扫药盒记用药", systemImage: "camera.fill")
                                 }
                                 Button {
                                     visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication)
                                 } label: {
-                                    Label("记用药记录", systemImage: "pills")
+                                    Label("手动记用药（品牌/计量）", systemImage: "pills")
+                                }
+                                Button {
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm, autoScanBox: .camera)
+                                } label: {
+                                    Label("拍照扫驱虫/疫苗盒", systemImage: "viewfinder")
                                 }
                                 Button {
                                     visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm)
                                 } label: {
-                                    Label("记疫苗 / 驱虫", systemImage: "syringe")
+                                    Label("手动记疫苗 / 驱虫", systemImage: "syringe")
+                                }
+                            }
+
+                            Section("就诊与观察") {
+                                Button {
+                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .visit)
+                                } label: {
+                                    Label("记门诊就诊", systemImage: "cross.case")
                                 }
                                 Button {
                                     visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .symptom)
@@ -191,6 +205,14 @@ struct PetMedicalView: View {
                     feedingStore: feedingStore,
                     medicalStore: medicalStore,
                     petID: item.id
+                )
+            }
+            .sheet(item: $viewingVisitAttachments) { visit in
+                let imgs = visit.attachments.compactMap { medicalStore.loadAttachmentImage($0, ownerID: visit.id) }
+                AttachmentPreviewGallerySheet(
+                    title: "\(visit.title) · 药盒/原图",
+                    images: imgs,
+                    pdfURL: nil
                 )
             }
             .sheet(isPresented: $showingBackupSheet) {
@@ -415,7 +437,7 @@ struct PetMedicalView: View {
                             Image(systemName: "pills.fill")
                                 .font(.caption)
                                 .foregroundStyle(Color(hex: "#8B5CF6"))
-                            Text("当前用药：\(activeMeds.map(\.name).joined(separator: "、"))")
+                            Text("当前用药：\(activeMeds.map(\.displayNameWithBrand).joined(separator: "、"))")
                                 .font(.caption)
                                 .foregroundStyle(.primary)
                                 .lineLimit(2)
@@ -647,7 +669,7 @@ struct PetMedicalView: View {
                             Image(systemName: "pills")
                                 .font(.caption2)
                                 .foregroundStyle(Color(hex: "#8B5CF6"))
-                            Text(med.name)
+                            Text(med.displayNameWithBrand)
                                 .font(.caption.weight(.semibold))
                             if !med.summaryLine.isEmpty {
                                 Text("· \(med.summaryLine)")
@@ -675,6 +697,17 @@ struct PetMedicalView: View {
             // 复诊提醒联动条
             if let followUp = visit.followUpDate {
                 followUpBanner(followUp, visit: visit, pet: pet)
+            }
+
+            if !visit.attachments.isEmpty {
+                Button {
+                    viewingVisitAttachments = visit
+                } label: {
+                    Label("查看药盒 / 扫描原图（\(visit.attachments.count) 张）", systemImage: "photo.on.rectangle")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
             }
 
             // 归并在此就诊下的所有检测报告（如 血常规 + cCRP + 腹超）
@@ -724,9 +757,14 @@ struct PetMedicalView: View {
             Image(systemName: "syringe.fill")
                 .font(.caption)
                 .foregroundStyle(Self.mintGreen)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(prev.productName.isEmpty ? prev.category.label : "\(prev.category.label) · \(prev.productName)")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prev.displayHeadline)
                     .font(.caption.weight(.semibold))
+                if !prev.detailMetaSummary.isEmpty {
+                    Text(prev.detailMetaSummary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 if let next = prev.nextDueDate {
                     Text("下次计划：\(PetMedicalStore.formatDate(next))")
                         .font(.caption2.monospacedDigit())
@@ -741,8 +779,11 @@ struct PetMedicalView: View {
                         .foregroundStyle(Self.mintGreen)
                 } else {
                     Button("写入提醒") {
-                        let prod = prev.productName
-                        let title = prod.isEmpty ? "[\(pet.name)] \(prev.category.label)" : "[\(pet.name)] \(prev.category.label)（\(prod)）"
+                        let namePart = [prev.brand, prev.productName].filter { !$0.isEmpty }.joined(separator: " ")
+                        let dosePart = prev.dosageText
+                        let title = namePart.isEmpty
+                            ? "[\(pet.name)] \(prev.category.label)"
+                            : "[\(pet.name)] \(prev.category.label)（\(namePart)\(dosePart.isEmpty ? "" : " · \(dosePart)")）"
                         quickReminderContext = QuickReminderContext(
                             visit: visit,
                             kind: .preventive,
@@ -927,8 +968,8 @@ struct PetMedicalView: View {
                 visit.diagnosis,
                 visit.treatmentPlan,
                 visit.followUpNote,
-                visit.medications.map(\.name).joined(separator: " "),
-                visit.preventive?.productName ?? ""
+                visit.medications.map { "\($0.brand) \($0.name) \($0.specification) \($0.dosage) \($0.activeIngredient)" }.joined(separator: " "),
+                visit.preventive.map { "\($0.brand) \($0.productName) \($0.dosageText) \($0.targetWeightRange)" } ?? ""
             ].joined(separator: " ").lowercased()
 
             if visitBlob.contains(query) { return true }
