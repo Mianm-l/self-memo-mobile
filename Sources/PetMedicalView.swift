@@ -467,17 +467,56 @@ struct PetMedicalView: View {
             Divider()
 
             HStack(spacing: 8) {
-                Button {
-                    scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
-                } label: {
-                    Label("扫描 / 导入报告", systemImage: "doc.viewfinder")
+                if filter == .care {
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(
+                            petID: pet.id,
+                            defaultEventType: .medication,
+                            autoScanBox: .camera
+                        )
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "camera.fill")
+                            Text("扫药盒 / 驱虫")
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Self.cobaltBlue)
+                    .font(.caption.weight(.semibold))
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.viewfinder")
+                            Text("扫描 / 导入报告")
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Self.cobaltBlue)
+                    .font(.caption.weight(.semibold))
+                    .controlSize(.small)
                 }
-                .buttonStyle(.borderedProminent)
-                .font(.caption.weight(.semibold))
-                .controlSize(.small)
 
                 Menu {
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .medication, autoScanBox: .camera)
+                    } label: {
+                        Label("拍照扫药盒记用药", systemImage: "camera.fill")
+                    }
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .vaccineDeworm, autoScanBox: .camera)
+                    } label: {
+                        Label("拍照扫驱虫/疫苗盒", systemImage: "viewfinder")
+                    }
+                    Divider()
                     Button {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .visit)
                     } label: {
@@ -486,12 +525,12 @@ struct PetMedicalView: View {
                     Button {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .medication)
                     } label: {
-                        Label("用药记录", systemImage: "pills")
+                        Label("手动记用药", systemImage: "pills")
                     }
                     Button {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .vaccineDeworm)
                     } label: {
-                        Label("疫苗 / 驱虫", systemImage: "syringe")
+                        Label("手动记疫苗 / 驱虫", systemImage: "syringe")
                     }
                     Button {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .symptom)
@@ -499,7 +538,7 @@ struct PetMedicalView: View {
                         Label("症状观察", systemImage: "waveform.path.ecg")
                     }
                 } label: {
-                    Label("记病历/驱虫", systemImage: "square.and.pencil")
+                    Label(filter == .care ? "扫驱虫/手记" : "记病历/驱虫", systemImage: "square.and.pencil")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -900,22 +939,110 @@ struct PetMedicalView: View {
     }
 
     private func emptyRecordsCard(for pet: PetProfile) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "doc.text.viewfinder")
+        let iconName: String
+        let titleText: String
+        let descText: String
+
+        if !searchText.isEmpty {
+            iconName = "magnifyingglass"
+            titleText = "未找到匹配的病史记录"
+            descText = "请换一个关键词或清空搜索条件查看"
+        } else {
+            switch filter {
+            case .care:
+                iconName = "pills.fill"
+                titleText = "「\(pet.name)」暂无用药或驱虫记录"
+                descText = "支持拍照或相册扫描药盒与驱虫盒，自动识别品牌、规格、计量与适用体重，也可手动录入"
+            case .imaging:
+                iconName = "waveform.circle"
+                titleText = "「\(pet.name)」暂无超声或影像报告"
+                descText = "拍照扫描影像报告单或导入医院 PDF，自动提取检查所见与诊断印象"
+            case .lab:
+                iconName = "testtube.2"
+                titleText = "「\(pet.name)」暂无化验报告"
+                descText = "拍照扫描血常规、免疫快检、生化单或导入 PDF，自动识别指标与异常项"
+            case .abnormal:
+                iconName = "checkmark.shield"
+                titleText = "「\(pet.name)」暂无含异常项的记录"
+                descText = "目前筛查范围内未见标注异常的报告"
+            case .all:
+                iconName = "doc.text.viewfinder"
+                titleText = "「\(pet.name)」暂无病史记录"
+                descText = "拍照扫描化验单、导入医院 PDF 报告，或手动记录就诊、用药、驱虫和复诊提醒"
+            }
+        }
+
+        return VStack(spacing: 12) {
+            Image(systemName: iconName)
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)
-            Text(searchText.isEmpty ? "「\(pet.name)」暂无病史记录" : "未找到匹配的病史记录")
+            Text(titleText)
                 .font(.subheadline.weight(.semibold))
-            Text("拍照扫描化验单、导入医院 PDF 报告，或手动记录就诊、用药、驱虫和复诊提醒")
+            Text(descText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+
             if searchText.isEmpty {
-                Button("立即扫描首份检测报告") {
-                    scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+                if filter == .care {
+                    HStack(spacing: 8) {
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(
+                                petID: pet.id,
+                                defaultEventType: .medication,
+                                autoScanBox: .camera
+                            )
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "camera.fill")
+                                Text("拍照扫药盒")
+                            }
+                            .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Self.cobaltBlue)
+
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(
+                                petID: pet.id,
+                                defaultEventType: .vaccineDeworm,
+                                autoScanBox: .camera
+                            )
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "viewfinder")
+                                Text("扫驱虫盒")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(
+                                petID: pet.id,
+                                defaultEventType: .medication
+                            )
+                        } label: {
+                            Text("手动录入")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .controlSize(.small)
+                } else if filter != .abnormal {
+                    Button {
+                        scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.viewfinder")
+                            Text(filter == .imaging ? "立即扫描影像报告" : "立即扫描首份检测报告")
+                        }
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Self.cobaltBlue)
+                    .font(.caption.weight(.semibold))
+                    .controlSize(.small)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
             }
         }
         .frame(maxWidth: .infinity)

@@ -270,10 +270,12 @@ struct ReportScannerSheet: View {
                         Text(capturedImages.isEmpty ? "拍照扫描" : "加拍一页")
                             .font(.caption.weight(.semibold))
                     }
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Color(hex: "#2563EB"))
                 .disabled(isRecognizing)
 
                 Button {
@@ -285,6 +287,7 @@ struct ReportScannerSheet: View {
                         Text("相册多选")
                             .font(.caption.weight(.semibold))
                     }
+                    .foregroundStyle(Color(hex: "#2563EB"))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
@@ -300,6 +303,7 @@ struct ReportScannerSheet: View {
                         Text("导入 PDF")
                             .font(.caption.weight(.semibold))
                     }
+                    .foregroundStyle(Color(hex: "#2563EB"))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }

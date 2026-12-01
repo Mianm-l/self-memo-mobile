@@ -721,10 +721,21 @@ struct MedicalVisitEditorSheet: View {
 
                 if eventType == .vaccineDeworm {
                     preventiveSection
-                    medicationsSection
+                    if !medications.isEmpty {
+                        medicationsSection
+                    }
                 } else if eventType == .medication {
                     medicationsSection
-                    clinicalContentSection
+                    Section {
+                        DisclosureGroup("关联症状或医嘱（可选）") {
+                            TextField("主诉 / 症状（如：呕吐、精神沉郁）", text: $symptoms, axis: .vertical)
+                                .lineLimit(1...3)
+                            TextField("诊断结论（如：轻度炎症）", text: $diagnosis, axis: .vertical)
+                                .lineLimit(1...3)
+                            TextField("医嘱与处置方案", text: $treatmentPlan, axis: .vertical)
+                                .lineLimit(1...4)
+                        }
+                    }
                 } else {
                     clinicalContentSection
                     medicationsSection
@@ -870,17 +881,28 @@ struct MedicalVisitEditorSheet: View {
                 Button {
                     launchPreventiveCamera()
                 } label: {
-                    Label("拍照扫驱虫/疫苗盒", systemImage: "camera.fill")
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 5) {
+                        Image(systemName: "camera.fill")
+                        Text("拍照扫驱虫/疫苗盒")
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Color(hex: "#2563EB"))
                 .disabled(isScanningPreventiveBox)
 
                 Button {
                     showingPreventivePhotoPicker = true
                 } label: {
-                    Label("相册识图", systemImage: "photo.on.rectangle")
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 5) {
+                        Image(systemName: "photo.on.rectangle")
+                        Text("相册识图")
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .disabled(isScanningPreventiveBox)
@@ -1045,16 +1067,27 @@ struct MedicalVisitEditorSheet: View {
                 Button {
                     medicationSheetTarget = .create(autoScan: .camera)
                 } label: {
-                    Label("扫药盒添加", systemImage: "camera.fill")
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 5) {
+                        Image(systemName: "camera.fill")
+                        Text("扫药盒添加")
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Color(hex: "#2563EB"))
 
                 Button {
                     medicationSheetTarget = .create(autoScan: nil)
                 } label: {
-                    Label("手动记用药", systemImage: "pills")
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 5) {
+                        Image(systemName: "pills")
+                        Text("手动记用药")
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
             }
@@ -1371,17 +1404,28 @@ struct MedicationEntryEditorSheet: View {
                         Button {
                             launchCamera()
                         } label: {
-                            Label("拍照扫药盒", systemImage: "camera.fill")
-                                .frame(maxWidth: .infinity)
+                            HStack(spacing: 5) {
+                                Image(systemName: "camera.fill")
+                                Text("拍照扫药盒")
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(Color(hex: "#2563EB"))
                         .disabled(isRecognizing)
 
                         Button {
                             showingPhotoPicker = true
                         } label: {
-                            Label("相册识图", systemImage: "photo.on.rectangle")
-                                .frame(maxWidth: .infinity)
+                            HStack(spacing: 5) {
+                                Image(systemName: "photo.on.rectangle")
+                                Text("相册识图")
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .disabled(isRecognizing)
