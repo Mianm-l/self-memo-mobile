@@ -87,8 +87,9 @@ enum MedicalReportOCR {
         return try await Task.detached(priority: .userInitiated) {
             var pages: [PageExtraction] = []
             for (index, img) in validImages.enumerated() {
-                let boxes = try recognizeImageBoxesWithAutoOrientation(img, isFirstPage: index == 0)
-                pages.append(PageExtraction(pageIndex: index, boxes: boxes, renderedImage: img))
+                let upright = uprightUIImage(img)
+                let (boxes, orientedImage) = try recognizeImageBoxesWithAutoOrientation(upright, isFirstPage: index == 0)
+                pages.append(PageExtraction(pageIndex: index, boxes: boxes, renderedImage: orientedImage))
             }
             var draft = buildDraft(from: pages)
             draft.sourceImages = validImages
@@ -145,28 +146,30 @@ enum MedicalReportOCR {
     // MARK: - Vision & PDFKit Hybrid Extraction
 
     private static func recognizeImageBoxesWithAutoOrientation(
-        _ image: UIImage,
+        _ uprightImage: UIImage,
         isFirstPage: Bool
-    ) throws -> [TextBox] {
-        guard let cgImage = normalizedCGImage(from: image) else { return [] }
-        let baseOrientation = cgOrientation(from: image.imageOrientation)
-        var bestBoxes = try recognizeTextBoxes(cgImage: cgImage, orientation: baseOrientation)
+    ) throws -> (boxes: [TextBox], orientedImage: UIImage) {
+        guard let cgImage = normalizedCGImage(from: uprightImage) else { return ([], uprightImage) }
+        var bestBoxes = try recognizeTextBoxes(cgImage: cgImage, orientation: .up)
+        var bestImage = uprightImage
 
-        // 若正方向识别不到足够有效中英文医疗关键词，自动尝试其余旋转方向
+        // 若正方向识别不到足够有效中英文医疗关键词，物理旋转图像后重试，确保坐标框与图像始终严格对齐
         if isFirstPage && medicalKeywordScore(boxes: bestBoxes) < 2 {
-            let candidates: [CGImagePropertyOrientation] = [.up, .left, .right, .down]
-                .filter { $0 != baseOrientation }
-            for orientation in candidates {
-                if let candidate = try? recognizeTextBoxes(cgImage: cgImage, orientation: orientation),
+            let rotations: [CGFloat] = [.pi / 2, -.pi / 2, .pi]
+            for radians in rotations {
+                let rotated = rotatedUIImage(uprightImage, radians: radians)
+                if let rotCG = normalizedCGImage(from: rotated),
+                   let candidate = try? recognizeTextBoxes(cgImage: rotCG, orientation: .up),
                    medicalKeywordScore(boxes: candidate) > medicalKeywordScore(boxes: bestBoxes) {
                     bestBoxes = candidate
+                    bestImage = rotated
                     if medicalKeywordScore(boxes: bestBoxes) >= 4 {
                         break
                     }
                 }
             }
         }
-        return bestBoxes
+        return (bestBoxes, bestImage)
     }
 
     private static func recognizeTextBoxes(
@@ -326,7 +329,18 @@ enum MedicalReportOCR {
 
         // 1. 提取表头元数据（不限死报告类型，动态提取真实表头标题）
         let firstPageRows = allPageRows.first ?? []
-        extractHeaderMetadata(from: firstPageRows, allRows: allRows, fullText: fullNormalized, into: &draft)
+        let firstPageBoxes = pages.first?.boxes ?? []
+        let firstPageImage = pages.first?.renderedImage
+        let allBoxes = pages.flatMap(\.boxes)
+        extractHeaderMetadata(
+            from: firstPageRows,
+            firstPageBoxes: firstPageBoxes,
+            firstPageImage: firstPageImage,
+            allRows: allRows,
+            allBoxes: allBoxes,
+            fullText: fullNormalized,
+            into: &draft
+        )
 
         // 2. 识别报告大类（辅助分组与图标，具体标题仍以表头识别结果为准）
         draft.category = inferCategory(title: draft.title, fullText: fullNormalized)
@@ -386,7 +400,10 @@ enum MedicalReportOCR {
 
     private static func extractHeaderMetadata(
         from firstPageRows: [VisualRow],
+        firstPageBoxes: [TextBox],
+        firstPageImage: UIImage?,
         allRows: [VisualRow],
+        allBoxes: [TextBox],
         fullText: String,
         into draft: inout ScannedMedicalReportDraft
     ) {
@@ -452,36 +469,47 @@ enum MedicalReportOCR {
             draft.title = title
         }
 
-        // 3. 编号、时间、样本、医生、宠物元数据
-        draft.reportNumber = extractFirstKeyValue(
+        // 3. 编号、时间、样本、医生、宠物元数据（优先空间框紧邻匹配 + 严格防串栏过滤）
+        let rawNumber = extractHeaderFieldValue(
             keys: ["编号", "报告单号", "检验号", "样本号", "病例号"],
-            from: fullText
+            boxes: allBoxes,
+            fullText: fullText
         ) ?? ""
-        // 清理类似 "261127002(1.26.02.02)" 的括号版本号
-        if let parenRange = draft.reportNumber.range(of: "(") {
-            draft.reportNumber = String(draft.reportNumber[..<parenRange.lowerBound])
+        if let parenRange = rawNumber.range(of: "(") {
+            draft.reportNumber = String(rawNumber[..<parenRange.lowerBound])
+        } else {
+            draft.reportNumber = rawNumber
         }
 
-        draft.sampleType = extractFirstKeyValue(
+        draft.sampleType = extractHeaderFieldValue(
             keys: ["样本类型", "样本", "标本类型", "送检样本"],
-            from: fullText
+            boxes: firstPageBoxes,
+            fullText: fullText
         ) ?? ""
 
-        draft.doctorName = extractFirstKeyValue(
+        draft.doctorName = extractHeaderFieldValue(
             keys: ["报告医生", "主治医生", "送检医生", "检验医生", "医生", "审核"],
-            from: fullText
+            boxes: allBoxes,
+            fullText: fullText
         ) ?? ""
 
-        draft.detectedPetName = extractFirstKeyValue(
-            keys: ["宠物名", "宠物姓名", "昵称", "动物名", "患宠"],
-            from: fullText
+        let petNameKeys = ["宠物名", "宠物姓名", "昵称", "动物名", "患宠"]
+        var resolvedPetName = extractHeaderFieldValue(
+            keys: petNameKeys,
+            boxes: allBoxes,
+            fullText: fullText,
+            isPetName: true
         ) ?? ""
-        // 清理可能被并行的 "物种" 干扰
-        if draft.detectedPetName.contains("物种") || draft.detectedPetName.contains("性别") {
-            draft.detectedPetName = ""
+
+        // 若全图扫描因输入框边框干扰漏掉昵称文字，针对「昵称:/宠物名:」右侧局部放大再识别一次
+        if resolvedPetName.isEmpty,
+           let firstPageImage,
+           let rescued = rescueFieldRightOfLabel(keys: petNameKeys, boxes: firstPageBoxes, in: firstPageImage) {
+            resolvedPetName = rescued
         }
+        draft.detectedPetName = resolvedPetName
 
-        if let speciesStr = extractFirstKeyValue(keys: ["物种", "宠物种类", "种类", "动物种类"], from: fullText) {
+        if let speciesStr = extractHeaderFieldValue(keys: ["物种", "宠物种类", "种类", "动物种类"], boxes: firstPageBoxes, fullText: fullText) {
             if speciesStr.contains("犬") || speciesStr.contains("狗") || speciesStr.uppercased() == "D" || speciesStr.localizedCaseInsensitiveContains("DOG") {
                 draft.detectedPetSpecies = .dog
             } else if speciesStr.contains("猫") || speciesStr.uppercased() == "C" || speciesStr.localizedCaseInsensitiveContains("CAT") {
@@ -493,14 +521,19 @@ enum MedicalReportOCR {
             }
         }
 
-        if let ageStr = extractFirstKeyValue(keys: ["宠物年龄", "年龄"], from: fullText) {
-            let cleanedAge = ageStr.replacingOccurrences(of: " 月", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ageStr = extractHeaderFieldValue(keys: ["宠物年龄", "年龄"], boxes: firstPageBoxes, fullText: fullText) {
+            var cleanedAge = ageStr.replacingOccurrences(of: " 月", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // OCR 常将 "12岁" 误识为 "12年"，做年龄口径归一化
+            if let yearRegex = try? NSRegularExpression(pattern: #"^(\d+(?:\.\d+)?)\s*年$"#) {
+                let r = NSRange(cleanedAge.startIndex..., in: cleanedAge)
+                cleanedAge = yearRegex.stringByReplacingMatches(in: cleanedAge, range: r, withTemplate: "$1岁")
+            }
             if !cleanedAge.isEmpty && cleanedAge != "岁" && cleanedAge != "月" {
                 draft.detectedPetAge = cleanedAge
             }
         }
 
-        if let sexStr = extractFirstKeyValue(keys: ["性别"], from: fullText) {
+        if let sexStr = extractHeaderFieldValue(keys: ["性别"], boxes: firstPageBoxes, fullText: fullText) {
             if sexStr.contains("雄") || sexStr.contains("公") {
                 draft.detectedPetSex = sexStr.contains("绝育") ? .neuteredMale : .male
             } else if sexStr.contains("雌") || sexStr.contains("母") {
@@ -511,34 +544,208 @@ enum MedicalReportOCR {
         draft.reportDate = extractReportDate(from: fullText)
     }
 
+    private static let metadataLabelStopWords: [String] = [
+        "昵称", "宠物名", "宠物姓名", "性别", "年龄", "宠物年龄", "物种", "宠物种类",
+        "样本类型", "样本", "主人", "主人姓名", "电话", "手机", "手机号码",
+        "医生", "报告医生", "编号", "检测时间", "报告时间", "宠物体重", "体重", "LIS"
+    ]
+
     private static func cleanHeaderLine(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "  ", with: " ")
     }
 
-    private static func extractFirstKeyValue(keys: [String], from text: String) -> String? {
-        let stopTokens = ["昵称", "宠物名", "宠物姓名", "性别", "年龄", "宠物年龄", "物种", "宠物种类", "样本类型", "主人", "电话", "手机", "医生", "报告医生", "编号", "检测时间", "报告时间", "宠物体重", "LIS"]
+    /// 优先用二维空间紧邻查找（适配输入框带边框导致行高微小偏移的报告），再回退整段正则，并严格过滤跨栏串字
+    private static func extractHeaderFieldValue(
+        keys: [String],
+        boxes: [TextBox],
+        fullText: String,
+        isPetName: Bool = false
+    ) -> String? {
+        // 1. 二维空间匹配
+        for key in keys {
+            for labelBox in boxes {
+                guard let keyRange = labelBox.normalized.range(of: key, options: .caseInsensitive) else {
+                    continue
+                }
+                let afterKey = String(labelBox.normalized[keyRange.upperBound...])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+
+                // 情况 A：同一个框内含 "昵称: 嘲风"
+                if afterKey.hasPrefix(":") || afterKey.hasPrefix("：") {
+                    let inlineRaw = String(afterKey.dropFirst())
+                    if let cleaned = sanitizeHeaderValue(inlineRaw, excludingKey: key, isPetName: isPetName) {
+                        return cleaned
+                    }
+                }
+
+                // 情况 B：标签单独占一框（如 "昵称:"），向其右侧同水平带内找最近的内容框
+                let isPureLabel = afterKey.isEmpty || afterKey == ":" || afterKey == "："
+                if isPureLabel {
+                    let yTolerance = Swift.max(0.032, labelBox.box.height * 1.9)
+                    let candidates = boxes.filter { cand in
+                        guard cand.box.minX >= labelBox.box.minX + 0.01 else { return false }
+                        guard cand.box.minX - labelBox.box.maxX <= 0.24 else { return false }
+                        guard abs(cand.midY - labelBox.midY) <= yTolerance else { return false }
+                        return !looksLikeAnotherHeaderLabel(cand.normalized, excludingKey: key)
+                    }
+                    .sorted { $0.box.minX < $1.box.minX }
+
+                    for cand in candidates {
+                        if let cleaned = sanitizeHeaderValue(cand.normalized, excludingKey: key, isPetName: isPetName) {
+                            return cleaned
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. 回退多行文本正则（支持遍历所有页匹配，如页尾也出现 "宠物名: 嘲风"）
         for key in keys {
             let escapedKey = NSRegularExpression.escapedPattern(for: key)
             let pattern = "\(escapedKey)\\s*[:：]\\s*([^\\n]+)"
             guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { continue }
-            let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            let matches = regex.matches(in: fullText, range: NSRange(fullText.startIndex..., in: fullText))
             for match in matches {
-                guard let valRange = Range(match.range(at: 1), in: text) else { continue }
-                var rawVal = String(text[valRange])
-                // 截断到同一行下一个字段名之前
-                for stop in stopTokens where stop != key {
-                    if let r = rawVal.range(of: "\(stop):", options: .caseInsensitive) ?? rawVal.range(of: "\(stop) :", options: .caseInsensitive) {
-                        rawVal = String(rawVal[..<r.lowerBound])
-                    }
-                }
-                let trimmed = rawVal.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty && trimmed != "/" && trimmed != "-" {
-                    return trimmed
+                guard let valRange = Range(match.range(at: 1), in: fullText) else { continue }
+                let rawVal = String(fullText[valRange])
+                if let cleaned = sanitizeHeaderValue(rawVal, excludingKey: key, isPetName: isPetName) {
+                    return cleaned
                 }
             }
         }
         return nil
+    }
+
+    private static func rescueFieldRightOfLabel(
+        keys: [String],
+        boxes: [TextBox],
+        in uprightImage: UIImage
+    ) -> String? {
+        guard let cgImage = normalizedCGImage(from: uprightImage) else { return nil }
+        let width = CGFloat(cgImage.width)
+        let height = CGFloat(cgImage.height)
+        guard width > 0, height > 0 else { return nil }
+
+        for key in keys {
+            for labelBox in boxes {
+                guard labelBox.normalized.contains(key) else { continue }
+                let yBand = Swift.max(0.032, labelBox.box.height * 1.9)
+                let nextLabelMinX = boxes
+                    .filter { other in
+                        other.box.minX > labelBox.box.maxX + 0.02
+                            && abs(other.midY - labelBox.midY) <= yBand
+                            && looksLikeAnotherHeaderLabel(other.normalized, excludingKey: key)
+                    }
+                    .map(\.box.minX)
+                    .min()
+
+                let cropMinX = Swift.max(0, labelBox.box.maxX - 0.002)
+                let defaultMaxX = labelBox.box.maxX + 0.20
+                let cropMaxX = Swift.min(1, nextLabelMinX.map { Swift.min($0 - 0.004, defaultMaxX) } ?? defaultMaxX)
+                guard cropMaxX > cropMinX + 0.01 else { continue }
+
+                let cropMinY = Swift.max(0, labelBox.box.minY - labelBox.box.height * 0.9)
+                let cropMaxY = Swift.min(1, labelBox.box.maxY + labelBox.box.height * 0.9)
+                let pixelRect = CGRect(
+                    x: cropMinX * width,
+                    y: (1.0 - cropMaxY) * height,
+                    width: (cropMaxX - cropMinX) * width,
+                    height: (cropMaxY - cropMinY) * height
+                ).integral
+                guard pixelRect.width > 12, pixelRect.height > 8,
+                      let cropped = cgImage.cropping(to: pixelRect) else {
+                    continue
+                }
+
+                // 将局部区域放大至足够清晰再走一次 Vision OCR（降低外框线条影响）
+                let scale: CGFloat = cropped.height < 90 ? 3.0 : 1.5
+                let upscaledSize = CGSize(width: CGFloat(cropped.width) * scale, height: CGFloat(cropped.height) * scale)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1.0
+                let upscaled = UIGraphicsImageRenderer(size: upscaledSize, format: format).image { ctx in
+                    UIColor.white.setFill()
+                    ctx.fill(CGRect(origin: .zero, size: upscaledSize))
+                    UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: upscaledSize))
+                }
+                guard let upscaledCG = upscaled.cgImage else { continue }
+
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["zh-Hans", "en-US"]
+                request.usesLanguageCorrection = false
+                request.minimumTextHeight = 0.08
+                let handler = VNImageRequestHandler(cgImage: upscaledCG, orientation: .up, options: [:])
+                try? handler.perform([request])
+
+                let results = (request.results ?? [])
+                    .sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+                for obs in results {
+                    guard let str = obs.topCandidates(1).first?.string else { continue }
+                    let normalized = normalizeOCRText(str)
+                    if !looksLikeAnotherHeaderLabel(normalized, excludingKey: key),
+                       let cleaned = sanitizeHeaderValue(normalized, excludingKey: key, isPetName: true) {
+                        return cleaned
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func looksLikeAnotherHeaderLabel(_ text: String, excludingKey: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasSuffix(":") || trimmed.hasSuffix("：") {
+            return true
+        }
+        for label in metadataLabelStopWords where label != excludingKey {
+            if trimmed.localizedCaseInsensitiveContains("\(label):") || trimmed == label {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func sanitizeHeaderValue(
+        _ raw: String,
+        excludingKey: String,
+        isPetName: Bool
+    ) -> String? {
+        var working = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 截断到同一行下一个字段名之前
+        for stop in metadataLabelStopWords where stop != excludingKey {
+            if let r = working.range(of: "\(stop):", options: .caseInsensitive)
+                ?? working.range(of: "\(stop) :", options: .caseInsensitive)
+                ?? working.range(of: " \(stop)", options: .caseInsensitive) {
+                working = String(working[..<r.lowerBound])
+            }
+        }
+
+        // 去掉表单下拉箭头误识符号（如 "雄~"、"狗 v"、"雄∨"）
+        working = working
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"\s*[~vV∨▼▽＞>]+\s*$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !working.isEmpty, working != "/", working != "-" else {
+            return nil
+        }
+
+        // 绝对不允许含冒号的其他键值对混入值（防止 "住别:雄~" 写入宠物名称）
+        if working.contains(":") || working.contains("：") {
+            return nil
+        }
+
+        if isPetName {
+            if metadataLabelStopWords.contains(where: { working.contains($0) }) {
+                return nil
+            }
+            if working.contains("医院") || working.contains("报告") || working.count > 16 {
+                return nil
+            }
+        }
+        return working
     }
 
     private static func extractReportDate(from text: String) -> Date? {
@@ -626,12 +833,15 @@ enum MedicalReportOCR {
                 let rowText = row.joinedText
 
                 // 遇到图表区、临床意义/提示正文、页脚时终止本页表格扫描
-                if rowText.contains("结果说明和临床意义")
+                if rowText.contains("结果说明")
+                    || rowText.contains("临床意义")
                     || rowText.contains("临床诊断提示")
                     || rowText.contains("腹部超声可见")
                     || rowText.contains("检查印象")
                     || rowText.contains("PLT-RBC")
-                    || rowText.contains("此报告仅对此样本负责") {
+                    || rowText.contains("此报告仅对此样本负责")
+                    || rowText.range(of: #"^图\s*\d+\s*:"#, options: .regularExpression) != nil
+                    || rowText.range(of: #"^\[[A-Za-z0-9#%/\-]{2,14}\]$"#, options: .regularExpression) != nil {
                     reachedFooterOrChart = true
                 }
                 if reachedFooterOrChart { continue }
@@ -713,9 +923,16 @@ enum MedicalReportOCR {
         columns: TableColumns,
         activeSection: inout String
     ) -> LabIndicatorItem? {
-        // 排除表头残留与长句解释
+        // 排除表头残留、说明文本与长句解释
         let joined = row.joinedText
-        if joined.count > 90 || joined.contains("编号:") || joined.contains("宠物名:") || joined.contains("样本类型:") {
+        if joined.count > 90
+            || joined.contains("编号:")
+            || joined.contains("宠物名:")
+            || joined.contains("样本类型:")
+            || joined.contains("检测时间:")
+            || joined.contains("报告时间:")
+            || joined.contains("结果说明")
+            || joined.contains("临床意义") {
             return nil
         }
         // 纯分组小标题（如 "肝功能"、"肾功能"），更新 section 后返回 nil
@@ -1040,11 +1257,13 @@ enum MedicalReportOCR {
                 continue
             }
 
-            if line.contains("临床诊断提示") || line.contains("结果说明和临床意义") || line.contains("临床意义") || line.contains("结果说明") {
+            if line.contains("临床诊断提示") || line.contains("结果说明和临床意义") || line.hasPrefix("临床意义") || line.hasPrefix("结果说明") {
                 currentSection = .clinicalHints
                 let stripped = stripSectionHeading(line, headings: ["临床诊断提示", "结果说明和临床意义"])
                 if !stripped.isEmpty {
                     hintLines.append(stripped)
+                } else if line.hasPrefix("临床意义") || line.hasPrefix("结果说明") {
+                    hintLines.append(line)
                 }
                 continue
             }
@@ -1132,6 +1351,15 @@ enum MedicalReportOCR {
             ("≥", ">="),
             ("≤", "<="),
             ("　", " "),
+            ("住别", "性别"),
+            ("性另", "性别"),
+            ("性刖", "性别"),
+            ("呢称", "昵称"),
+            ("尼称", "昵称"),
+            ("年令", "年龄"),
+            ("年岭", "年龄"),
+            ("编亏", "编号"),
+            ("编弓", "编号"),
             ("白细跑", "白细胞"),
             ("红细跑", "红细胞"),
             ("血小扳", "血小板"),
@@ -1149,6 +1377,30 @@ enum MedicalReportOCR {
         return s
     }
 
+    private static func uprightUIImage(_ image: UIImage) -> UIImage {
+        guard image.imageOrientation != .up else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
+    }
+
+    private static func rotatedUIImage(_ image: UIImage, radians: CGFloat) -> UIImage {
+        let origSize = image.size
+        let swapAxes = abs(abs(radians) - .pi / 2) < 0.01
+        let targetSize = swapAxes ? CGSize(width: origSize.height, height: origSize.width) : origSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        return UIGraphicsImageRenderer(size: targetSize, format: format).image { ctx in
+            let cg = ctx.cgContext
+            cg.translateBy(x: targetSize.width / 2, y: targetSize.height / 2)
+            cg.rotate(by: radians)
+            image.draw(in: CGRect(x: -origSize.width / 2, y: -origSize.height / 2, width: origSize.width, height: origSize.height))
+        }
+    }
+
     private static func normalizedCGImage(from image: UIImage) -> CGImage? {
         if let cg = image.cgImage {
             return cg
@@ -1158,20 +1410,6 @@ enum MedicalReportOCR {
             image.draw(at: .zero)
         }
         return rendered.cgImage
-    }
-
-    private static func cgOrientation(from uiOrientation: UIImage.Orientation) -> CGImagePropertyOrientation {
-        switch uiOrientation {
-        case .up: return .up
-        case .down: return .down
-        case .left: return .left
-        case .right: return .right
-        case .upMirrored: return .upMirrored
-        case .downMirrored: return .downMirrored
-        case .leftMirrored: return .leftMirrored
-        case .rightMirrored: return .rightMirrored
-        @unknown default: return .up
-        }
     }
 }
 

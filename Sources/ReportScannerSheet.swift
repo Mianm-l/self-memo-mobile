@@ -1070,28 +1070,32 @@ struct ZoomableImageCanvas: View {
     @State private var lastScale: CGFloat = 1.0
 
     var body: some View {
-        ScrollView([.horizontal, .vertical], showsIndicators: false) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(scale)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .gesture(
-                    MagnificationGesture()
-                        .onChanged { value in
-                            scale = Swift.min(4.0, Swift.max(1.0, lastScale * value))
-                        }
-                        .onEnded { _ in
-                            lastScale = scale
-                        }
-                )
-                .onTapGesture(count: 2) {
-                    withAnimation {
-                        scale = scale > 1.2 ? 1.0 : 2.2
+        GeometryReader { geo in
+            ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(
+                        width: Swift.max(1, geo.size.width * scale),
+                        height: Swift.max(1, geo.size.height * scale)
+                    )
+            }
+            .background(Color.black)
+            .gesture(
+                MagnificationGesture()
+                    .onChanged { value in
+                        scale = Swift.min(4.0, Swift.max(1.0, lastScale * value))
+                    }
+                    .onEnded { _ in
                         lastScale = scale
                     }
+            )
+            .onTapGesture(count: 2) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    scale = scale > 1.2 ? 1.0 : 2.2
+                    lastScale = scale
                 }
+            }
         }
-        .background(Color.black)
     }
 }
