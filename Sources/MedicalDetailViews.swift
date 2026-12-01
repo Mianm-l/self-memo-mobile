@@ -335,11 +335,13 @@ struct MedicalReportDetailView: View {
     }
 
     private func findingsCard(_ report: MedicalReport) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let cleanedFindings = ReportFindingItem.cleanedForDisplay(report.findings)
+
+        return VStack(alignment: .leading, spacing: 10) {
             Text("检查所见")
                 .font(.headline)
 
-            ForEach(Array(report.findings.enumerated()), id: \.element.id) { idx, item in
+            ForEach(Array(cleanedFindings.enumerated()), id: \.offset) { idx, item in
                 if idx > 0 { Divider() }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {

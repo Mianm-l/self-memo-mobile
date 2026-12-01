@@ -688,8 +688,9 @@ struct PetMedicalView: View {
                     Text(visit.title)
                         .font(.subheadline.weight(.bold))
 
-                    if !visit.hospitalName.isEmpty || !visit.doctorName.isEmpty {
-                        Text([visit.hospitalName, visit.doctorName.isEmpty ? "" : "医生：\(visit.doctorName)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                    let cleanDoctor = PetMedicalStore.sanitizedDoctorName(visit.doctorName)
+                    if !visit.hospitalName.isEmpty || !cleanDoctor.isEmpty {
+                        Text([visit.hospitalName, cleanDoctor.isEmpty ? "" : "医生：\(cleanDoctor)"].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
