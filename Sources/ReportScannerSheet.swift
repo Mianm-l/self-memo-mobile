@@ -1056,11 +1056,30 @@ struct AttachmentPreviewGallerySheet: View {
 struct PDFKitRepresentableView: UIViewRepresentable {
     let url: URL
 
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIView(context: Context) -> PDFView {
         let pdfView = PDFView()
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
+        pdfView.displaysPageBreaks = true
+        pdfView.backgroundColor = UIColor.systemGroupedBackground
+        loadDocument(from: url, into: pdfView)
+        context.coordinator.lastURL = url
+        return pdfView
+    }
+
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        if context.coordinator.lastURL != url {
+            loadDocument(from: url, into: uiView)
+            context.coordinator.lastURL = url
+        }
+    }
+
+    private func loadDocument(from url: URL, into pdfView: PDFView) {
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -1070,10 +1089,11 @@ struct PDFKitRepresentableView: UIViewRepresentable {
         } else {
             pdfView.document = PDFDocument(url: url)
         }
-        return pdfView
     }
 
-    func updateUIView(_ uiView: PDFView, context: Context) {}
+    final class Coordinator {
+        var lastURL: URL?
+    }
 }
 
 struct ZoomableImageCanvas: View {

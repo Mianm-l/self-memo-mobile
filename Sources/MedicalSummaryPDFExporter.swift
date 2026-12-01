@@ -56,48 +56,89 @@ struct MedicalPDFDocument: FileDocument {
     }
 }
 
-/// 本地生成供宠物医生阅览的 A4 病历摘要 PDF（纯 UIKit UIGraphicsPDFRenderer 绘制，无第三方依赖）
+/// 本地生成供宠物医生阅览的 A4 病历摘要 PDF（纯 UIKit UIGraphicsPDFRenderer 双遍精确排版，无第三方依赖）
 enum MedicalSummaryPDFExporter {
 
     private static let pageWidth: CGFloat = 595.2   // A4 72dpi
     private static let pageHeight: CGFloat = 841.8
-    private static let marginX: CGFloat = 38
-    private static let topMargin: CGFloat = 44
-    private static let bottomMargin: CGFloat = 44
-    private static var contentWidth: CGFloat { pageWidth - marginX * 2 }
+    private static let marginX: CGFloat = 36
+    private static let topMargin: CGFloat = 40
+    private static let bottomMargin: CGFloat = 48
+    private static var contentWidth: CGFloat { pageWidth - marginX * 2 } // 523.2
 
-    private static let primaryBlue = UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1) // #2563EB
-    private static let coralRed = UIColor(red: 0.937, green: 0.267, blue: 0.267, alpha: 1)    // #EF4444
-    private static let amberOrange = UIColor(red: 0.851, green: 0.467, blue: 0.024, alpha: 1) // #D97706
-    private static let darkText = UIColor(white: 0.12, alpha: 1)
-    private static let mutedText = UIColor(white: 0.42, alpha: 1)
-    private static let borderColor = UIColor(white: 0.86, alpha: 1)
-    private static let lightFill = UIColor(white: 0.96, alpha: 1)
+    // Clinical Palette
+    private static let brandBlue = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)      // #1D4ED8
+    private static let softBlueFill = UIColor(red: 0.937, green: 0.965, blue: 1.0, alpha: 1)    // #EFF6FF
+    private static let softBlueBorder = UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1)// #BFDBFE
+    private static let badgeBlueFill = UIColor(red: 0.859, green: 0.918, blue: 0.996, alpha: 1) // #DBEAFE
+
+    private static let abnormalRed = UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1)    // #DC2626
+    private static let softRedFill = UIColor(red: 0.996, green: 0.949, blue: 0.949, alpha: 1)    // #FEF2F2
+    private static let softRedAccent = UIColor(red: 0.937, green: 0.267, blue: 0.267, alpha: 1)  // #EF4444
+
+    private static let amberAccent = UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1)    // #B45309
+    private static let amberStrip = UIColor(red: 0.851, green: 0.467, blue: 0.024, alpha: 1)     // #D97706
+    private static let softAmberFill = UIColor(red: 1.0, green: 0.984, blue: 0.922, alpha: 1)    // #FFFBEB
+    private static let softAmberBorder = UIColor(red: 0.992, green: 0.902, blue: 0.541, alpha: 1)// #FDE68A
+
+    private static let normalGreen = UIColor(red: 0.020, green: 0.588, blue: 0.412, alpha: 1)    // #059669
+    private static let softGreenFill = UIColor(red: 0.925, green: 0.992, blue: 0.961, alpha: 1)  // #ECFDF5
+
+    private static let inkDark = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1)        // #0F172A
+    private static let inkBody = UIColor(red: 0.118, green: 0.161, blue: 0.231, alpha: 1)        // #1E293B
+    private static let inkSecondary = UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1)   // #475569
+    private static let inkMuted = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)       // #64748B
+
+    private static let slateHeaderFill = UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1)// #F1F5F9
+    private static let zebraFill = UIColor(red: 0.973, green: 0.980, blue: 0.988, alpha: 1)      // #F8FAFC
+    private static let lineLight = UIColor(red: 0.886, green: 0.910, blue: 0.941, alpha: 1)      // #E2E8F0
+    private static let lineStrong = UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1)     // #CBD5E1
 
     private final class PDFPageCursor {
         let context: UIGraphicsPDFRendererContext
         let petName: String
+        let totalPages: Int?
         var pageNumber: Int = 0
         var y: CGFloat = MedicalSummaryPDFExporter.topMargin
 
         var cg: CGContext { context.cgContext }
 
-        init(context: UIGraphicsPDFRendererContext, petName: String) {
+        var remainingHeight: CGFloat {
+            MedicalSummaryPDFExporter.pageHeight - MedicalSummaryPDFExporter.bottomMargin - y
+        }
+
+        var usablePageHeight: CGFloat {
+            MedicalSummaryPDFExporter.pageHeight - MedicalSummaryPDFExporter.topMargin - MedicalSummaryPDFExporter.bottomMargin
+        }
+
+        init(context: UIGraphicsPDFRendererContext, petName: String, totalPages: Int?) {
             self.context = context
             self.petName = petName
+            self.totalPages = totalPages
         }
 
         func beginPage() {
             context.beginPage()
             pageNumber += 1
             y = MedicalSummaryPDFExporter.topMargin
-            MedicalSummaryPDFExporter.drawRunningFooter(in: cg, pageNumber: pageNumber, petName: petName)
+            if pageNumber > 1 {
+                MedicalSummaryPDFExporter.drawRunningHeader(in: cg, petName: petName)
+            }
+            MedicalSummaryPDFExporter.drawRunningFooter(
+                in: cg,
+                pageNumber: pageNumber,
+                totalPages: totalPages,
+                petName: petName
+            )
         }
 
-        func ensureSpace(_ requiredHeight: CGFloat) {
+        @discardableResult
+        func ensureSpace(_ requiredHeight: CGFloat) -> Bool {
             if y + requiredHeight > MedicalSummaryPDFExporter.pageHeight - MedicalSummaryPDFExporter.bottomMargin {
                 beginPage()
+                return true
             }
+            return false
         }
     }
 
@@ -112,12 +153,40 @@ enum MedicalSummaryPDFExporter {
             guard let cutoff else { return true }
             return visit.visitDate >= cutoff
         }
-
         let standaloneReports = medicalStore.standaloneReports(for: pet.id).filter { report in
             guard let cutoff else { return true }
             return report.reportDate >= cutoff
         }
 
+        // 第一遍计算总页数，第二遍输出带「第 X / Y 页」页脚的最终 PDF
+        let firstPass = renderPDF(
+            pet: pet,
+            filteredVisits: filteredVisits,
+            standaloneReports: standaloneReports,
+            medicalStore: medicalStore,
+            options: options,
+            totalPages: nil
+        )
+        let finalPass = renderPDF(
+            pet: pet,
+            filteredVisits: filteredVisits,
+            standaloneReports: standaloneReports,
+            medicalStore: medicalStore,
+            options: options,
+            totalPages: firstPass.pageCount
+        )
+        return finalPass.data
+    }
+
+    private static func renderPDF(
+        pet: PetProfile,
+        filteredVisits: [MedicalVisit],
+        standaloneReports: [MedicalReport],
+        medicalStore: PetMedicalStore,
+        options: MedicalPDFExportOptions,
+        totalPages: Int?
+    ) -> (data: Data, pageCount: Int) {
+        let cutoff = options.timeRange.cutoffDate
         let pageRect = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
@@ -126,17 +195,19 @@ enum MedicalSummaryPDFExporter {
         ]
         let renderer = UIGraphicsPDFRenderer(bounds: pageRect, format: format)
 
+        var renderedPages = 0
         let data = renderer.pdfData { ctx in
-            let cursor = PDFPageCursor(context: ctx, petName: pet.name)
+            let cursor = PDFPageCursor(context: ctx, petName: pet.name, totalPages: totalPages)
             cursor.beginPage()
 
-            // 1. 封面页头：宠物档案摘要块
+            // 1. 封面页头：宠物档案与导出范围摘要卡
+            let totalReports = filteredVisits.reduce(0) { $0 + medicalStore.reports(forVisit: $1.id).count } + standaloneReports.count
             cursor.y = drawPetHeaderBanner(
                 in: cursor.cg,
                 pet: pet,
                 options: options,
                 visitCount: filteredVisits.count,
-                reportCount: filteredVisits.reduce(0) { $0 + medicalStore.reports(forVisit: $1.id).count } + standaloneReports.count,
+                reportCount: totalReports,
                 startY: cursor.y
             )
             cursor.y += 14
@@ -144,76 +215,89 @@ enum MedicalSummaryPDFExporter {
             // 2. 慢性关注、过敏史、当前在用药物与待办提醒汇总
             let activeMeds = medicalStore.activeMedications(for: pet.id)
             let upcoming = medicalStore.upcomingRemindersSummary(for: pet.id)
-            if !pet.chronicConditions.isEmpty || !pet.allergies.isEmpty || !activeMeds.isEmpty || !upcoming.isEmpty {
-                let overviewLines = buildOverviewLines(
-                    pet: pet,
-                    activeMeds: activeMeds,
-                    upcoming: upcoming
-                )
-                let boxHeight = measureBoxedListHeight(title: "长期健康关注与近期安排", lines: overviewLines)
-                cursor.ensureSpace(boxHeight + 10)
-                cursor.y = drawBoxedList(
-                    in: cursor.cg,
-                    title: "长期健康关注与近期安排",
-                    lines: overviewLines,
-                    accentColor: amberOrange,
-                    startY: cursor.y
-                )
+            let overviewRows = buildOverviewRows(pet: pet, activeMeds: activeMeds, upcoming: upcoming)
+            if !overviewRows.isEmpty {
+                drawOverviewSection(rows: overviewRows, cursor: cursor)
                 cursor.y += 14
             }
 
-            // 3. 近期异常指标跨时间对比汇总
-            let multiPointAbnormal = medicalStore.labTrendSeries(for: pet.id).filter {
-                $0.hasAbnormalLatest || $0.hasMultiplePoints
+            // 3. 重点检验指标汇总表（异常或多次复查）
+            let scopedSeries: [LabTrendSeries] = medicalStore.labTrendSeries(for: pet.id).compactMap { series in
+                let pts = cutoff.map { cut in series.points.filter { $0.date >= cut } } ?? series.points
+                guard !pts.isEmpty else { return nil }
+                return LabTrendSeries(
+                    id: series.id,
+                    canonicalCode: series.canonicalCode,
+                    displayName: series.displayName,
+                    unit: pts.last?.unit ?? series.unit,
+                    points: pts
+                )
             }
-            if !multiPointAbnormal.isEmpty {
-                let topSeries = Array(multiPointAbnormal.prefix(12))
-                cursor.ensureSpace(64)
-                cursor.y = drawSectionHeading(in: cursor.cg, title: "重点检验指标汇总", startY: cursor.y)
-                for series in topSeries {
-                    let rowHeight = measureTrendSummaryRowHeight(series)
-                    cursor.ensureSpace(rowHeight + 4)
-                    cursor.y = drawTrendSummaryRow(in: cursor.cg, series: series, startY: cursor.y)
-                }
-                cursor.y += 12
+            let highlightedSeries = scopedSeries.filter { $0.hasAbnormalLatest || $0.hasMultiplePoints }
+            if !highlightedSeries.isEmpty {
+                let topSeries = Array(highlightedSeries.prefix(16))
+                drawTrendSummaryTable(seriesList: topSeries, cursor: cursor)
+                cursor.y += 14
             }
 
             // 4. 按时间倒序的就诊与检测报告明细
             if filteredVisits.isEmpty && standaloneReports.isEmpty {
-                cursor.ensureSpace(44)
-                cursor.y = drawParagraph(
+                cursor.ensureSpace(50)
+                cursor.y = drawSectionHeading(
+                    in: cursor.cg,
+                    title: "就诊与检测报告时间线",
+                    subtitle: nil,
+                    startY: cursor.y
+                )
+                cursor.y = drawText(
                     in: cursor.cg,
                     text: "所选时间范围内暂无就诊或检测报告记录。",
-                    font: .systemFont(ofSize: 10.5),
-                    color: mutedText,
+                    font: .systemFont(ofSize: 10),
+                    color: inkMuted,
                     x: marginX,
                     width: contentWidth,
                     startY: cursor.y
                 )
             } else {
-                cursor.ensureSpace(40)
-                cursor.y = drawSectionHeading(in: cursor.cg, title: "就诊与检测报告时间线", startY: cursor.y)
+                // 预留标题 + 首张就诊/报告头部最小高度，避免孤立标题留在页尾
+                cursor.ensureSpace(78)
+                cursor.y = drawSectionHeading(
+                    in: cursor.cg,
+                    title: "就诊与检测报告时间线",
+                    subtitle: "共 \(filteredVisits.count) 次就诊 · \(totalReports) 份报告",
+                    startY: cursor.y
+                )
 
                 for visit in filteredVisits {
                     let attachedReports = medicalStore.reports(forVisit: visit.id)
-                    let headerHeight = measureVisitHeaderHeight(visit)
-                    cursor.ensureSpace(headerHeight + 24)
-                    drawVisitBlock(visit: visit, cursor: cursor)
+                    drawVisitBlock(visit: visit, attachedReports: attachedReports, cursor: cursor)
 
                     for report in attachedReports {
-                        drawReportBlock(report: report, options: options, cursor: cursor)
+                        drawReportBlock(
+                            report: report,
+                            isNestedUnderVisit: true,
+                            options: options,
+                            cursor: cursor
+                        )
                     }
                     cursor.y += 10
                 }
 
                 for report in standaloneReports {
-                    drawReportBlock(report: report, options: options, cursor: cursor)
-                    cursor.y += 8
+                    drawReportBlock(
+                        report: report,
+                        isNestedUnderVisit: false,
+                        options: options,
+                        cursor: cursor
+                    )
+                    cursor.y += 10
                 }
             }
+
+            renderedPages = cursor.pageNumber
         }
 
-        return data
+        return (data, renderedPages)
     }
 
     static func makeTemporaryPDFURL(petName: String, data: Data) -> URL? {
@@ -230,7 +314,7 @@ enum MedicalSummaryPDFExporter {
         }
     }
 
-    // MARK: - Drawing Blocks
+    // MARK: - Block 1: Pet Header Banner
 
     private static func drawPetHeaderBanner(
         in cg: CGContext,
@@ -240,262 +324,584 @@ enum MedicalSummaryPDFExporter {
         reportCount: Int,
         startY: CGFloat
     ) -> CGFloat {
+        let titleFont = UIFont.systemFont(ofSize: 15, weight: .bold)
+        let metaFont = UIFont.systemFont(ofSize: 9.5, weight: .medium)
+        let statsFont = UIFont.systemFont(ofSize: 8.3, weight: .regular)
+        let badgeFont = UIFont.systemFont(ofSize: 8.2, weight: .semibold)
+
+        let titleStr = "\(pet.name) · 宠物病历与检验摘要"
+        let badgeStr = "\(visitCount) 次就诊 · \(reportCount) 份报告"
+
         var metaParts: [String] = [pet.species.label]
         if pet.sex != .unknown { metaParts.append(pet.sex.label) }
         if let age = pet.displayAgeText { metaParts.append("年龄 \(age)") }
         if !pet.breed.isEmpty { metaParts.append(pet.breed) }
         metaParts.append("体重 \(PetFeedingStore.formatDecimal(pet.weightKg)) kg")
+        let subStr = metaParts.joined(separator: "  ·  ")
 
-        let titleStr = "\(pet.name) · 宠物病历与检验摘要"
-        let subStr = metaParts.joined(separator: "  |  ")
-        let statsStr = "范围：\(options.timeRange.label)   共 \(visitCount) 次就诊记录 / \(reportCount) 份检测报告   生成时间：\(PetMedicalStore.formatDateTime(Date()))"
+        let leftStats = "统计范围：\(options.timeRange.label)"
+        let rightStats = "生成时间：\(PetMedicalStore.formatDateTime(Date()))"
 
-        let boxRect = CGRect(x: marginX, y: startY, width: contentWidth, height: 74)
-        cg.saveGState()
-        let path = UIBezierPath(roundedRect: boxRect, cornerRadius: 8)
-        primaryBlue.withAlphaComponent(0.08).setFill()
-        path.fill()
-        primaryBlue.withAlphaComponent(0.28).setStroke()
-        path.lineWidth = 1
-        path.stroke()
-        cg.restoreGState()
+        let innerLeftX = marginX + 16
+        let innerWidth = contentWidth - 28
+        let badgeSize = measureSingleLineSize(badgeStr, font: badgeFont)
+        let badgePillWidth = badgeSize.width + 14
+        let titleMaxWidth = Swift.max(120, innerWidth - badgePillWidth - 10)
 
-        var y = startY + 11
-        y = drawParagraph(
+        let titleH = measureTextHeight(titleStr, font: titleFont, width: titleMaxWidth, lineSpacing: 1.5)
+        let subH = measureTextHeight(subStr, font: metaFont, width: innerWidth, lineSpacing: 1.8)
+        let statsH = measureTextHeight(leftStats, font: statsFont, width: innerWidth, lineSpacing: 1.2)
+
+        let totalHeight = 12 + Swift.max(titleH, 18) + 6 + subH + 8 + 1 + 6 + statsH + 11
+        let boxRect = CGRect(x: marginX, y: startY, width: contentWidth, height: totalHeight)
+
+        drawRoundedCardWithLeftAccent(
+            in: cg,
+            rect: boxRect,
+            cornerRadius: 9,
+            fillColor: softBlueFill,
+            borderColor: softBlueBorder,
+            borderWidth: 0.9,
+            accentColor: brandBlue,
+            accentWidth: 4
+        )
+
+        var y = startY + 12
+        let titleBottom = drawText(
             in: cg,
             text: titleStr,
-            font: .boldSystemFont(ofSize: 15),
-            color: primaryBlue,
-            x: marginX + 12,
-            width: contentWidth - 24,
-            startY: y
+            font: titleFont,
+            color: inkDark,
+            x: innerLeftX,
+            width: titleMaxWidth,
+            startY: y,
+            lineSpacing: 1.5
         )
-        y += 3
-        y = drawParagraph(
+
+        let badgeRect = CGRect(
+            x: marginX + contentWidth - 12 - badgePillWidth,
+            y: y + 1,
+            width: badgePillWidth,
+            height: 17
+        )
+        drawPillBadge(
+            in: cg,
+            rect: badgeRect,
+            text: badgeStr,
+            font: badgeFont,
+            textColor: brandBlue,
+            fillColor: badgeBlueFill
+        )
+
+        y = titleBottom + 6
+        y = drawText(
             in: cg,
             text: subStr,
-            font: .systemFont(ofSize: 10, weight: .medium),
-            color: darkText,
-            x: marginX + 12,
-            width: contentWidth - 24,
-            startY: y
+            font: metaFont,
+            color: inkBody,
+            x: innerLeftX,
+            width: innerWidth,
+            startY: y,
+            lineSpacing: 1.8
         )
-        y += 2
-        _ = drawParagraph(
+
+        y += 8
+        drawHairline(
             in: cg,
-            text: statsStr,
-            font: .systemFont(ofSize: 8.5),
-            color: mutedText,
-            x: marginX + 12,
-            width: contentWidth - 24,
-            startY: y
+            x: innerLeftX,
+            y: y,
+            width: innerWidth,
+            color: softBlueBorder,
+            lineWidth: 0.6
         )
+        y += 6
+
+        _ = drawText(
+            in: cg,
+            text: leftStats,
+            font: statsFont,
+            color: inkMuted,
+            x: innerLeftX,
+            width: innerWidth * 0.5,
+            startY: y,
+            lineSpacing: 1.2
+        )
+        _ = drawText(
+            in: cg,
+            text: rightStats,
+            font: statsFont,
+            color: inkMuted,
+            x: innerLeftX + innerWidth * 0.5,
+            width: innerWidth * 0.5,
+            startY: y,
+            lineSpacing: 1.2,
+            alignment: .right
+        )
+
         return boxRect.maxY
     }
 
-    private static func buildOverviewLines(
+    // MARK: - Block 2: Overview Callout
+
+    private struct OverviewRow {
+        let label: String
+        let value: String
+        let labelColor: UIColor
+    }
+
+    private static func buildOverviewRows(
         pet: PetProfile,
         activeMeds: [MedicationEntry],
         upcoming: [(visitID: UUID, title: String, date: Date, linkedReminderID: String?)]
-    ) -> [String] {
-        var lines: [String] = []
+    ) -> [OverviewRow] {
+        var rows: [OverviewRow] = []
         if !pet.allergies.isEmpty {
-            lines.append("过敏 / 忌口：\(pet.allergies.joined(separator: "、"))")
+            rows.append(OverviewRow(
+                label: "过敏 / 忌口",
+                value: pet.allergies.joined(separator: "、"),
+                labelColor: abnormalRed
+            ))
         }
         if !pet.chronicConditions.isEmpty {
-            lines.append("慢性关注 / 既往史：\(pet.chronicConditions.joined(separator: "、"))")
+            rows.append(OverviewRow(
+                label: "慢性关注",
+                value: pet.chronicConditions.joined(separator: "、"),
+                labelColor: amberAccent
+            ))
         }
         if !activeMeds.isEmpty {
             let medTexts = activeMeds.map { med in
                 med.summaryLine.isEmpty ? med.displayNameWithBrand : "\(med.displayNameWithBrand)（\(med.summaryLine)）"
             }
-            lines.append("当前在用药物：\(medTexts.joined(separator: "；"))")
+            rows.append(OverviewRow(
+                label: "当前用药",
+                value: medTexts.joined(separator: "；"),
+                labelColor: brandBlue
+            ))
         }
         if !upcoming.isEmpty {
             let planTexts = upcoming.prefix(4).map {
                 "\(PetMedicalStore.formatDate($0.date)) \($0.title)"
             }
-            lines.append("近期复诊 / 预防计划：\(planTexts.joined(separator: "；"))")
+            rows.append(OverviewRow(
+                label: "近期安排",
+                value: planTexts.joined(separator: "；"),
+                labelColor: normalGreen
+            ))
         }
-        return lines
+        return rows
     }
 
-    private static func measureBoxedListHeight(title: String, lines: [String]) -> CGFloat {
-        var total: CGFloat = 28
-        for line in lines {
-            total += measureTextHeight(line, font: .systemFont(ofSize: 9.5), width: contentWidth - 24) + 3
+    private static func drawOverviewSection(rows: [OverviewRow], cursor: PDFPageCursor) {
+        guard !rows.isEmpty else { return }
+        let titleFont = UIFont.systemFont(ofSize: 10, weight: .bold)
+        let labelFont = UIFont.systemFont(ofSize: 8.8, weight: .semibold)
+        let valueFont = UIFont.systemFont(ofSize: 9, weight: .regular)
+        let labelWidth: CGFloat = 68
+        let valueWidth = contentWidth - 28 - labelWidth - 8
+
+        let rowHeights: [CGFloat] = rows.map { row in
+            let lh = measureTextHeight(row.label, font: labelFont, width: labelWidth, lineSpacing: 1.6)
+            let vh = measureTextHeight(row.value, font: valueFont, width: valueWidth, lineSpacing: 2.0)
+            return Swift.max(lh, vh)
         }
-        return total + 8
-    }
+        let totalBoxHeight = 10 + 15 + 6 + rowHeights.reduce(0, +) + CGFloat(Swift.max(0, rows.count - 1)) * 4 + 10
 
-    private static func drawBoxedList(
-        in cg: CGContext,
-        title: String,
-        lines: [String],
-        accentColor: UIColor,
-        startY: CGFloat
-    ) -> CGFloat {
-        let height = measureBoxedListHeight(title: title, lines: lines)
-        let boxRect = CGRect(x: marginX, y: startY, width: contentWidth, height: height)
-
-        cg.saveGState()
-        let path = UIBezierPath(roundedRect: boxRect, cornerRadius: 6)
-        accentColor.withAlphaComponent(0.06).setFill()
-        path.fill()
-        accentColor.withAlphaComponent(0.25).setStroke()
-        path.lineWidth = 0.8
-        path.stroke()
-        cg.restoreGState()
-
-        var y = startY + 8
-        y = drawParagraph(
-            in: cg,
-            text: title,
-            font: .boldSystemFont(ofSize: 10.5),
-            color: accentColor,
-            x: marginX + 12,
-            width: contentWidth - 24,
-            startY: y
-        )
-        y += 4
-        for line in lines {
-            y = drawParagraph(
-                in: cg,
-                text: "• \(line)",
-                font: .systemFont(ofSize: 9.5),
-                color: darkText,
-                x: marginX + 12,
-                width: contentWidth - 24,
-                startY: y
+        // 若单页能完整放下则整体不拆页
+        if totalBoxHeight <= cursor.usablePageHeight {
+            cursor.ensureSpace(totalBoxHeight)
+            let boxRect = CGRect(x: marginX, y: cursor.y, width: contentWidth, height: totalBoxHeight)
+            drawRoundedCardWithLeftAccent(
+                in: cursor.cg,
+                rect: boxRect,
+                cornerRadius: 7,
+                fillColor: softAmberFill,
+                borderColor: softAmberBorder,
+                borderWidth: 0.8,
+                accentColor: amberStrip,
+                accentWidth: 3.5
             )
-            y += 3
+            var y = cursor.y + 10
+            y = drawText(
+                in: cursor.cg,
+                text: "长期健康关注与近期安排",
+                font: titleFont,
+                color: amberAccent,
+                x: marginX + 14,
+                width: contentWidth - 26,
+                startY: y,
+                lineSpacing: 1.4
+            )
+            y += 6
+            for (idx, row) in rows.enumerated() {
+                _ = drawText(
+                    in: cursor.cg,
+                    text: row.label,
+                    font: labelFont,
+                    color: row.labelColor,
+                    x: marginX + 14,
+                    width: labelWidth,
+                    startY: y,
+                    lineSpacing: 1.6
+                )
+                _ = drawText(
+                    in: cursor.cg,
+                    text: row.value,
+                    font: valueFont,
+                    color: inkBody,
+                    x: marginX + 14 + labelWidth + 8,
+                    width: valueWidth,
+                    startY: y,
+                    lineSpacing: 2.0
+                )
+                y += rowHeights[idx] + 4
+            }
+            cursor.y = boxRect.maxY
+        } else {
+            cursor.ensureSpace(36)
+            cursor.y = drawText(
+                in: cursor.cg,
+                text: "长期健康关注与近期安排",
+                font: titleFont,
+                color: amberAccent,
+                x: marginX,
+                width: contentWidth,
+                startY: cursor.y,
+                lineSpacing: 1.4
+            )
+            cursor.y += 5
+            for (idx, row) in rows.enumerated() {
+                let h = rowHeights[idx] + 8
+                cursor.ensureSpace(h)
+                let rowRect = CGRect(x: marginX, y: cursor.y, width: contentWidth, height: h)
+                drawRoundedCardWithLeftAccent(
+                    in: cursor.cg,
+                    rect: rowRect,
+                    cornerRadius: 5,
+                    fillColor: softAmberFill,
+                    borderColor: softAmberBorder,
+                    borderWidth: 0.6,
+                    accentColor: amberStrip,
+                    accentWidth: 3
+                )
+                _ = drawText(
+                    in: cursor.cg,
+                    text: row.label,
+                    font: labelFont,
+                    color: row.labelColor,
+                    x: marginX + 12,
+                    width: labelWidth,
+                    startY: cursor.y + 4,
+                    lineSpacing: 1.6
+                )
+                _ = drawText(
+                    in: cursor.cg,
+                    text: row.value,
+                    font: valueFont,
+                    color: inkBody,
+                    x: marginX + 12 + labelWidth + 8,
+                    width: valueWidth,
+                    startY: cursor.y + 4,
+                    lineSpacing: 2.0
+                )
+                cursor.y = rowRect.maxY + 4
+            }
         }
-        return boxRect.maxY
     }
 
-    private static func drawSectionHeading(in cg: CGContext, title: String, startY: CGFloat) -> CGFloat {
-        let y = drawParagraph(
-            in: cg,
-            text: title,
-            font: .boldSystemFont(ofSize: 12),
-            color: primaryBlue,
-            x: marginX,
-            width: contentWidth,
-            startY: startY
+    // MARK: - Block 3: Key Lab Indicators Summary Table
+
+    private static func drawTrendSummaryTable(seriesList: [LabTrendSeries], cursor: PDFPageCursor) {
+        guard !seriesList.isEmpty else { return }
+        let nameFont = UIFont.systemFont(ofSize: 8.8, weight: .semibold)
+        let valFont = UIFont.monospacedDigitSystemFont(ofSize: 8.8, weight: .bold)
+        let normalValFont = UIFont.monospacedDigitSystemFont(ofSize: 8.8, weight: .medium)
+        let cellFont = UIFont.monospacedDigitSystemFont(ofSize: 8.4, weight: .regular)
+        let headerFont = UIFont.systemFont(ofSize: 8.2, weight: .bold)
+        let badgeFont = UIFont.systemFont(ofSize: 7.5, weight: .bold)
+
+        let colW1: CGFloat = 166
+        let colW2: CGFloat = 94
+        let colW3: CGFloat = 56
+        let colW4: CGFloat = 78
+        let colW5: CGFloat = contentWidth - (colW1 + colW2 + colW3 + colW4) // 129.2
+
+        let colX1 = marginX
+        let colX2 = colX1 + colW1
+        let colX3 = colX2 + colW2
+        let colX4 = colX3 + colW3
+        let colX5 = colX4 + colW4
+
+        let tableHeaderHeight: CGFloat = 22
+
+        func drawHeader(at y: CGFloat) -> CGFloat {
+            let headerRect = drawTableHeaderBackground(in: cursor.cg, x: marginX, y: y, width: contentWidth, height: tableHeaderHeight, cornerRadius: 6)
+
+            let textY = y + 5.5
+            _ = drawText(in: cursor.cg, text: "检验指标", font: headerFont, color: inkSecondary, x: colX1 + 8, width: colW1 - 12, startY: textY)
+            _ = drawText(in: cursor.cg, text: "最新结果", font: headerFont, color: inkSecondary, x: colX2 + 4, width: colW2 - 8, startY: textY)
+            _ = drawText(in: cursor.cg, text: "状态", font: headerFont, color: inkSecondary, x: colX3 + 2, width: colW3 - 4, startY: textY, alignment: .center)
+            _ = drawText(in: cursor.cg, text: "参考范围", font: headerFont, color: inkSecondary, x: colX4 + 4, width: colW4 - 8, startY: textY)
+            _ = drawText(in: cursor.cg, text: "日期 / 变化趋势", font: headerFont, color: inkSecondary, x: colX5 + 4, width: colW5 - 12, startY: textY)
+            return headerRect.maxY
+        }
+
+        // 确保标题 + 表头 + 第一行不拆散
+        let firstRowH = measureTrendRowHeight(
+            seriesList[0],
+            colW1: colW1,
+            colW2: colW2,
+            colW4: colW4,
+            colW5: colW5,
+            nameFont: nameFont,
+            valFont: valFont,
+            cellFont: cellFont
         )
-        cg.saveGState()
-        cg.setStrokeColor(primaryBlue.withAlphaComponent(0.35).cgColor)
-        cg.setLineWidth(1)
-        cg.move(to: CGPoint(x: marginX, y: y + 3))
-        cg.addLine(to: CGPoint(x: marginX + contentWidth, y: y + 3))
-        cg.strokePath()
-        cg.restoreGState()
-        return y + 10
+        cursor.ensureSpace(28 + tableHeaderHeight + firstRowH)
+        cursor.y = drawSectionHeading(
+            in: cursor.cg,
+            title: "重点检验指标汇总",
+            subtitle: "异常或多次复查共 \(seriesList.count) 项",
+            startY: cursor.y
+        )
+        cursor.y = drawHeader(at: cursor.y)
+
+        for (index, series) in seriesList.enumerated() {
+            let rowH = measureTrendRowHeight(
+                series,
+                colW1: colW1,
+                colW2: colW2,
+                colW4: colW4,
+                colW5: colW5,
+                nameFont: nameFont,
+                valFont: valFont,
+                cellFont: cellFont
+            )
+            if cursor.ensureSpace(rowH) {
+                cursor.y = drawHeader(at: cursor.y)
+            }
+
+            let rowRect = CGRect(x: marginX, y: cursor.y, width: contentWidth, height: rowH)
+            let latest = series.latestPoint
+            let flag = latest?.flag ?? .normal
+            let rowBg = tableRowBackgroundColor(flag: flag, rowIndex: index)
+
+            cursor.cg.saveGState()
+            rowBg.setFill()
+            UIRectFill(rowRect)
+            cursor.cg.restoreGState()
+
+            let textTopY = cursor.y + 5.5
+            let unitSuffix = series.unit.isEmpty ? "" : " \(series.unit)"
+            let latestValStr = (latest?.valueText ?? "—") + unitSuffix
+            let refStr = (latest?.referenceText.isEmpty == false) ? (latest?.referenceText ?? "—") : "—"
+            let trendStr = trendDatesText(series)
+
+            _ = drawText(
+                in: cursor.cg,
+                text: series.displayName,
+                font: nameFont,
+                color: inkDark,
+                x: colX1 + 8,
+                width: colW1 - 12,
+                startY: textTopY,
+                lineSpacing: 1.6
+            )
+            _ = drawText(
+                in: cursor.cg,
+                text: latestValStr,
+                font: flag.isAbnormal ? valFont : normalValFont,
+                color: flag.isAbnormal ? flag.pdfTextColor : inkDark,
+                x: colX2 + 4,
+                width: colW2 - 8,
+                startY: textTopY,
+                lineSpacing: 1.5
+            )
+
+            let pillRect = CGRect(
+                x: colX3 + 5,
+                y: textTopY - 1,
+                width: colW3 - 10,
+                height: 15
+            )
+            drawPillBadge(
+                in: cursor.cg,
+                rect: pillRect,
+                text: flag.pdfBadgeLabel,
+                font: badgeFont,
+                textColor: flag.pdfTextColor,
+                fillColor: flag.pdfBadgeFillColor
+            )
+
+            _ = drawText(
+                in: cursor.cg,
+                text: refStr,
+                font: cellFont,
+                color: inkSecondary,
+                x: colX4 + 4,
+                width: colW4 - 8,
+                startY: textTopY,
+                lineSpacing: 1.5
+            )
+            _ = drawText(
+                in: cursor.cg,
+                text: trendStr,
+                font: cellFont,
+                color: inkSecondary,
+                x: colX5 + 4,
+                width: colW5 - 12,
+                startY: textTopY,
+                lineSpacing: 1.6
+            )
+
+            drawHairline(
+                in: cursor.cg,
+                x: marginX,
+                y: rowRect.maxY,
+                width: contentWidth,
+                color: index == seriesList.count - 1 ? lineStrong : lineLight,
+                lineWidth: index == seriesList.count - 1 ? 0.8 : 0.5
+            )
+            cursor.y = rowRect.maxY
+        }
     }
 
-    private static func measureTrendSummaryRowHeight(_ series: LabTrendSeries) -> CGFloat {
-        let summary = trendRowSummaryText(series)
-        return Swift.max(18, measureTextHeight(summary, font: .systemFont(ofSize: 9), width: contentWidth - 150) + 6)
+    private static func measureTrendRowHeight(
+        _ series: LabTrendSeries,
+        colW1: CGFloat,
+        colW2: CGFloat,
+        colW4: CGFloat,
+        colW5: CGFloat,
+        nameFont: UIFont,
+        valFont: UIFont,
+        cellFont: UIFont
+    ) -> CGFloat {
+        let latest = series.latestPoint
+        let unitSuffix = series.unit.isEmpty ? "" : " \(series.unit)"
+        let latestValStr = (latest?.valueText ?? "—") + unitSuffix
+        let refStr = (latest?.referenceText.isEmpty == false) ? (latest?.referenceText ?? "—") : "—"
+        let trendStr = trendDatesText(series)
+
+        let h1 = measureTextHeight(series.displayName, font: nameFont, width: colW1 - 12, lineSpacing: 1.6)
+        let h2 = measureTextHeight(latestValStr, font: valFont, width: colW2 - 8, lineSpacing: 1.5)
+        let h4 = measureTextHeight(refStr, font: cellFont, width: colW4 - 8, lineSpacing: 1.5)
+        let h5 = measureTextHeight(trendStr, font: cellFont, width: colW5 - 12, lineSpacing: 1.6)
+        return Swift.max(24, Swift.max(Swift.max(h1, h2), Swift.max(h4, h5)) + 11)
     }
 
-    private static func trendRowSummaryText(_ series: LabTrendSeries) -> String {
-        let recentPoints = series.points.suffix(4).map { pt -> String in
+    private static func trendDatesText(_ series: LabTrendSeries) -> String {
+        if series.points.count <= 1 {
+            guard let pt = series.latestPoint else { return "—" }
+            return PetMedicalStore.formatShortDate(pt.date)
+        }
+        let recentPoints = series.points.suffix(3).map { pt -> String in
             let flagSuffix = pt.flag == .high ? "↑" : (pt.flag == .low ? "↓" : "")
-            return "\(PetMedicalStore.formatShortDate(pt.date)): \(pt.valueText)\(flagSuffix)"
+            return "\(PetMedicalStore.formatShortDate(pt.date)) \(pt.valueText)\(flagSuffix)"
         }
-        let unitText = series.unit.isEmpty ? "" : " (\(series.unit))"
-        let refText = series.latestPoint?.referenceText.isEmpty == false ? "  [参考 \(series.latestPoint?.referenceText ?? "")]" : ""
-        return recentPoints.joined(separator: "  →  ") + unitText + refText
+        return recentPoints.joined(separator: " → ")
     }
 
-    private static func drawTrendSummaryRow(in cg: CGContext, series: LabTrendSeries, startY: CGFloat) -> CGFloat {
-        let nameColor = series.hasAbnormalLatest ? coralRed : darkText
-        _ = drawParagraph(
-            in: cg,
-            text: series.displayName,
-            font: .systemFont(ofSize: 9, weight: .semibold),
-            color: nameColor,
-            x: marginX + 4,
-            width: 140,
-            startY: startY
-        )
-        let rightY = drawParagraph(
-            in: cg,
-            text: trendRowSummaryText(series),
-            font: .systemFont(ofSize: 9),
-            color: darkText,
-            x: marginX + 148,
-            width: contentWidth - 152,
-            startY: startY
-        )
-        cg.saveGState()
-        cg.setStrokeColor(borderColor.cgColor)
-        cg.setLineWidth(0.5)
-        cg.move(to: CGPoint(x: marginX, y: rightY + 3))
-        cg.addLine(to: CGPoint(x: marginX + contentWidth, y: rightY + 3))
-        cg.strokePath()
-        cg.restoreGState()
-        return rightY + 6
-    }
-
-    private static func measureVisitHeaderHeight(_ visit: MedicalVisit) -> CGFloat {
-        var h: CGFloat = 24
-        if !visit.symptoms.isEmpty { h += 14 }
-        if !visit.diagnosis.isEmpty { h += 14 }
-        return h
-    }
+    // MARK: - Block 4: Visit & Report Timeline
 
     private static func drawVisitBlock(
         visit: MedicalVisit,
+        attachedReports: [MedicalReport],
         cursor: PDFPageCursor
     ) {
-        let headerText = "\(PetMedicalStore.formatDate(visit.visitDate))  [\(visit.eventType.label)]  \(visit.title)"
+        let badgeFont = UIFont.systemFont(ofSize: 8, weight: .bold)
+        let dateFont = UIFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        let titleFont = UIFont.systemFont(ofSize: 10.8, weight: .bold)
+        let metaFont = UIFont.systemFont(ofSize: 8.6, weight: .regular)
+
+        let cleanDoc = PetMedicalStore.sanitizedDoctorName(visit.doctorName)
         let metaText = [
             visit.hospitalName.isEmpty ? nil : "医院：\(visit.hospitalName)",
-            visit.doctorName.isEmpty ? nil : "医生：\(visit.doctorName)"
-        ].compactMap { $0 }.joined(separator: "  ·  ")
+            cleanDoc.isEmpty ? nil : "医生：\(cleanDoc)"
+        ].compactMap { $0 }.joined(separator: "   ·   ")
 
-        let headerH = measureTextHeight(headerText, font: .boldSystemFont(ofSize: 11), width: contentWidth - 16)
-        let metaH = metaText.isEmpty ? 0 : measureTextHeight(metaText, font: .systemFont(ofSize: 9), width: contentWidth - 16) + 2
-        cursor.ensureSpace(headerH + metaH + 14)
+        let innerX = marginX + 14
+        let innerW = contentWidth - 24
+        let typeText = visit.eventType.label
+        let dateText = PetMedicalStore.formatDate(visit.visitDate)
 
-        let bannerRect = CGRect(x: marginX, y: cursor.y, width: contentWidth, height: headerH + metaH + 10)
-        cursor.cg.saveGState()
-        lightFill.setFill()
-        UIBezierPath(roundedRect: bannerRect, cornerRadius: 5).fill()
-        cursor.cg.restoreGState()
+        let typeBadgeW = measureSingleLineSize(typeText, font: badgeFont).width + 12
+        let dateW = measureSingleLineSize(dateText, font: dateFont).width + 8
+        let titleX = innerX + typeBadgeW + dateW + 8
+        let titleW = Swift.max(100, marginX + contentWidth - 12 - titleX)
 
-        cursor.y += 5
-        cursor.y = drawParagraph(
+        let titleH = measureTextHeight(visit.title, font: titleFont, width: titleW, lineSpacing: 1.5)
+        let metaH = metaText.isEmpty ? 0 : measureTextHeight(metaText, font: metaFont, width: innerW, lineSpacing: 1.5) + 4
+        let cardH = 9 + Swift.max(titleH, 16) + metaH + 8
+
+        cursor.ensureSpace(cardH + 22)
+
+        let bannerRect = CGRect(x: marginX, y: cursor.y, width: contentWidth, height: cardH)
+        drawRoundedCardWithLeftAccent(
             in: cursor.cg,
-            text: headerText,
-            font: .boldSystemFont(ofSize: 11),
-            color: darkText,
-            x: marginX + 8,
-            width: contentWidth - 16,
-            startY: cursor.y
+            rect: bannerRect,
+            cornerRadius: 6,
+            fillColor: slateHeaderFill,
+            borderColor: lineLight,
+            borderWidth: 0.7,
+            accentColor: visit.eventType.uiColor,
+            accentWidth: 3.5
         )
+
+        let topRowY = cursor.y + 9
+        drawPillBadge(
+            in: cursor.cg,
+            rect: CGRect(x: innerX, y: topRowY, width: typeBadgeW, height: 15),
+            text: typeText,
+            font: badgeFont,
+            textColor: visit.eventType.uiColor,
+            fillColor: visit.eventType.uiColor.withAlphaComponent(0.14)
+        )
+        _ = drawText(
+            in: cursor.cg,
+            text: dateText,
+            font: dateFont,
+            color: inkSecondary,
+            x: innerX + typeBadgeW + 6,
+            width: dateW,
+            startY: topRowY + 1.5,
+            lineSpacing: 1.2
+        )
+        let titleBottom = drawText(
+            in: cursor.cg,
+            text: visit.title,
+            font: titleFont,
+            color: inkDark,
+            x: titleX,
+            width: titleW,
+            startY: topRowY,
+            lineSpacing: 1.5
+        )
+
         if !metaText.isEmpty {
-            cursor.y += 2
-            cursor.y = drawParagraph(
+            _ = drawText(
                 in: cursor.cg,
                 text: metaText,
-                font: .systemFont(ofSize: 9),
-                color: mutedText,
-                x: marginX + 8,
-                width: contentWidth - 16,
-                startY: cursor.y
+                font: metaFont,
+                color: inkMuted,
+                x: innerX,
+                width: innerW,
+                startY: Swift.max(titleBottom, topRowY + 16) + 4,
+                lineSpacing: 1.5
             )
         }
-        cursor.y = bannerRect.maxY + 5
+
+        cursor.y = bannerRect.maxY + 7
+
+        // 智能去重：当就诊「诊断结论」只是由关联报告的「检查印象」自动拼出时，避免紧接着重复印两遍
+        let shouldShowDiagnosis = !isDiagnosisRedundantWithReports(visit.diagnosis, reports: attachedReports)
 
         let detailPairs: [(String, String)] = [
             ("主诉症状", visit.symptoms),
-            ("诊断结论", visit.diagnosis),
+            ("诊断结论", shouldShowDiagnosis ? visit.diagnosis : ""),
             ("医嘱处置", visit.treatmentPlan),
             ("用药方案", visit.medications.map { m in
                 let detail = m.summaryLine.isEmpty ? "" : "（\(m.summaryLine)）"
-                return "\(m.displayNameWithBrand)\(detail)\(m.isOngoing ? "[在用]" : "")"
+                return "\(m.displayNameWithBrand)\(detail)\(m.isOngoing ? " [在用]" : "")"
             }.joined(separator: "；")),
             ("预防记录", visit.preventive.map { prev in
                 let meta = prev.detailMetaSummary.isEmpty ? "" : "（\(prev.detailMetaSummary)）"
@@ -503,202 +909,988 @@ enum MedicalSummaryPDFExporter {
                 return "\(prev.displayHeadline)\(meta)\(nextStr)"
             } ?? ""),
             ("复诊计划", visit.followUpDate.map {
-                "\(PetMedicalStore.formatDate($0)) \(visit.followUpNote)"
+                let notePart = visit.followUpNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                return notePart.isEmpty ? PetMedicalStore.formatDate($0) : "\(PetMedicalStore.formatDate($0)) · \(notePart)"
             } ?? ""),
             ("备注", visit.note)
         ]
 
-        for (label, value) in detailPairs where !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let line = "\(label)：\(value)"
-            let h = measureTextHeight(line, font: .systemFont(ofSize: 9.5), width: contentWidth - 12)
-            cursor.ensureSpace(h + 4)
-            cursor.y = drawParagraph(
+        let labelFont = UIFont.systemFont(ofSize: 8.8, weight: .semibold)
+        let valueFont = UIFont.systemFont(ofSize: 9.2, weight: .regular)
+        let labelW: CGFloat = 56
+        let valX = marginX + 10 + labelW + 8
+        let valW = contentWidth - 18 - labelW
+
+        for (label, value) in detailPairs {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let lh = measureTextHeight(label, font: labelFont, width: labelW, lineSpacing: 1.6)
+            let vh = measureTextHeight(trimmed, font: valueFont, width: valW, lineSpacing: 2.0)
+            let rowH = Swift.max(lh, vh)
+            cursor.ensureSpace(rowH + 4)
+
+            _ = drawText(
                 in: cursor.cg,
-                text: line,
-                font: .systemFont(ofSize: 9.5),
-                color: darkText,
-                x: marginX + 8,
-                width: contentWidth - 12,
-                startY: cursor.y
+                text: label,
+                font: labelFont,
+                color: inkSecondary,
+                x: marginX + 10,
+                width: labelW,
+                startY: cursor.y,
+                lineSpacing: 1.6
             )
-            cursor.y += 3
+            _ = drawText(
+                in: cursor.cg,
+                text: trimmed,
+                font: valueFont,
+                color: inkBody,
+                x: valX,
+                width: valW,
+                startY: cursor.y,
+                lineSpacing: 2.0
+            )
+            cursor.y += rowH + 4
+        }
+    }
+
+    private static func isDiagnosisRedundantWithReports(_ diagnosis: String, reports: [MedicalReport]) -> Bool {
+        let trimmedDiag = diagnosis.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedDiag.isEmpty else { return true }
+        let reportImpressions = reports
+            .flatMap(\.impressions)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !reportImpressions.isEmpty else { return false }
+
+        let diagParts = trimmedDiag
+            .replacingOccurrences(of: ";", with: "；")
+            .components(separatedBy: "；")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !diagParts.isEmpty else { return true }
+
+        return diagParts.allSatisfy { part in
+            reportImpressions.contains { imp in
+                imp == part || imp.contains(part)
+            }
         }
     }
 
     private static func drawReportBlock(
         report: MedicalReport,
+        isNestedUnderVisit: Bool,
         options: MedicalPDFExportOptions,
         cursor: PDFPageCursor
     ) {
-        cursor.y += 2
-        let reportTitle = "▸ \(report.title)（\(PetMedicalStore.formatDateTime(report.reportDate)) · \(report.summaryBadgeText)）"
-        let titleH = measureTextHeight(reportTitle, font: .boldSystemFont(ofSize: 10), width: contentWidth - 16)
-        cursor.ensureSpace(titleH + 14)
+        let blockX = isNestedUnderVisit ? (marginX + 6) : marginX
+        let blockW = isNestedUnderVisit ? (contentWidth - 6) : contentWidth
 
-        cursor.y = drawParagraph(
-            in: cursor.cg,
-            text: reportTitle,
-            font: .boldSystemFont(ofSize: 10),
-            color: primaryBlue,
-            x: marginX + 10,
-            width: contentWidth - 16,
-            startY: cursor.y
-        )
-        cursor.y += 3
+        cursor.y += 4
+        drawReportHeaderStrip(report: report, x: blockX, width: blockW, cursor: cursor)
 
-        // 检查印象
+        // 检查印象 / 诊断结论
         if !report.impressions.isEmpty {
-            for (idx, imp) in report.impressions.enumerated() {
-                let text = "检查印象 \(idx + 1)：\(imp)"
-                let h = measureTextHeight(text, font: .systemFont(ofSize: 9.2, weight: .semibold), width: contentWidth - 22)
-                cursor.ensureSpace(h + 3)
-                cursor.y = drawParagraph(
-                    in: cursor.cg,
-                    text: text,
-                    font: .systemFont(ofSize: 9.2, weight: .semibold),
-                    color: amberOrange,
-                    x: marginX + 16,
-                    width: contentWidth - 22,
-                    startY: cursor.y
-                )
-                cursor.y += 2
-            }
+            drawImpressionsBox(report.impressions, x: blockX, width: blockW, cursor: cursor)
+            cursor.y += 6
         }
 
-        // 定量指标表
+        // 定量 / 定性检验指标表
         if !report.labItems.isEmpty {
-            let itemsToPrint = options.includeNormalLabItems
-                ? report.labItems
-                : (report.abnormalLabItems.isEmpty ? Array(report.labItems.prefix(6)) : report.abnormalLabItems)
-
-            if !options.includeNormalLabItems && !report.abnormalLabItems.isEmpty && report.labItems.count > report.abnormalLabItems.count {
-                let hint = "仅列 \(report.abnormalLabItems.count) 项异常指标（总计 \(report.labItems.count) 项，其余正常）"
-                cursor.ensureSpace(14)
-                cursor.y = drawParagraph(
-                    in: cursor.cg,
-                    text: hint,
-                    font: .systemFont(ofSize: 8.5),
-                    color: mutedText,
-                    x: marginX + 16,
-                    width: contentWidth - 22,
-                    startY: cursor.y
-                )
-                cursor.y += 2
-            }
-
-            for item in itemsToPrint {
-                let flagTag = item.flag == .high ? "↑偏高" : (item.flag == .low ? "↓偏低" : (item.flag == .abnormal ? "异常" : item.flag.shortBadge))
-                let refPart = item.referenceText.isEmpty ? "" : "（参考 \(item.referenceText)）"
-                let concPart = item.conclusion.isEmpty ? "" : " · \(item.conclusion)"
-                let rowLine = "\(item.displayTitle)：\(item.valueText) \(item.unit) [\(flagTag)]\(refPart)\(concPart)"
-                let h = measureTextHeight(rowLine, font: .systemFont(ofSize: 9), width: contentWidth - 24)
-                cursor.ensureSpace(h + 3)
-                cursor.y = drawParagraph(
-                    in: cursor.cg,
-                    text: rowLine,
-                    font: .systemFont(ofSize: 9, weight: item.flag.isAbnormal ? .semibold : .regular),
-                    color: item.flag.isAbnormal ? item.flag.uiColor : darkText,
-                    x: marginX + 18,
-                    width: contentWidth - 24,
-                    startY: cursor.y
-                )
-                cursor.y += 2
-            }
+            drawReportLabTable(report: report, options: options, x: blockX, width: blockW, cursor: cursor)
+            cursor.y += 6
         }
 
-        // 检查所见（如超声各器官所见）
-        if !report.findings.isEmpty {
-            for finding in report.findings {
-                let prefix = finding.indexNumber.isEmpty ? "" : "\(finding.indexNumber). "
-                let line = "\(prefix)\(finding.content)"
-                let h = measureTextHeight(line, font: .systemFont(ofSize: 8.8), width: contentWidth - 24)
-                cursor.ensureSpace(h + 3)
-                cursor.y = drawParagraph(
-                    in: cursor.cg,
-                    text: line,
-                    font: .systemFont(ofSize: 8.8, weight: finding.isAbnormal ? .semibold : .regular),
-                    color: finding.isAbnormal ? coralRed : darkText,
-                    x: marginX + 18,
-                    width: contentWidth - 24,
-                    startY: cursor.y
-                )
-                cursor.y += 2
-            }
+        // 检查所见（如超声各器官分段描述）
+        let cleanedFindings = ReportFindingItem.cleanedForDisplay(report.findings)
+        if !cleanedFindings.isEmpty {
+            drawFindingsList(cleanedFindings, x: blockX, width: blockW, cursor: cursor)
+            cursor.y += 4
         }
 
+        // 临床意义 / 诊断提示原文
         if options.includeClinicalHints && !report.clinicalHints.isEmpty {
-            for hint in report.clinicalHints {
-                let h = measureTextHeight(hint, font: .systemFont(ofSize: 8.3), width: contentWidth - 24)
-                cursor.ensureSpace(h + 3)
-                cursor.y = drawParagraph(
-                    in: cursor.cg,
-                    text: hint,
-                    font: .systemFont(ofSize: 8.3),
-                    color: mutedText,
-                    x: marginX + 18,
-                    width: contentWidth - 24,
-                    startY: cursor.y
-                )
-                cursor.y += 2
-            }
+            drawClinicalHintsBox(report.clinicalHints, x: blockX, width: blockW, cursor: cursor)
+            cursor.y += 4
         }
 
         cursor.y += 4
     }
 
-    private static func drawRunningFooter(in cg: CGContext, pageNumber: Int, petName: String) {
-        let footerY = pageHeight - 28
-        cg.saveGState()
-        cg.setStrokeColor(borderColor.cgColor)
-        cg.setLineWidth(0.5)
-        cg.move(to: CGPoint(x: marginX, y: footerY - 5))
-        cg.addLine(to: CGPoint(x: marginX + contentWidth, y: footerY - 5))
-        cg.strokePath()
-        cg.restoreGState()
+    private static func drawReportHeaderStrip(
+        report: MedicalReport,
+        x: CGFloat,
+        width: CGFloat,
+        cursor: PDFPageCursor
+    ) {
+        let catFont = UIFont.systemFont(ofSize: 7.8, weight: .bold)
+        let titleFont = UIFont.systemFont(ofSize: 10, weight: .bold)
+        let dateFont = UIFont.monospacedDigitSystemFont(ofSize: 8.2, weight: .regular)
+        let badgeFont = UIFont.systemFont(ofSize: 7.8, weight: .semibold)
+        let subFont = UIFont.systemFont(ofSize: 8, weight: .regular)
 
-        _ = drawParagraph(
-            in: cg,
-            text: "\(petName) · 宠物病历摘要（本地生成，供就诊参考）",
-            font: .systemFont(ofSize: 8),
-            color: mutedText,
-            x: marginX,
-            width: contentWidth - 60,
-            startY: footerY
+        let catLabel = report.category.shortLabel
+        let catW = measureSingleLineSize(catLabel, font: catFont).width + 12
+        let statusStr = report.summaryBadgeText
+        let statusW = measureSingleLineSize(statusStr, font: badgeFont).width + 12
+        let dateStr = PetMedicalStore.formatDateTime(report.reportDate)
+        let dateW = measureSingleLineSize(dateStr, font: dateFont).width + 4
+
+        let rightClusterW = statusW + dateW + 10
+        let titleX = x + 10 + catW + 6
+        let titleW = Swift.max(90, x + width - 10 - rightClusterW - titleX)
+        let titleH = measureTextHeight(report.title, font: titleFont, width: titleW, lineSpacing: 1.4)
+
+        let cleanDoc = PetMedicalStore.sanitizedDoctorName(report.doctorName)
+        let subParts = [
+            report.sampleType.isEmpty ? nil : "样本：\(report.sampleType)",
+            report.reportNumber.isEmpty ? nil : "单号：\(report.reportNumber)",
+            cleanDoc.isEmpty ? nil : "报告医生：\(cleanDoc)"
+        ].compactMap { $0 }
+        let subLine = subParts.joined(separator: "   ·   ")
+        let subH = subLine.isEmpty ? 0 : measureTextHeight(subLine, font: subFont, width: width - 20, lineSpacing: 1.4) + 3
+
+        let stripH = 8 + Swift.max(titleH, 15) + subH + 7
+        cursor.ensureSpace(stripH + 24)
+
+        let stripRect = CGRect(x: x, y: cursor.y, width: width, height: stripH)
+        cursor.cg.saveGState()
+        let path = UIBezierPath(roundedRect: stripRect, cornerRadius: 6)
+        softBlueFill.setFill()
+        path.fill()
+        softBlueBorder.setStroke()
+        path.lineWidth = 0.7
+        path.stroke()
+        cursor.cg.restoreGState()
+
+        let topY = cursor.y + 8
+        let catColor = report.category.uiColor
+        drawPillBadge(
+            in: cursor.cg,
+            rect: CGRect(x: x + 10, y: topY, width: catW, height: 15),
+            text: catLabel,
+            font: catFont,
+            textColor: catColor,
+            fillColor: catColor.withAlphaComponent(0.14)
         )
-        let pageLabel = "第 \(pageNumber) 页"
-        let pAttr = NSAttributedString(
-            string: pageLabel,
-            attributes: [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: mutedText]
+
+        let titleBottom = drawText(
+            in: cursor.cg,
+            text: report.title,
+            font: titleFont,
+            color: inkDark,
+            x: titleX,
+            width: titleW,
+            startY: topY,
+            lineSpacing: 1.4
         )
-        let pSize = pAttr.size()
-        pAttr.draw(at: CGPoint(x: marginX + contentWidth - pSize.width, y: footerY))
+
+        let statusColor = report.hasAnyAbnormality ? abnormalRed : normalGreen
+        let statusFill = report.hasAnyAbnormality ? softRedFill : softGreenFill
+        let statusRect = CGRect(
+            x: x + width - 10 - statusW,
+            y: topY,
+            width: statusW,
+            height: 15
+        )
+        drawPillBadge(
+            in: cursor.cg,
+            rect: statusRect,
+            text: statusStr,
+            font: badgeFont,
+            textColor: statusColor,
+            fillColor: statusFill
+        )
+
+        _ = drawText(
+            in: cursor.cg,
+            text: dateStr,
+            font: dateFont,
+            color: inkMuted,
+            x: statusRect.minX - dateW - 6,
+            width: dateW,
+            startY: topY + 1.5,
+            lineSpacing: 1.2,
+            alignment: .right
+        )
+
+        if !subLine.isEmpty {
+            _ = drawText(
+                in: cursor.cg,
+                text: subLine,
+                font: subFont,
+                color: inkMuted,
+                x: x + 10,
+                width: width - 20,
+                startY: Swift.max(titleBottom, topY + 15) + 3,
+                lineSpacing: 1.4
+            )
+        }
+
+        cursor.y = stripRect.maxY + 6
     }
 
-    // MARK: - Text Layout Helpers
+    private static func drawImpressionsBox(
+        _ impressions: [String],
+        x: CGFloat,
+        width: CGFloat,
+        cursor: PDFPageCursor
+    ) {
+        guard !impressions.isEmpty else { return }
+        let headingFont = UIFont.systemFont(ofSize: 8.8, weight: .bold)
+        let idxFont = UIFont.monospacedDigitSystemFont(ofSize: 9, weight: .bold)
+        let bodyFont = UIFont.systemFont(ofSize: 9, weight: .medium)
 
-    private static func measureTextHeight(_ text: String, font: UIFont, width: CGFloat) -> CGFloat {
-        let attr = NSAttributedString(string: text, attributes: [.font: font])
-        let rect = attr.boundingRect(
-            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+        let innerX = x + 12
+        let idxW: CGFloat = 16
+        let bodyX = innerX + idxW + 2
+        let bodyW = width - 24 - idxW - 2
+
+        let itemHeights = impressions.map { imp in
+            measureTextHeight(imp, font: bodyFont, width: bodyW, lineSpacing: 2.0)
+        }
+        let headingH = measureTextHeight("检查印象 / 诊断提示", font: headingFont, width: width - 24, lineSpacing: 1.3)
+        let totalBoxH = 8 + headingH + 5 + itemHeights.reduce(0, +) + CGFloat(Swift.max(0, impressions.count - 1)) * 4 + 8
+
+        if totalBoxH <= cursor.usablePageHeight {
+            cursor.ensureSpace(totalBoxH)
+            let boxRect = CGRect(x: x, y: cursor.y, width: width, height: totalBoxH)
+            drawRoundedCardWithLeftAccent(
+                in: cursor.cg,
+                rect: boxRect,
+                cornerRadius: 5,
+                fillColor: softAmberFill,
+                borderColor: softAmberBorder,
+                borderWidth: 0.7,
+                accentColor: amberStrip,
+                accentWidth: 3
+            )
+            var y = cursor.y + 8
+            y = drawText(
+                in: cursor.cg,
+                text: "检查印象 / 诊断提示",
+                font: headingFont,
+                color: amberAccent,
+                x: innerX,
+                width: width - 24,
+                startY: y,
+                lineSpacing: 1.3
+            )
+            y += 5
+            for (idx, imp) in impressions.enumerated() {
+                _ = drawText(
+                    in: cursor.cg,
+                    text: "\(idx + 1).",
+                    font: idxFont,
+                    color: amberAccent,
+                    x: innerX,
+                    width: idxW,
+                    startY: y,
+                    lineSpacing: 1.5
+                )
+                _ = drawText(
+                    in: cursor.cg,
+                    text: imp,
+                    font: bodyFont,
+                    color: inkDark,
+                    x: bodyX,
+                    width: bodyW,
+                    startY: y,
+                    lineSpacing: 2.0
+                )
+                y += itemHeights[idx] + 4
+            }
+            cursor.y = boxRect.maxY
+        } else {
+            cursor.ensureSpace(headingH + 26)
+            cursor.y = drawText(
+                in: cursor.cg,
+                text: "检查印象 / 诊断提示",
+                font: headingFont,
+                color: amberAccent,
+                x: innerX,
+                width: width - 24,
+                startY: cursor.y,
+                lineSpacing: 1.3
+            )
+            cursor.y += 4
+            for (idx, imp) in impressions.enumerated() {
+                let rowH = itemHeights[idx] + 8
+                cursor.ensureSpace(rowH)
+                let rect = CGRect(x: x, y: cursor.y, width: width, height: rowH)
+                drawRoundedCardWithLeftAccent(
+                    in: cursor.cg,
+                    rect: rect,
+                    cornerRadius: 4,
+                    fillColor: softAmberFill,
+                    borderColor: softAmberBorder,
+                    borderWidth: 0.5,
+                    accentColor: amberStrip,
+                    accentWidth: 3
+                )
+                _ = drawText(
+                    in: cursor.cg,
+                    text: "\(idx + 1).",
+                    font: idxFont,
+                    color: amberAccent,
+                    x: innerX,
+                    width: idxW,
+                    startY: cursor.y + 4,
+                    lineSpacing: 1.5
+                )
+                _ = drawText(
+                    in: cursor.cg,
+                    text: imp,
+                    font: bodyFont,
+                    color: inkDark,
+                    x: bodyX,
+                    width: bodyW,
+                    startY: cursor.y + 4,
+                    lineSpacing: 2.0
+                )
+                cursor.y = rect.maxY + 3
+            }
+        }
+    }
+
+    private static func drawReportLabTable(
+        report: MedicalReport,
+        options: MedicalPDFExportOptions,
+        x: CGFloat,
+        width: CGFloat,
+        cursor: PDFPageCursor
+    ) {
+        let itemsToPrint: [LabIndicatorItem]
+        let filterNote: String?
+        let noteColor: UIColor
+
+        if options.includeNormalLabItems {
+            itemsToPrint = report.labItems
+            filterNote = "完整检验明细（共 \(report.labItems.count) 项）"
+            noteColor = inkMuted
+        } else if !report.abnormalLabItems.isEmpty {
+            itemsToPrint = report.abnormalLabItems
+            if report.labItems.count > report.abnormalLabItems.count {
+                filterNote = "已筛选 \(report.abnormalLabItems.count) 项异常指标（总计 \(report.labItems.count) 项，其余正常）"
+            } else {
+                filterNote = nil
+            }
+            noteColor = inkMuted
+        } else {
+            itemsToPrint = Array(report.labItems.prefix(6))
+            if report.labItems.count > 6 {
+                filterNote = "全部 \(report.labItems.count) 项指标均在参考范围内（以下节选前 6 项）"
+            } else {
+                filterNote = "全部 \(report.labItems.count) 项指标均在参考范围内"
+            }
+            noteColor = normalGreen
+        }
+
+        guard !itemsToPrint.isEmpty else { return }
+
+        let noteFont = UIFont.systemFont(ofSize: 8.2, weight: .medium)
+        let headerFont = UIFont.systemFont(ofSize: 8, weight: .bold)
+        let nameFont = UIFont.systemFont(ofSize: 8.6, weight: .medium)
+        let valFont = UIFont.monospacedDigitSystemFont(ofSize: 8.6, weight: .bold)
+        let normalValFont = UIFont.monospacedDigitSystemFont(ofSize: 8.6, weight: .regular)
+        let cellFont = UIFont.monospacedDigitSystemFont(ofSize: 8.2, weight: .regular)
+        let badgeFont = UIFont.systemFont(ofSize: 7.4, weight: .bold)
+
+        let hasConclusions = itemsToPrint.contains { !$0.conclusion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+        let colW1: CGFloat = hasConclusions ? 162 : 206
+        let colW2: CGFloat = hasConclusions ? 64 : 74
+        let colW3: CGFloat = hasConclusions ? 54 : 66
+        let colW4: CGFloat = hasConclusions ? 52 : 58
+        let colW5: CGFloat = hasConclusions ? 76 : (width - (206 + 74 + 66 + 58))
+        let colW6: CGFloat = hasConclusions ? (width - (162 + 64 + 54 + 52 + 76)) : 0
+
+        let colX1 = x
+        let colX2 = colX1 + colW1
+        let colX3 = colX2 + colW2
+        let colX4 = colX3 + colW3
+        let colX5 = colX4 + colW4
+        let colX6 = colX5 + colW5
+
+        let headerH: CGFloat = 20
+
+        func drawTableHeader(at y: CGFloat) -> CGFloat {
+            let rect = drawTableHeaderBackground(in: cursor.cg, x: x, y: y, width: width, height: headerH, cornerRadius: 5)
+
+            let ty = y + 4.5
+            _ = drawText(in: cursor.cg, text: "检验项目", font: headerFont, color: inkSecondary, x: colX1 + 8, width: colW1 - 12, startY: ty)
+            _ = drawText(in: cursor.cg, text: "结果", font: headerFont, color: inkSecondary, x: colX2 + 4, width: colW2 - 8, startY: ty)
+            _ = drawText(in: cursor.cg, text: "单位", font: headerFont, color: inkSecondary, x: colX3 + 4, width: colW3 - 8, startY: ty)
+            _ = drawText(in: cursor.cg, text: "状态", font: headerFont, color: inkSecondary, x: colX4 + 2, width: colW4 - 4, startY: ty, alignment: .center)
+            _ = drawText(in: cursor.cg, text: "参考范围", font: headerFont, color: inkSecondary, x: colX5 + 4, width: colW5 - 8, startY: ty)
+            if hasConclusions {
+                _ = drawText(in: cursor.cg, text: "提示", font: headerFont, color: inkSecondary, x: colX6 + 4, width: colW6 - 10, startY: ty)
+            }
+            return rect.maxY
+        }
+
+        let firstItemH = measureLabTableRowHeight(
+            itemsToPrint[0],
+            colW1: colW1,
+            colW2: colW2,
+            colW3: colW3,
+            colW5: colW5,
+            colW6: colW6,
+            hasConclusions: hasConclusions,
+            nameFont: nameFont,
+            valFont: valFont,
+            cellFont: cellFont
+        )
+        let noteReserve: CGFloat = filterNote == nil ? 0 : 16
+        cursor.ensureSpace(noteReserve + headerH + firstItemH)
+
+        if let filterNote {
+            cursor.y = drawText(
+                in: cursor.cg,
+                text: filterNote,
+                font: noteFont,
+                color: noteColor,
+                x: x + 2,
+                width: width - 4,
+                startY: cursor.y,
+                lineSpacing: 1.3
+            )
+            cursor.y += 4
+        }
+
+        cursor.y = drawTableHeader(at: cursor.y)
+
+        for (index, item) in itemsToPrint.enumerated() {
+            let rowH = measureLabTableRowHeight(
+                item,
+                colW1: colW1,
+                colW2: colW2,
+                colW3: colW3,
+                colW5: colW5,
+                colW6: colW6,
+                hasConclusions: hasConclusions,
+                nameFont: nameFont,
+                valFont: valFont,
+                cellFont: cellFont
+            )
+            if cursor.ensureSpace(rowH) {
+                cursor.y = drawTableHeader(at: cursor.y)
+            }
+
+            let rowRect = CGRect(x: x, y: cursor.y, width: width, height: rowH)
+            let bg = tableRowBackgroundColor(flag: item.flag, rowIndex: index)
+
+            cursor.cg.saveGState()
+            bg.setFill()
+            UIRectFill(rowRect)
+            cursor.cg.restoreGState()
+
+            let ty = cursor.y + 4.5
+            _ = drawText(
+                in: cursor.cg,
+                text: item.displayTitle,
+                font: nameFont,
+                color: inkDark,
+                x: colX1 + 8,
+                width: colW1 - 12,
+                startY: ty,
+                lineSpacing: 1.5
+            )
+            _ = drawText(
+                in: cursor.cg,
+                text: item.valueText.isEmpty ? "—" : item.valueText,
+                font: item.flag.isAbnormal ? valFont : normalValFont,
+                color: item.flag.isAbnormal ? item.flag.pdfTextColor : inkDark,
+                x: colX2 + 4,
+                width: colW2 - 8,
+                startY: ty,
+                lineSpacing: 1.4
+            )
+            _ = drawText(
+                in: cursor.cg,
+                text: item.unit.isEmpty ? "—" : item.unit,
+                font: cellFont,
+                color: inkSecondary,
+                x: colX3 + 4,
+                width: colW3 - 8,
+                startY: ty,
+                lineSpacing: 1.4
+            )
+            drawPillBadge(
+                in: cursor.cg,
+                rect: CGRect(x: colX4 + 4, y: ty - 1, width: colW4 - 8, height: 14),
+                text: item.flag.pdfBadgeLabel,
+                font: badgeFont,
+                textColor: item.flag.pdfTextColor,
+                fillColor: item.flag.pdfBadgeFillColor
+            )
+            _ = drawText(
+                in: cursor.cg,
+                text: item.referenceText.isEmpty ? "—" : item.referenceText,
+                font: cellFont,
+                color: inkSecondary,
+                x: colX5 + 4,
+                width: colW5 - 8,
+                startY: ty,
+                lineSpacing: 1.4
+            )
+            if hasConclusions {
+                _ = drawText(
+                    in: cursor.cg,
+                    text: item.conclusion.isEmpty ? "—" : item.conclusion,
+                    font: cellFont,
+                    color: item.flag.isAbnormal ? item.flag.pdfTextColor : inkMuted,
+                    x: colX6 + 4,
+                    width: colW6 - 10,
+                    startY: ty,
+                    lineSpacing: 1.4
+                )
+            }
+
+            drawHairline(
+                in: cursor.cg,
+                x: x,
+                y: rowRect.maxY,
+                width: width,
+                color: index == itemsToPrint.count - 1 ? lineStrong : lineLight,
+                lineWidth: index == itemsToPrint.count - 1 ? 0.7 : 0.45
+            )
+            cursor.y = rowRect.maxY
+        }
+    }
+
+    private static func measureLabTableRowHeight(
+        _ item: LabIndicatorItem,
+        colW1: CGFloat,
+        colW2: CGFloat,
+        colW3: CGFloat,
+        colW5: CGFloat,
+        colW6: CGFloat,
+        hasConclusions: Bool,
+        nameFont: UIFont,
+        valFont: UIFont,
+        cellFont: UIFont
+    ) -> CGFloat {
+        let h1 = measureTextHeight(item.displayTitle, font: nameFont, width: colW1 - 12, lineSpacing: 1.5)
+        let h2 = measureTextHeight(item.valueText.isEmpty ? "—" : item.valueText, font: valFont, width: colW2 - 8, lineSpacing: 1.4)
+        let h3 = measureTextHeight(item.unit.isEmpty ? "—" : item.unit, font: cellFont, width: colW3 - 8, lineSpacing: 1.4)
+        let h5 = measureTextHeight(item.referenceText.isEmpty ? "—" : item.referenceText, font: cellFont, width: colW5 - 8, lineSpacing: 1.4)
+        let h6 = hasConclusions
+            ? measureTextHeight(item.conclusion.isEmpty ? "—" : item.conclusion, font: cellFont, width: colW6 - 10, lineSpacing: 1.4)
+            : 0
+        return Swift.max(22, Swift.max(Swift.max(h1, h2), Swift.max(h3, Swift.max(h5, h6))) + 9)
+    }
+
+    private static func drawFindingsList(
+        _ findings: [ReportFindingItem],
+        x: CGFloat,
+        width: CGFloat,
+        cursor: PDFPageCursor
+    ) {
+        guard !findings.isEmpty else { return }
+        let headerFont = UIFont.systemFont(ofSize: 8.6, weight: .bold)
+        let idxFont = UIFont.monospacedDigitSystemFont(ofSize: 8.6, weight: .bold)
+        let bodyFont = UIFont.systemFont(ofSize: 8.8, weight: .regular)
+        let tagFont = UIFont.systemFont(ofSize: 8, weight: .bold)
+
+        let idxW: CGFloat = 18
+        let bodyX = x + 8 + idxW + 4
+        let bodyW = width - 16 - idxW - 4
+
+        let firstAttr = makeFindingAttributedString(findings[0], tagFont: tagFont, bodyFont: bodyFont)
+        let firstH = measureAttributedHeight(firstAttr, width: bodyW)
+        cursor.ensureSpace(18 + firstH + 8)
+
+        cursor.y = drawText(
+            in: cursor.cg,
+            text: "检查所见（共 \(findings.count) 项）",
+            font: headerFont,
+            color: inkSecondary,
+            x: x + 2,
+            width: width - 4,
+            startY: cursor.y,
+            lineSpacing: 1.3
+        )
+        cursor.y += 4
+
+        for (idx, finding) in findings.enumerated() {
+            let attr = makeFindingAttributedString(finding, tagFont: tagFont, bodyFont: bodyFont)
+            let textH = measureAttributedHeight(attr, width: bodyW)
+            let rowH = textH + 7
+            cursor.ensureSpace(rowH + 2)
+
+            let rowRect = CGRect(x: x, y: cursor.y, width: width, height: rowH)
+            if finding.isAbnormal {
+                drawRoundedCardWithLeftAccent(
+                    in: cursor.cg,
+                    rect: rowRect,
+                    cornerRadius: 4,
+                    fillColor: softRedFill.withAlphaComponent(0.65),
+                    borderColor: nil,
+                    borderWidth: 0,
+                    accentColor: softRedAccent.withAlphaComponent(0.75),
+                    accentWidth: 2.2
+                )
+            }
+
+            let idxStr = finding.indexNumber.isEmpty ? "•" : "\(finding.indexNumber)."
+            _ = drawText(
+                in: cursor.cg,
+                text: idxStr,
+                font: idxFont,
+                color: finding.isAbnormal ? abnormalRed : inkMuted,
+                x: x + 7,
+                width: idxW,
+                startY: cursor.y + 3.5,
+                lineSpacing: 1.4
+            )
+            _ = drawAttributedString(
+                attr,
+                x: bodyX,
+                width: bodyW,
+                startY: cursor.y + 3.5
+            )
+
+            cursor.y = rowRect.maxY
+            if idx < findings.count - 1 && !finding.isAbnormal {
+                drawHairline(
+                    in: cursor.cg,
+                    x: x + 6,
+                    y: cursor.y,
+                    width: width - 12,
+                    color: lineLight,
+                    lineWidth: 0.4
+                )
+            }
+            cursor.y += 2
+        }
+    }
+
+    private static func makeFindingAttributedString(
+        _ finding: ReportFindingItem,
+        tagFont: UIFont,
+        bodyFont: UIFont
+    ) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 2.0
+
+        let result = NSMutableAttributedString()
+        if finding.isAbnormal {
+            let tagAttr = NSAttributedString(
+                string: "[关注] ",
+                attributes: [
+                    .font: tagFont,
+                    .foregroundColor: abnormalRed,
+                    .paragraphStyle: paragraph
+                ]
+            )
+            result.append(tagAttr)
+        }
+        let bodyAttr = NSAttributedString(
+            string: finding.content,
+            attributes: [
+                .font: bodyFont,
+                .foregroundColor: inkBody,
+                .paragraphStyle: paragraph
+            ]
+        )
+        result.append(bodyAttr)
+        return result
+    }
+
+    private static func drawClinicalHintsBox(
+        _ hints: [String],
+        x: CGFloat,
+        width: CGFloat,
+        cursor: PDFPageCursor
+    ) {
+        let titleFont = UIFont.systemFont(ofSize: 8.2, weight: .bold)
+        let bodyFont = UIFont.systemFont(ofSize: 8.2, weight: .regular)
+        let innerW = width - 20
+
+        cursor.ensureSpace(28)
+        cursor.y = drawText(
+            in: cursor.cg,
+            text: "临床意义与诊断提示原文",
+            font: titleFont,
+            color: inkMuted,
+            x: x + 4,
+            width: width - 8,
+            startY: cursor.y,
+            lineSpacing: 1.3
+        )
+        cursor.y += 3
+
+        for hint in hints {
+            let h = measureTextHeight(hint, font: bodyFont, width: innerW, lineSpacing: 1.8)
+            cursor.ensureSpace(h + 8)
+            let boxRect = CGRect(x: x, y: cursor.y, width: width, height: h + 8)
+            cursor.cg.saveGState()
+            let path = UIBezierPath(roundedRect: boxRect, cornerRadius: 4)
+            zebraFill.setFill()
+            path.fill()
+            lineLight.setStroke()
+            path.lineWidth = 0.6
+            path.stroke()
+            cursor.cg.restoreGState()
+
+            _ = drawText(
+                in: cursor.cg,
+                text: hint,
+                font: bodyFont,
+                color: inkSecondary,
+                x: x + 10,
+                width: innerW,
+                startY: cursor.y + 4,
+                lineSpacing: 1.8
+            )
+            cursor.y = boxRect.maxY + 3
+        }
+    }
+
+    // MARK: - Running Header & Footer
+
+    private static func drawRunningHeader(in cg: CGContext, petName: String) {
+        let headerY: CGFloat = 18
+        _ = drawText(
+            in: cg,
+            text: "\(petName) · 宠物病历与检验摘要（续）",
+            font: .systemFont(ofSize: 8, weight: .medium),
+            color: inkMuted,
+            x: marginX,
+            width: contentWidth,
+            startY: headerY,
+            lineSpacing: 1.2,
+            alignment: .right
+        )
+        drawHairline(
+            in: cg,
+            x: marginX,
+            y: 31,
+            width: contentWidth,
+            color: lineLight,
+            lineWidth: 0.5
+        )
+    }
+
+    private static func drawRunningFooter(
+        in cg: CGContext,
+        pageNumber: Int,
+        totalPages: Int?,
+        petName: String
+    ) {
+        let footerY = pageHeight - 28
+        drawHairline(
+            in: cg,
+            x: marginX,
+            y: footerY - 7,
+            width: contentWidth,
+            color: lineLight,
+            lineWidth: 0.6
+        )
+
+        _ = drawText(
+            in: cg,
+            text: "\(petName) · 宠物病历摘要（随手备忘本地生成，供就诊参考）",
+            font: .systemFont(ofSize: 8),
+            color: inkMuted,
+            x: marginX,
+            width: contentWidth - 80,
+            startY: footerY,
+            lineSpacing: 1.2
+        )
+
+        let pageLabel = totalPages.map { "第 \(pageNumber) / \($0) 页" } ?? "第 \(pageNumber) 页"
+        _ = drawText(
+            in: cg,
+            text: pageLabel,
+            font: .monospacedDigitSystemFont(ofSize: 8, weight: .medium),
+            color: inkMuted,
+            x: marginX + contentWidth - 80,
+            width: 80,
+            startY: footerY,
+            lineSpacing: 1.2,
+            alignment: .right
+        )
+    }
+
+    // MARK: - Section Heading & Drawing Primitives
+
+    private static func drawSectionHeading(
+        in cg: CGContext,
+        title: String,
+        subtitle: String?,
+        startY: CGFloat
+    ) -> CGFloat {
+        let titleFont = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        let subFont = UIFont.systemFont(ofSize: 8.3, weight: .regular)
+
+        cg.saveGState()
+        brandBlue.setFill()
+        UIBezierPath(roundedRect: CGRect(x: marginX, y: startY + 1.5, width: 3, height: 13), cornerRadius: 1.5).fill()
+        cg.restoreGState()
+
+        let subW: CGFloat = subtitle == nil ? 0 : 170
+        let bottomY = drawText(
+            in: cg,
+            text: title,
+            font: titleFont,
+            color: inkDark,
+            x: marginX + 9,
+            width: contentWidth - 9 - subW,
+            startY: startY,
+            lineSpacing: 1.3
+        )
+
+        if let subtitle, !subtitle.isEmpty {
+            _ = drawText(
+                in: cg,
+                text: subtitle,
+                font: subFont,
+                color: inkMuted,
+                x: marginX + contentWidth - subW,
+                width: subW,
+                startY: startY + 2.5,
+                lineSpacing: 1.2,
+                alignment: .right
+            )
+        }
+
+        drawHairline(
+            in: cg,
+            x: marginX,
+            y: bottomY + 4,
+            width: contentWidth,
+            color: softBlueBorder,
+            lineWidth: 0.8
+        )
+        return bottomY + 10
+    }
+
+    private static func drawRoundedCardWithLeftAccent(
+        in cg: CGContext,
+        rect: CGRect,
+        cornerRadius: CGFloat,
+        fillColor: UIColor,
+        borderColor: UIColor?,
+        borderWidth: CGFloat,
+        accentColor: UIColor,
+        accentWidth: CGFloat
+    ) {
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: cornerRadius)
+        cg.saveGState()
+        fillColor.setFill()
+        path.fill()
+        path.addClip()
+        accentColor.setFill()
+        UIRectFill(CGRect(x: rect.minX, y: rect.minY, width: accentWidth, height: rect.height))
+        cg.restoreGState()
+
+        if let borderColor, borderWidth > 0 {
+            cg.saveGState()
+            borderColor.setStroke()
+            path.lineWidth = borderWidth
+            path.stroke()
+            cg.restoreGState()
+        }
+    }
+
+    private static func drawPillBadge(
+        in cg: CGContext,
+        rect: CGRect,
+        text: String,
+        font: UIFont,
+        textColor: UIColor,
+        fillColor: UIColor
+    ) {
+        cg.saveGState()
+        fillColor.setFill()
+        UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2).fill()
+        cg.restoreGState()
+
+        let attr = makeAttributedString(
+            text: text,
+            font: font,
+            color: textColor,
+            lineSpacing: 1.0,
+            alignment: .center
+        )
+        let measured = attr.boundingRect(
+            with: CGSize(width: rect.width, height: rect.height),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             context: nil
         )
-        return ceil(rect.height)
+        let drawY = rect.minY + Swift.max(0, (rect.height - measured.height) / 2)
+        attr.draw(
+            with: CGRect(x: rect.minX, y: drawY, width: rect.width, height: rect.height),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            context: nil
+        )
     }
 
-    @discardableResult
-    private static func drawParagraph(
+    private static func drawTableHeaderBackground(
         in cg: CGContext,
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        height: CGFloat,
+        cornerRadius: CGFloat
+    ) -> CGRect {
+        let rect = CGRect(x: x, y: y, width: width, height: height)
+        cg.saveGState()
+        slateHeaderFill.setFill()
+        UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: [.topLeft, .topRight],
+            cornerRadii: CGSize(width: cornerRadius, height: cornerRadius)
+        ).fill()
+        cg.restoreGState()
+        drawHairline(in: cg, x: x, y: rect.maxY, width: width, color: lineStrong, lineWidth: 0.75)
+        return rect
+    }
+
+    private static func tableRowBackgroundColor(flag: IndicatorFlag, rowIndex: Int) -> UIColor {
+        switch flag {
+        case .high:
+            return softRedFill.withAlphaComponent(0.65)
+        case .low:
+            return softBlueFill.withAlphaComponent(0.65)
+        case .abnormal:
+            return softAmberFill.withAlphaComponent(0.7)
+        case .normal, .needsReview, .unknown:
+            return rowIndex % 2 == 1 ? zebraFill : .white
+        }
+    }
+
+    private static func drawHairline(
+        in cg: CGContext,
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        cg.saveGState()
+        cg.setStrokeColor(color.cgColor)
+        cg.setLineWidth(lineWidth)
+        cg.move(to: CGPoint(x: x, y: y))
+        cg.addLine(to: CGPoint(x: x + width, y: y))
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    // MARK: - Unified Text Measurement & Drawing
+
+    private static func makeAttributedString(
         text: String,
         font: UIFont,
         color: UIColor,
-        x: CGFloat,
-        width: CGFloat,
-        startY: CGFloat
-    ) -> CGFloat {
+        lineSpacing: CGFloat,
+        alignment: NSTextAlignment = .left
+    ) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 1.8
-        let attr = NSAttributedString(
+        paragraph.lineSpacing = lineSpacing
+        paragraph.alignment = alignment
+        return NSAttributedString(
             string: text,
             attributes: [
                 .font: font,
@@ -706,26 +1898,128 @@ enum MedicalSummaryPDFExporter {
                 .paragraphStyle: paragraph
             ]
         )
-        let measured = attr.boundingRect(
-            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+    }
+
+    private static func measureSingleLineSize(_ text: String, font: UIFont) -> CGSize {
+        let attr = NSAttributedString(string: text, attributes: [.font: font])
+        let size = attr.size()
+        return CGSize(width: ceil(size.width), height: ceil(size.height))
+    }
+
+    private static func measureTextHeight(
+        _ text: String,
+        font: UIFont,
+        width: CGFloat,
+        lineSpacing: CGFloat = 1.8
+    ) -> CGFloat {
+        let attr = makeAttributedString(text: text, font: font, color: inkDark, lineSpacing: lineSpacing)
+        return measureAttributedHeight(attr, width: width)
+    }
+
+    private static func measureAttributedHeight(_ attr: NSAttributedString, width: CGFloat) -> CGFloat {
+        let safeWidth = Swift.max(10, width)
+        let rect = attr.boundingRect(
+            with: CGSize(width: safeWidth, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             context: nil
         )
-        let drawRect = CGRect(x: x, y: startY, width: width, height: ceil(measured.height) + 1)
+        return ceil(rect.height)
+    }
+
+    @discardableResult
+    private static func drawText(
+        in cg: CGContext,
+        text: String,
+        font: UIFont,
+        color: UIColor,
+        x: CGFloat,
+        width: CGFloat,
+        startY: CGFloat,
+        lineSpacing: CGFloat = 1.8,
+        alignment: NSTextAlignment = .left
+    ) -> CGFloat {
+        let attr = makeAttributedString(
+            text: text,
+            font: font,
+            color: color,
+            lineSpacing: lineSpacing,
+            alignment: alignment
+        )
+        return drawAttributedString(attr, x: x, width: width, startY: startY)
+    }
+
+    @discardableResult
+    private static func drawAttributedString(
+        _ attr: NSAttributedString,
+        x: CGFloat,
+        width: CGFloat,
+        startY: CGFloat
+    ) -> CGFloat {
+        let safeWidth = Swift.max(10, width)
+        let h = measureAttributedHeight(attr, width: safeWidth)
+        let drawRect = CGRect(x: x, y: startY, width: safeWidth, height: h + 2)
         attr.draw(with: drawRect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        return drawRect.maxY
+        return startY + h
     }
 }
 
 private extension IndicatorFlag {
+    var pdfBadgeLabel: String {
+        switch self {
+        case .normal: return "正常"
+        case .high: return "↑ 偏高"
+        case .low: return "↓ 偏低"
+        case .abnormal: return "异常"
+        case .needsReview: return "待核对"
+        case .unknown: return "—"
+        }
+    }
+
+    var pdfTextColor: UIColor {
+        switch self {
+        case .normal: return UIColor(red: 0.020, green: 0.588, blue: 0.412, alpha: 1)
+        case .high: return UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1)
+        case .low: return UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
+        case .abnormal: return UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1)
+        case .needsReview: return UIColor(red: 0.761, green: 0.255, blue: 0.047, alpha: 1)
+        case .unknown: return UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+        }
+    }
+
+    var pdfBadgeFillColor: UIColor {
+        switch self {
+        case .normal: return UIColor(red: 0.925, green: 0.992, blue: 0.961, alpha: 1)
+        case .high: return UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1)
+        case .low: return UIColor(red: 0.859, green: 0.918, blue: 0.996, alpha: 1)
+        case .abnormal: return UIColor(red: 0.996, green: 0.953, blue: 0.780, alpha: 1)
+        case .needsReview: return UIColor(red: 1.0, green: 0.929, blue: 0.835, alpha: 1)
+        case .unknown: return UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1)
+        }
+    }
+}
+
+private extension MedicalEventType {
     var uiColor: UIColor {
         switch self {
-        case .normal: return UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: 1)
-        case .high: return UIColor(red: 0.937, green: 0.267, blue: 0.267, alpha: 1)
-        case .low: return UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1)
-        case .abnormal: return UIColor(red: 0.851, green: 0.467, blue: 0.024, alpha: 1)
-        case .needsReview: return UIColor(red: 0.976, green: 0.451, blue: 0.086, alpha: 1)
-        case .unknown: return UIColor(white: 0.42, alpha: 1)
+        case .visit: return UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1)
+        case .checkup: return UIColor(red: 0.055, green: 0.647, blue: 0.914, alpha: 1)
+        case .medication: return UIColor(red: 0.545, green: 0.361, blue: 0.965, alpha: 1)
+        case .vaccineDeworm: return UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: 1)
+        case .symptom: return UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1)
+        }
+    }
+}
+
+private extension MedicalReportCategory {
+    var uiColor: UIColor {
+        switch self {
+        case .bloodMorphology: return UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1)
+        case .immunoassay: return UIColor(red: 0.851, green: 0.467, blue: 0.024, alpha: 1)
+        case .biochemistry: return UIColor(red: 0.545, green: 0.361, blue: 0.965, alpha: 1)
+        case .ultrasound: return UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
+        case .radiology: return UIColor(red: 0.055, green: 0.647, blue: 0.914, alpha: 1)
+        case .urinalysis: return UIColor(red: 0.020, green: 0.588, blue: 0.412, alpha: 1)
+        case .other: return UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
         }
     }
 }
@@ -740,6 +2034,7 @@ struct MedicalSummaryExportSheet: View {
     @State private var options = MedicalPDFExportOptions()
     @State private var generatedData: Data? = nil
     @State private var shareURL: URL? = nil
+    @State private var pdfPageCount: Int = 1
     @State private var pdfRevision: Int = 0
     @State private var showingFileExporter = false
     @State private var showingFullPreview = false
@@ -752,6 +2047,11 @@ struct MedicalSummaryExportSheet: View {
     private var defaultFilename: String {
         let name = pet?.name ?? "宠物"
         return "\(name)-病历摘要-\(PetFeedingStore.dayKey(for: Date()))"
+    }
+
+    private var formattedFileSize: String {
+        guard let count = generatedData?.count else { return "" }
+        return ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
     }
 
     var body: some View {
@@ -770,19 +2070,38 @@ struct MedicalSummaryExportSheet: View {
 
                 if let shareURL {
                     Section("PDF 预览与发送") {
-                        PDFKitRepresentableView(url: shareURL)
-                            .id(pdfRevision)
-                            .frame(height: 290)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 0.8)
-                            )
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label("共 \(pdfPageCount) 页 · A4 病历摘要", systemImage: "doc.richtext")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(hex: "#2563EB"))
+                                Spacer()
+                                if !formattedFileSize.isEmpty {
+                                    Text(formattedFileSize)
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            PDFKitRepresentableView(url: shareURL)
+                                .id(pdfRevision)
+                                .frame(height: 380)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 0.8)
+                                )
+
+                            Text("可上下滑动预览各页，或点击下方「全屏预览」双指缩放细节")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
 
                         Button {
                             showingFullPreview = true
                         } label: {
-                            Label("全屏预览病历 PDF", systemImage: "arrow.up.left.and.arrow.down.right")
+                            Label("全屏预览病历 PDF（共 \(pdfPageCount) 页）", systemImage: "arrow.up.left.and.arrow.down.right")
                         }
 
                         ShareLink(item: shareURL) {
@@ -850,6 +2169,7 @@ struct MedicalSummaryExportSheet: View {
             options: options
         )
         generatedData = data
+        pdfPageCount = PDFDocument(data: data)?.pageCount ?? 1
         shareURL = MedicalSummaryPDFExporter.makeTemporaryPDFURL(petName: pet.name, data: data)
         pdfRevision += 1
     }
