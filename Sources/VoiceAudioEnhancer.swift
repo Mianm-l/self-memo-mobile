@@ -733,10 +733,31 @@ enum VoiceAudioEnhancer {
             throw VoiceAudioEnhancerError.unreadableAudio
         }
         var output: [Float] = []
-        output.reserveCapacity(Int(file.length))
+        if file.length > 0 {
+            output.reserveCapacity(Int(file.length))
+        }
+        let knownLength = file.length
         while true {
+            let framesToRead: AVAudioFrameCount
+            if knownLength > 0 {
+                let remaining = knownLength - file.framePosition
+                if remaining <= 0 { break }
+                framesToRead = AVAudioFrameCount(min(Int64(chunkSize), remaining))
+            } else {
+                framesToRead = chunkSize
+            }
+
             buffer.frameLength = 0
-            try file.read(into: buffer, frameCount: chunkSize)
+            do {
+                try file.read(into: buffer, frameCount: framesToRead)
+            } catch let err as NSError where err.domain == NSOSStatusErrorDomain && err.code == -39 {
+                let partialCount = Int(buffer.frameLength)
+                if partialCount > 0, let ch = buffer.floatChannelData?[0] {
+                    output.append(contentsOf: UnsafeBufferPointer(start: ch, count: partialCount))
+                }
+                break
+            }
+
             let count = Int(buffer.frameLength)
             if count == 0 { break }
             if let ch = buffer.floatChannelData?[0] {

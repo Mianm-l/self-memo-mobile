@@ -293,11 +293,6 @@ final class VoiceMemoStore: ObservableObject {
         processingProgress[memoID] = (0.08, "正在双遍提亮弱声并过滤握持低噪...")
 
         activeTasks[memoID] = Task { [weak self] in
-            defer {
-                if deleteSourceAfterCopy {
-                    try? FileManager.default.removeItem(at: sourceURL)
-                }
-            }
             guard let self else { return }
 
             do {
@@ -311,7 +306,16 @@ final class VoiceMemoStore: ObservableObject {
                     )
                 }.value
 
+                if deleteSourceAfterCopy {
+                    try? FileManager.default.removeItem(at: sourceURL)
+                }
+
                 guard !Task.isCancelled else { return }
+                if let idx = self.memos.firstIndex(where: { $0.id == memoID }) {
+                    self.memos[idx].duration = report.duration
+                    self.memos[idx].noiseFloorDB = report.noiseFloorDB
+                    self.save()
+                }
                 self.processingProgress[memoID] = (0.32, "正在提取声纹特征区分多人发言...")
 
                 let diarization = await Task.detached(priority: .userInitiated) {
@@ -418,6 +422,20 @@ final class VoiceMemoStore: ObservableObject {
                 self.processingProgress.removeValue(forKey: memoID)
                 self.activeTasks.removeValue(forKey: memoID)
             } catch {
+                if deleteSourceAfterCopy,
+                   let idx = self.memos.firstIndex(where: { $0.id == memoID }),
+                   let rawOutURL,
+                   !FileManager.default.fileExists(atPath: rawOutURL.path),
+                   FileManager.default.fileExists(atPath: sourceURL.path) {
+                    let fallbackName = sourceURL.pathExtension.isEmpty ? "raw.caf" : "raw.\(sourceURL.pathExtension)"
+                    let fallbackURL = dir.appendingPathComponent(fallbackName)
+                    if (try? FileManager.default.moveItem(at: sourceURL, to: fallbackURL)) != nil {
+                        self.memos[idx].rawAudioFileName = fallbackName
+                    }
+                } else if deleteSourceAfterCopy {
+                    try? FileManager.default.removeItem(at: sourceURL)
+                }
+
                 if let idx = self.memos.firstIndex(where: { $0.id == memoID }) {
                     self.memos[idx].processingState = .failed
                     self.memos[idx].statusNote = error.localizedDescription

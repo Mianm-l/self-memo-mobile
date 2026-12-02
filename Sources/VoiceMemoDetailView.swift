@@ -44,7 +44,11 @@ final class VoiceAudioPlayerController: NSObject, ObservableObject, AVAudioPlaye
             progressTask?.cancel()
             return
         }
-        if player == nil, let url {
+        if player == nil {
+            guard let url else {
+                errorMessage = "当前记录缺少该音轨文件"
+                return
+            }
             loadPlayer(url: url, resumeAt: currentTime, autoPlay: true)
             return
         }
@@ -54,6 +58,7 @@ final class VoiceAudioPlayerController: NSObject, ObservableObject, AVAudioPlaye
             player.enableRate = true
             player.rate = playbackRate
             if player.play() {
+                errorMessage = nil
                 isPlaying = true
                 startProgressLoop()
             }
@@ -140,7 +145,8 @@ final class VoiceAudioPlayerController: NSObject, ObservableObject, AVAudioPlaye
 
     private func activatePlaybackSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
+        // .playback 自带蓝牙 A2DP 输出路由；传入 .allowBluetoothA2DP 在纯 .playback 分类下会触发 OSStatus -50
+        try session.setCategory(.playback, mode: .spokenAudio, options: [])
         try session.setActive(true, options: [])
     }
 
@@ -309,9 +315,12 @@ struct VoiceMemoDetailView: View {
             syncMediaState(for: memo)
         }
         .onChange(of: memo.processingState) { _, newState in
-            if newState == .ready || newState == .needsOfflineModel {
+            if newState == .ready || newState == .needsOfflineModel || newState == .failed {
                 syncMediaState(for: memo)
             }
+        }
+        .onChange(of: memo.duration) { _, _ in
+            syncMediaState(for: memo)
         }
         .onChange(of: memo.utterances.count) { _, _ in
             markdownShareURL = store.makeTemporaryMarkdownURL(for: memo)

@@ -592,6 +592,9 @@ final class VoiceRecorderEngine: ObservableObject {
         let savedURL = await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
             audioQueue.async {
                 let url = state.outputURL
+                if #available(iOS 18.0, *) {
+                    state.outputFile?.close()
+                }
                 state.reset()
                 continuation.resume(returning: url)
             }
