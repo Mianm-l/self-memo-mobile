@@ -122,7 +122,7 @@ enum VoiceAudioEnhancer {
 
             var filtered = samples
             if var filter = biquad {
-                filtered = filter.apply(samples)
+                filtered = filter.apply(input: samples)
                 biquad = filter
             }
 
@@ -254,7 +254,7 @@ enum VoiceAudioEnhancer {
         ) else {
             return samples
         }
-        return filter.apply(samples)
+        return filter.apply(input: samples)
     }
 
     // MARK: - Two-Pass Adaptive Upward Compression
@@ -268,7 +268,7 @@ enum VoiceAudioEnhancer {
 
         var working = samples
         if var biquad = makeVoiceBiquad(sampleRate: sampleRate, params: params) {
-            working = biquad.apply(samples)
+            working = biquad.apply(input: samples)
         }
 
         let hopSize = max(1, Int(sampleRate * 0.01)) // 10ms hop
