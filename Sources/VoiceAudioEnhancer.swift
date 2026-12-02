@@ -1,0 +1,764 @@
+import Accelerate
+import AVFoundation
+import Foundation
+
+/// 切分出的语音活动片段及其声学音量指标
+struct VoiceSpeechSegment: Equatable {
+    let startTime: TimeInterval
+    let endTime: TimeInterval
+    let rawRMSDB: Float
+    let enhancedRMSDB: Float
+    let appliedBoostDB: Float
+    let isSoftVoice: Bool
+}
+
+/// 增强处理结果摘要
+struct VoiceEnhancementReport {
+    let duration: TimeInterval
+    let noiseFloorDB: Float
+    let raw16k: [Float]
+    let enhanced16k: [Float]
+    let segments: [VoiceSpeechSegment]
+}
+
+/// 声学增强参数表
+struct VoiceDSPParameters {
+    let highPassHz: Double
+    let presenceFreqHz: Double
+    let presenceGainDB: Double
+    let presenceQ: Double
+    let targetRMSDB: Float
+    let maxBoostDB: Float
+    let noiseGateMarginDB: Float
+
+    static func make(
+        preset: VoiceCapturePreset,
+        sensitivity: VoiceSensitivityLevel,
+        extraHighSensitivity: Bool = false
+    ) -> VoiceDSPParameters {
+        let baseBoost = sensitivity.maxBoostDB
+        let extraBoost: Float = extraHighSensitivity ? 5.0 : 0.0
+        let extraPresence: Double = extraHighSensitivity ? 2.0 : 0.0
+        let extraMargin: Float = extraHighSensitivity ? -1.0 : 0.0
+
+        switch preset {
+        case .handheldSoftVoice:
+            return VoiceDSPParameters(
+                highPassHz: 110.0,
+                presenceFreqHz: 2400.0,
+                presenceGainDB: 4.5 + extraPresence,
+                presenceQ: 0.9,
+                targetRMSDB: -15.0,
+                maxBoostDB: min(29.0, baseBoost + extraBoost),
+                noiseGateMarginDB: max(1.8, 3.2 + extraMargin)
+            )
+        case .tabletopFarField:
+            return VoiceDSPParameters(
+                highPassHz: 85.0,
+                presenceFreqHz: 2500.0,
+                presenceGainDB: 5.0 + extraPresence,
+                presenceQ: 0.85,
+                targetRMSDB: -14.5,
+                maxBoostDB: min(30.0, baseBoost + 2.0 + extraBoost),
+                noiseGateMarginDB: max(1.8, 3.0 + extraMargin)
+            )
+        case .balancedStandard:
+            return VoiceDSPParameters(
+                highPassHz: 80.0,
+                presenceFreqHz: 2200.0,
+                presenceGainDB: 2.0 + extraPresence,
+                presenceQ: 1.0,
+                targetRMSDB: -17.0,
+                maxBoostDB: min(20.0, baseBoost * 0.65 + extraBoost),
+                noiseGateMarginDB: max(2.2, 4.0 + extraMargin)
+            )
+        }
+    }
+}
+
+enum VoiceAudioEnhancerError: LocalizedError {
+    case unreadableAudio
+    case emptyAudio
+    case converterInitFailed
+    case writeFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadableAudio: return "无法读取音频文件，请确认文件未损坏且受 iOS 支持。"
+        case .emptyAudio: return "录音内容为空或时长过短。"
+        case .converterInitFailed: return "音频格式重采样初始化失败。"
+        case .writeFailed: return "写入增强音频文件失败。"
+        }
+    }
+}
+
+/// 面向「手持近中场 + 弱声/气声领导」的双通声学前级处理器（纯 Accelerate/vDSP，零网络）
+enum VoiceAudioEnhancer {
+
+    // MARK: - Streaming Real-Time Processor
+
+    /// 录音期间实时估计原声/增强后电平及即时提亮输出，用于实时双轨波形与前景字幕预览
+    final class StreamingProcessor {
+        private var params: VoiceDSPParameters
+        private let sampleRate: Double
+        private var biquad: vDSP.Biquad<Float>?
+        private var smoothedNoiseDB: Float = -52.0
+        private var currentGainDB: Float = 0.0
+
+        init(sampleRate: Double, preset: VoiceCapturePreset, sensitivity: VoiceSensitivityLevel) {
+            self.sampleRate = max(8000.0, sampleRate)
+            self.params = VoiceDSPParameters.make(preset: preset, sensitivity: sensitivity)
+            self.biquad = VoiceAudioEnhancer.makeVoiceBiquad(sampleRate: self.sampleRate, params: self.params)
+        }
+
+        func updateConfig(preset: VoiceCapturePreset, sensitivity: VoiceSensitivityLevel) {
+            self.params = VoiceDSPParameters.make(preset: preset, sensitivity: sensitivity)
+            self.biquad = VoiceAudioEnhancer.makeVoiceBiquad(sampleRate: self.sampleRate, params: self.params)
+        }
+
+        func process(samples: [Float]) -> (enhanced: [Float], rawDB: Float, enhancedDB: Float, boostDB: Float) {
+            guard !samples.isEmpty else { return ([], -60, -60, 0) }
+            let rawDB = VoiceAudioEnhancer.rmsDB(samples)
+
+            var filtered = samples
+            if var filter = biquad {
+                filtered = filter.apply(samples)
+                biquad = filter
+            }
+
+            let postFilterDB = VoiceAudioEnhancer.rmsDB(filtered)
+
+            // 缓慢自适应更新底噪估计（向下快速跟随安静帧，向上缓慢抬升）
+            if postFilterDB < smoothedNoiseDB {
+                smoothedNoiseDB = smoothedNoiseDB * 0.85 + postFilterDB * 0.15
+            } else if postFilterDB < smoothedNoiseDB + 5.0 {
+                smoothedNoiseDB = smoothedNoiseDB * 0.985 + postFilterDB * 0.015
+            }
+            smoothedNoiseDB = min(max(smoothedNoiseDB, -64.0), -30.0)
+
+            let snr = postFilterDB - smoothedNoiseDB
+            let targetGainDB: Float
+            if snr >= params.noiseGateMarginDB {
+                targetGainDB = min(max(params.targetRMSDB - postFilterDB, 0.0), params.maxBoostDB)
+            } else if snr > 0.5 {
+                let ratio = snr / params.noiseGateMarginDB
+                let softCap = params.maxBoostDB * 0.45 * ratio
+                targetGainDB = min(max(params.targetRMSDB - postFilterDB, 0.0), softCap)
+            } else {
+                targetGainDB = 0.0
+            }
+
+            let alpha: Float = targetGainDB > currentGainDB ? 0.45 : 0.12
+            currentGainDB = currentGainDB + alpha * (targetGainDB - currentGainDB)
+
+            let linearGain = powf(10.0, currentGainDB / 20.0)
+            var output = [Float](repeating: 0.0, count: filtered.count)
+            var gainScalar = linearGain
+            vDSP_vsmul(filtered, 1, &gainScalar, &output, 1, vDSP_Length(filtered.count))
+            VoiceAudioEnhancer.applySoftLimiter(&output)
+
+            let enhancedDB = VoiceAudioEnhancer.rmsDB(output)
+            return (output, rawDB, enhancedDB, currentGainDB)
+        }
+    }
+
+    // MARK: - Full Two-Pass Offline Processing
+
+    /// 读取任意本地音频，生成 44.1kHz 规范化 raw.m4a（若需要）与弱声增强 enhanced.m4a，并返回 16kHz 分析信号与分段
+    static func processAndEnhanceFile(
+        sourceURL: URL,
+        rawM4AOutputURL: URL?,
+        enhancedM4AOutputURL: URL,
+        preset: VoiceCapturePreset,
+        sensitivity: VoiceSensitivityLevel,
+        extraHighSensitivity: Bool = false
+    ) throws -> VoiceEnhancementReport {
+        // 1. 以 44.1kHz 读取用于人类高保真回放（保留辅音高频细节）
+        let playbackRate: Double = 44100.0
+        let raw44k = try loadMonoPCM(from: sourceURL, targetSampleRate: playbackRate)
+        guard !raw44k.isEmpty else {
+            throw VoiceAudioEnhancerError.emptyAudio
+        }
+
+        if let rawM4AOutputURL {
+            try writeM4A(samples: raw44k, sampleRate: playbackRate, to: rawM4AOutputURL)
+        }
+
+        let params = VoiceDSPParameters.make(
+            preset: preset,
+            sensitivity: sensitivity,
+            extraHighSensitivity: extraHighSensitivity
+        )
+
+        // 2. 双遍离线增强生成 enhanced.m4a
+        let enhanced44k = enhanceTwoPass(samples: raw44k, sampleRate: playbackRate, params: params).output
+        try writeM4A(samples: enhanced44k, sampleRate: playbackRate, to: enhancedM4AOutputURL)
+
+        // 3. 16kHz 通道供端点检测、声纹聚簇与端侧 Speech 识别
+        let analysisRate: Double = 16000.0
+        let raw16k = downsampleByIntegerOrLinear(raw44k, from: playbackRate, to: analysisRate)
+        let enhancedResult16k = enhanceTwoPass(samples: raw16k, sampleRate: analysisRate, params: params)
+
+        let segments = detectSpeechSegments(
+            raw16k: raw16k,
+            enhanced16k: enhancedResult16k.output,
+            sampleRate: analysisRate,
+            noiseFloorDB: enhancedResult16k.noiseFloorDB,
+            marginDB: params.noiseGateMarginDB
+        )
+
+        let duration = Double(raw44k.count) / playbackRate
+        return VoiceEnhancementReport(
+            duration: duration,
+            noiseFloorDB: enhancedResult16k.noiseFloorDB,
+            raw16k: raw16k,
+            enhanced16k: enhancedResult16k.output,
+            segments: segments
+        )
+    }
+
+    /// 仅在内存中提取局部时间窗口的高敏增强 16kHz 片段，供「单句高敏重转」使用
+    static func extractExtraBoostedSlice16k(
+        from rawAudioURL: URL,
+        startTime: TimeInterval,
+        endTime: TimeInterval,
+        preset: VoiceCapturePreset,
+        sensitivity: VoiceSensitivityLevel
+    ) throws -> [Float] {
+        let rate: Double = 16000.0
+        let raw16k = try loadMonoPCM(from: rawAudioURL, targetSampleRate: rate)
+        guard !raw16k.isEmpty else { throw VoiceAudioEnhancerError.emptyAudio }
+
+        let params = VoiceDSPParameters.make(
+            preset: preset,
+            sensitivity: sensitivity,
+            extraHighSensitivity: true
+        )
+        let paddedStart = max(0.0, startTime - 0.35)
+        let paddedEnd = min(Double(raw16k.count) / rate, endTime + 0.40)
+        let startIdx = max(0, min(raw16k.count - 1, Int(paddedStart * rate)))
+        let endIdx = max(startIdx + 1, min(raw16k.count, Int(paddedEnd * rate)))
+        let slice = Array(raw16k[startIdx..<endIdx])
+        return enhanceTwoPass(samples: slice, sampleRate: rate, params: params).output
+    }
+
+    /// 仅施加强力高通滤波（去除握持摩擦低噪，保留原始相对频谱形态供说话人聚簇）
+    static func applyHighPassOnly(_ samples: [Float], sampleRate: Double, cutoffHz: Double = 100.0) -> [Float] {
+        guard !samples.isEmpty else { return [] }
+        let hp = biquadHighPassCoefficients(sampleRate: sampleRate, frequency: cutoffHz, q: 0.7071)
+        guard var filter = vDSP.Biquad(
+            coefficients: hp,
+            channelCount: 1,
+            sectionCount: 1,
+            ofType: Float.self
+        ) else {
+            return samples
+        }
+        return filter.apply(samples)
+    }
+
+    // MARK: - Two-Pass Adaptive Upward Compression
+
+    private static func enhanceTwoPass(
+        samples: [Float],
+        sampleRate: Double,
+        params: VoiceDSPParameters
+    ) -> (output: [Float], noiseFloorDB: Float) {
+        guard !samples.isEmpty else { return ([], -55.0) }
+
+        var working = samples
+        if var biquad = makeVoiceBiquad(sampleRate: sampleRate, params: params) {
+            working = biquad.apply(samples)
+        }
+
+        let hopSize = max(1, Int(sampleRate * 0.01)) // 10ms hop
+        let frameSize = max(hopSize * 2, Int(sampleRate * 0.02)) // 20ms frame
+        var frameDBs: [Float] = []
+        frameDBs.reserveCapacity(working.count / hopSize + 1)
+
+        var idx = 0
+        while idx < working.count {
+            let end = min(working.count, idx + frameSize)
+            let frame = Array(working[idx..<end])
+            frameDBs.append(rmsDB(frame))
+            idx += hopSize
+        }
+
+        // Pass 1：取非静音帧 12% 分位数估算本底噪声（防止首秒底噪估计失真）
+        let nonZeroDBs = frameDBs.filter { $0 > -85.0 }.sorted()
+        let noiseFloorDB: Float
+        if nonZeroDBs.isEmpty {
+            noiseFloorDB = -55.0
+        } else {
+            let pIndex = min(nonZeroDBs.count - 1, max(0, Int(Double(nonZeroDBs.count) * 0.12)))
+            noiseFloorDB = min(max(nonZeroDBs[pIndex], -64.0), -30.0)
+        }
+
+        // Pass 2：前瞻快攻平滑包络 + 动态向上压缩 + 软限幅防炸麦
+        let attackCoeff: Float = 0.52  // 约 18ms 快速抓起首个弱音辅音
+        let releaseCoeff: Float = 0.06 // 约 220ms 柔和释放，避免字间呼吸感抽搐
+        var currentGainDB: Float = 0.0
+        var output = [Float](repeating: 0.0, count: working.count)
+
+        let totalFrames = frameDBs.count
+        var previousLinearGain: Float = 1.0
+
+        for f in 0..<totalFrames {
+            let start = f * hopSize
+            let end = min(working.count, start + hopSize)
+            guard start < end else { break }
+
+            // 10ms 前瞻峰值平滑，防止句首起音被削
+            let lookAhead = f + 1 < totalFrames ? max(frameDBs[f], frameDBs[f + 1]) : frameDBs[f]
+            let snr = lookAhead - noiseFloorDB
+
+            let desiredGainDB: Float
+            if snr >= params.noiseGateMarginDB {
+                desiredGainDB = min(max(params.targetRMSDB - lookAhead, 0.0), params.maxBoostDB)
+            } else if snr > 0.6 {
+                let weight = snr / params.noiseGateMarginDB
+                desiredGainDB = min(max(params.targetRMSDB - lookAhead, 0.0), params.maxBoostDB * 0.45 * weight)
+            } else {
+                desiredGainDB = 0.0
+            }
+
+            let coeff = desiredGainDB > currentGainDB ? attackCoeff : releaseCoeff
+            currentGainDB += coeff * (desiredGainDB - currentGainDB)
+
+            let targetLinearGain = powf(10.0, currentGainDB / 20.0)
+            let count = end - start
+            let denom = Float(max(1, count))
+            for i in 0..<count {
+                let t = Float(i) / denom
+                let interpGain = previousLinearGain + (targetLinearGain - previousLinearGain) * t
+                output[start + i] = working[start + i] * interpGain
+            }
+            previousLinearGain = targetLinearGain
+        }
+
+        applySoftLimiter(&output)
+        return (output, noiseFloorDB)
+    }
+
+    // MARK: - Voice Activity & Soft-Voice Segmentation
+
+    static func detectSpeechSegments(
+        raw16k: [Float],
+        enhanced16k: [Float],
+        sampleRate: Double,
+        noiseFloorDB: Float,
+        marginDB: Float
+    ) -> [VoiceSpeechSegment] {
+        guard !enhanced16k.isEmpty, raw16k.count == enhanced16k.count else { return [] }
+
+        let hopSize = max(1, Int(sampleRate * 0.01)) // 10ms
+        let frameSize = max(hopSize * 2, Int(sampleRate * 0.02)) // 20ms
+        let frameCount = max(1, enhanced16k.count / hopSize)
+
+        var enhancedFrameDBs = [Float](repeating: -80.0, count: frameCount)
+        var rawFrameDBs = [Float](repeating: -80.0, count: frameCount)
+
+        for f in 0..<frameCount {
+            let start = f * hopSize
+            let end = min(enhanced16k.count, start + frameSize)
+            enhancedFrameDBs[f] = rmsDBSlice(enhanced16k, start: start, end: end)
+            rawFrameDBs[f] = rmsDBSlice(raw16k, start: start, end: end)
+        }
+
+        // 在增强前底噪+门限与增强后底噪之间做双阈值滞回 VAD
+        let enhancedSorted = enhancedFrameDBs.filter { $0 > -85.0 }.sorted()
+        let enhFloor: Float
+        if enhancedSorted.isEmpty {
+            enhFloor = -50.0
+        } else {
+            let p = min(enhancedSorted.count - 1, max(0, Int(Double(enhancedSorted.count) * 0.14)))
+            enhFloor = min(max(enhancedSorted[p], -60.0), -26.0)
+        }
+
+        let onsetThreshold = max(enhFloor + 5.0, -34.0)
+        let holdThreshold = max(enhFloor + 2.2, -39.0)
+        let rawSoftFloor = noiseFloorDB + max(1.6, marginDB * 0.6)
+
+        var active = [Bool](repeating: false, count: frameCount)
+        var inSpeech = false
+        var hangoverRemaining = 0
+        let hangoverFrames = 32 // 320ms 尾音拖尾保护，防止气声尾字被截断
+
+        for f in 0..<frameCount {
+            let eDB = enhancedFrameDBs[f]
+            let rDB = rawFrameDBs[f]
+            let hasEnergy = inSpeech
+                ? (eDB > holdThreshold || rDB > rawSoftFloor)
+                : (eDB > onsetThreshold || rDB > noiseFloorDB + marginDB)
+
+            if hasEnergy {
+                inSpeech = true
+                hangoverRemaining = hangoverFrames
+                active[f] = true
+            } else if inSpeech && hangoverRemaining > 0 {
+                hangoverRemaining -= 1
+                active[f] = true
+            } else {
+                inSpeech = false
+                active[f] = false
+            }
+        }
+
+        // 合并间隔小于 0.55s 的相邻语音段
+        let minGapFrames = 55
+        var rawSpans: [(startFrame: Int, endFrame: Int)] = []
+        var spanStart: Int? = nil
+
+        for f in 0..<frameCount {
+            if active[f] {
+                if spanStart == nil { spanStart = f }
+            } else if let s = spanStart {
+                rawSpans.append((s, f))
+                spanStart = nil
+            }
+        }
+        if let s = spanStart {
+            rawSpans.append((s, frameCount))
+        }
+
+        var mergedSpans: [(startFrame: Int, endFrame: Int)] = []
+        for span in rawSpans {
+            if let last = mergedSpans.last, span.startFrame - last.endFrame <= minGapFrames {
+                mergedSpans[mergedSpans.count - 1].endFrame = span.endFrame
+            } else {
+                mergedSpans.append(span)
+            }
+        }
+
+        // 过滤极短杂音（< 0.32s），并按 <= 25s 在能量最低谷切分长独白以适配端侧稳态转写
+        let minDurationFrames = 32
+        let maxChunkFrames = 2500 // 25s
+        let preferredMinChunkFrames = 1400 // 14s
+
+        var finalSpans: [(startFrame: Int, endFrame: Int)] = []
+        for span in mergedSpans where (span.endFrame - span.startFrame) >= minDurationFrames {
+            var cursor = span.startFrame
+            while (span.endFrame - cursor) > maxChunkFrames {
+                let searchStart = min(span.endFrame - 1, cursor + preferredMinChunkFrames)
+                let searchEnd = min(span.endFrame - 1, cursor + maxChunkFrames)
+                var bestSplit = searchEnd
+                var minEnergy: Float = .greatestFiniteMagnitude
+                if searchStart < searchEnd {
+                    for f in searchStart...searchEnd {
+                        if enhancedFrameDBs[f] < minEnergy {
+                            minEnergy = enhancedFrameDBs[f]
+                            bestSplit = f
+                        }
+                    }
+                }
+                if bestSplit <= cursor + minDurationFrames {
+                    bestSplit = min(span.endFrame, cursor + maxChunkFrames)
+                }
+                finalSpans.append((cursor, bestSplit))
+                cursor = bestSplit
+            }
+            if (span.endFrame - cursor) >= minDurationFrames {
+                finalSpans.append((cursor, span.endFrame))
+            }
+        }
+
+        // 若整段录音全被判定静默但实际有声音，兜底切为一个完整片段以便端侧识别尝试
+        if finalSpans.isEmpty && frameCount >= 20 {
+            let chunkFrames = 2400
+            var cursor = 0
+            while cursor < frameCount {
+                let end = min(frameCount, cursor + chunkFrames)
+                if end - cursor >= 20 {
+                    finalSpans.append((cursor, end))
+                }
+                cursor = end
+            }
+        }
+
+        let hopSeconds = Double(hopSize) / sampleRate
+        let totalDuration = Double(enhanced16k.count) / sampleRate
+
+        return finalSpans.map { span in
+            let startT = Double(span.startFrame) * hopSeconds
+            let endT = min(totalDuration, Double(span.endFrame) * hopSeconds)
+            let sampleStart = min(raw16k.count - 1, max(0, span.startFrame * hopSize))
+            let sampleEnd = min(raw16k.count, max(sampleStart + 1, span.endFrame * hopSize))
+            let rDB = rmsDBSlice(raw16k, start: sampleStart, end: sampleEnd)
+            let eDB = rmsDBSlice(enhanced16k, start: sampleStart, end: sampleEnd)
+            let boostDB = max(0.0, eDB - rDB)
+            let isSoft = (rDB < -27.5 && boostDB >= 6.0) || rDB < -31.0
+
+            return VoiceSpeechSegment(
+                startTime: startT,
+                endTime: endT,
+                rawRMSDB: rDB,
+                enhancedRMSDB: eDB,
+                appliedBoostDB: boostDB,
+                isSoftVoice: isSoft
+            )
+        }
+    }
+
+    // MARK: - Audio I/O & Resampling
+
+    /// 读取任意可解码音频并转为单声道 Float32 PCM
+    static func loadMonoPCM(from url: URL, targetSampleRate: Double) throws -> [Float] {
+        guard let inputFile = try? AVAudioFile(forReading: url) else {
+            throw VoiceAudioEnhancerError.unreadableAudio
+        }
+        let sourceFormat = inputFile.processingFormat
+        guard sourceFormat.sampleRate > 0, sourceFormat.channelCount > 0 else {
+            throw VoiceAudioEnhancerError.unreadableAudio
+        }
+
+        if abs(sourceFormat.sampleRate - targetSampleRate) < 1.0 && sourceFormat.channelCount == 1 {
+            return try readAllMonoFrames(from: inputFile)
+        }
+
+        guard let targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: targetSampleRate,
+            channels: 1,
+            interleaved: false
+        ), let converter = AVAudioConverter(from: sourceFormat, to: targetFormat) else {
+            throw VoiceAudioEnhancerError.converterInitFailed
+        }
+
+        let readCapacity: AVAudioFrameCount = 8192
+        guard let inputBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: readCapacity) else {
+            throw VoiceAudioEnhancerError.converterInitFailed
+        }
+
+        let ratio = targetSampleRate / sourceFormat.sampleRate
+        let outCapacity = max(AVAudioFrameCount(8192), AVAudioFrameCount(Double(readCapacity) * ratio) + 512)
+        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCapacity) else {
+            throw VoiceAudioEnhancerError.converterInitFailed
+        }
+
+        let totalExpected = Int(Double(inputFile.length) * ratio) + 1024
+        var result: [Float] = []
+        result.reserveCapacity(max(0, totalExpected))
+
+        var reachedEOF = false
+        while true {
+            var convError: NSError?
+            let status = converter.convert(to: outputBuffer, error: &convError) { _, outStatus in
+                if reachedEOF {
+                    outStatus.pointee = .endOfStream
+                    return nil
+                }
+                do {
+                    inputBuffer.frameLength = 0
+                    try inputFile.read(into: inputBuffer, frameCount: readCapacity)
+                    if inputBuffer.frameLength == 0 {
+                        reachedEOF = true
+                        outStatus.pointee = .endOfStream
+                        return nil
+                    }
+                    outStatus.pointee = .haveData
+                    return inputBuffer
+                } catch {
+                    reachedEOF = true
+                    outStatus.pointee = .endOfStream
+                    return nil
+                }
+            }
+
+            if status == .error {
+                break
+            }
+
+            let count = Int(outputBuffer.frameLength)
+            if count > 0, let channelData = outputBuffer.floatChannelData?[0] {
+                result.append(contentsOf: UnsafeBufferPointer(start: channelData, count: count))
+            }
+            outputBuffer.frameLength = 0
+
+            if status == .endOfStream || ((reachedEOF || status == .inputRanDry) && count == 0) {
+                break
+            }
+        }
+
+        return result
+    }
+
+    static func writeM4A(samples: [Float], sampleRate: Double, to url: URL) throws {
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64_000
+        ]
+        try writeAudioFile(samples: samples, settings: settings, to: url)
+    }
+
+    static func writeWAV16k(samples: [Float], sampleRate: Double = 16000.0, to url: URL) throws {
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatLinearPCM),
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        try writeAudioFile(samples: samples, settings: settings, to: url)
+    }
+
+    private static func writeAudioFile(samples: [Float], settings: [String: Any], to url: URL) throws {
+        guard !samples.isEmpty else { throw VoiceAudioEnhancerError.emptyAudio }
+        if FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
+
+        guard let outFile = try? AVAudioFile(
+            forWriting: url,
+            settings: settings,
+            commonFormat: .pcmFormatFloat32,
+            interleaved: false
+        ) else {
+            throw VoiceAudioEnhancerError.writeFailed
+        }
+
+        let chunkSize = 8192
+        guard let buffer = AVAudioPCMBuffer(
+            pcmFormat: outFile.processingFormat,
+            frameCapacity: AVAudioFrameCount(chunkSize)
+        ) else {
+            throw VoiceAudioEnhancerError.writeFailed
+        }
+
+        var offset = 0
+        while offset < samples.count {
+            let count = min(chunkSize, samples.count - offset)
+            buffer.frameLength = AVAudioFrameCount(count)
+            if let dst = buffer.floatChannelData?[0] {
+                samples.withUnsafeBufferPointer { srcPtr in
+                    if let base = srcPtr.baseAddress {
+                        dst.update(from: base.advanced(by: offset), count: count)
+                    }
+                }
+            }
+            try outFile.write(from: buffer)
+            offset += count
+        }
+    }
+
+    // MARK: - Math & Filter Helpers
+
+    static func rmsDB(_ samples: [Float]) -> Float {
+        rmsDBSlice(samples, start: 0, end: samples.count)
+    }
+
+    static func rmsDBSlice(_ samples: [Float], start: Int, end: Int) -> Float {
+        let count = end - start
+        guard count > 0, start >= 0, end <= samples.count else { return -80.0 }
+        var rms: Float = 0.0
+        samples.withUnsafeBufferPointer { ptr in
+            if let base = ptr.baseAddress {
+                vDSP_rmsqv(base.advanced(by: start), 1, &rms, vDSP_Length(count))
+            }
+        }
+        return 20.0 * log10f(max(rms, 1e-5))
+    }
+
+    static func applySoftLimiter(_ samples: inout [Float], threshold: Float = 0.72, ceiling: Float = 0.92) {
+        let kneeRange = max(0.05, ceiling - threshold)
+        for i in samples.indices {
+            let x = samples[i]
+            let absX = abs(x)
+            if absX > threshold {
+                let sign: Float = x >= 0 ? 1.0 : -1.0
+                let excess = (absX - threshold) / kneeRange
+                let compressed = threshold + kneeRange * tanhf(excess)
+                samples[i] = sign * min(ceiling, compressed)
+            }
+        }
+    }
+
+    private static func makeVoiceBiquad(sampleRate: Double, params: VoiceDSPParameters) -> vDSP.Biquad<Float>? {
+        let hp = biquadHighPassCoefficients(
+            sampleRate: sampleRate,
+            frequency: min(params.highPassHz, sampleRate * 0.2),
+            q: 0.7071
+        )
+        let presenceFreq = min(params.presenceFreqHz, sampleRate * 0.42)
+        let presence = biquadPeakingCoefficients(
+            sampleRate: sampleRate,
+            frequency: presenceFreq,
+            q: params.presenceQ,
+            gainDB: params.presenceGainDB
+        )
+        return vDSP.Biquad(
+            coefficients: hp + presence,
+            channelCount: 1,
+            sectionCount: 2,
+            ofType: Float.self
+        )
+    }
+
+    private static func biquadHighPassCoefficients(sampleRate: Double, frequency: Double, q: Double) -> [Double] {
+        let w0 = 2.0 * Double.pi * frequency / sampleRate
+        let alpha = sin(w0) / (2.0 * q)
+        let cosW0 = cos(w0)
+        let a0 = 1.0 + alpha
+        return [
+            ((1.0 + cosW0) / 2.0) / a0,
+            (-(1.0 + cosW0)) / a0,
+            ((1.0 + cosW0) / 2.0) / a0,
+            (-2.0 * cosW0) / a0,
+            (1.0 - alpha) / a0
+        ]
+    }
+
+    private static func biquadPeakingCoefficients(sampleRate: Double, frequency: Double, q: Double, gainDB: Double) -> [Double] {
+        let a = pow(10.0, gainDB / 40.0)
+        let w0 = 2.0 * Double.pi * frequency / sampleRate
+        let alpha = sin(w0) / (2.0 * q)
+        let cosW0 = cos(w0)
+        let a0 = 1.0 + alpha / a
+        return [
+            (1.0 + alpha * a) / a0,
+            (-2.0 * cosW0) / a0,
+            (1.0 - alpha * a) / a0,
+            (-2.0 * cosW0) / a0,
+            (1.0 - alpha / a) / a0
+        ]
+    }
+
+    private static func readAllMonoFrames(from file: AVAudioFile) throws -> [Float] {
+        let format = file.processingFormat
+        let chunkSize: AVAudioFrameCount = 8192
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunkSize) else {
+            throw VoiceAudioEnhancerError.unreadableAudio
+        }
+        var output: [Float] = []
+        output.reserveCapacity(Int(file.length))
+        while true {
+            buffer.frameLength = 0
+            try file.read(into: buffer, frameCount: chunkSize)
+            let count = Int(buffer.frameLength)
+            if count == 0 { break }
+            if let ch = buffer.floatChannelData?[0] {
+                output.append(contentsOf: UnsafeBufferPointer(start: ch, count: count))
+            }
+        }
+        return output
+    }
+
+    private static func downsampleByIntegerOrLinear(_ samples: [Float], from sourceRate: Double, to targetRate: Double) -> [Float] {
+        guard !samples.isEmpty, sourceRate > 0, targetRate > 0 else { return [] }
+        if abs(sourceRate - targetRate) < 1.0 { return samples }
+        let step = sourceRate / targetRate
+        let outCount = max(1, Int(Double(samples.count) / step))
+        var result = [Float](repeating: 0.0, count: outCount)
+        for i in 0..<outCount {
+            let pos = Double(i) * step
+            let idx0 = min(samples.count - 1, Int(pos))
+            let idx1 = min(samples.count - 1, idx0 + 1)
+            let frac = Float(pos - Double(idx0))
+            result[i] = samples[idx0] * (1.0 - frac) + samples[idx1] * frac
+        }
+        return result
+    }
+}

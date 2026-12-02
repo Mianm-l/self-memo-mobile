@@ -4,6 +4,7 @@ private enum AppTab: Hashable {
     case today
     case feeding
     case medical
+    case voiceMemo
 }
 
 @main
@@ -11,6 +12,7 @@ struct MouseMemoApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var feedingStore = PetFeedingStore()
     @StateObject private var medicalStore = PetMedicalStore()
+    @StateObject private var voiceMemoStore = VoiceMemoStore()
     @State private var selectedTab: AppTab = .today
 
     var body: some Scene {
@@ -33,6 +35,12 @@ struct MouseMemoApp: App {
                         Label("宠物病史", systemImage: "cross.case.fill")
                     }
                     .tag(AppTab.medical)
+
+                VoiceMemoView(store: voiceMemoStore)
+                    .tabItem {
+                        Label("语音备忘", systemImage: "mic.fill")
+                    }
+                    .tag(AppTab.voiceMemo)
             }
             .onOpenURL { url in
                 handleIncomingURL(url)
@@ -49,6 +57,8 @@ struct MouseMemoApp: App {
         if url.isFileURL {
             if medicalStore.stageIncomingPDF(from: url) {
                 selectedTab = .medical
+            } else if voiceMemoStore.stageIncomingAudio(from: url) {
+                selectedTab = .voiceMemo
             }
             return
         }
@@ -64,6 +74,8 @@ struct MouseMemoApp: App {
                 feedingStore.selectPet(id: petUUID)
             }
             selectedTab = .feeding
+        } else if url.host == "voicememo" {
+            selectedTab = .voiceMemo
         }
     }
 }
