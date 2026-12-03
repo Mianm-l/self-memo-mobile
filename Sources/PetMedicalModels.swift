@@ -337,7 +337,7 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
 
         guard !normalized.isEmpty else { return (nil, nil) }
 
-        if let rangeRegex = try? NSRegularExpression(pattern: #"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:~|--|-)\s*(-?[0-9]+(?:\.[0-9]+)?)"#),
+        if let rangeRegex = try? NSRegularExpression(pattern: #"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:~|--|-|·|•|・)\s*(-?[0-9]+(?:\.[0-9]+)?)"#),
            let match = rangeRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
            let r1 = Range(match.range(at: 1), in: normalized),
            let r2 = Range(match.range(at: 2), in: normalized),

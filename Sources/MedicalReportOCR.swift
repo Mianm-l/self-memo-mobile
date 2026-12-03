@@ -294,57 +294,23 @@ enum MedicalReportOCR {
         return abs(sum) * 0.5
     }
 
-    /// 适度提亮折痕阴影、微调对比度并将低分辨率照片无损放大至 ~2600px，提升小字及彩色异常值识别率
+    /// 仅对低分辨率照片做温和 Lanczos 放大，避免锐化/强对比度滤镜破坏小字笔画与细短横线
     private static func enhanceImageForOCR(_ image: UIImage) -> UIImage {
         guard let cg = normalizedCGImage(from: image) else { return image }
         let w = CGFloat(cg.width)
         let h = CGFloat(cg.height)
         let longest = Swift.max(w, h)
-        guard longest >= 100 else { return image }
+        guard longest >= 100, longest < 2200 else { return image }
 
-        var current = CIImage(cgImage: cg)
-
-        if longest < 2500 {
-            let scale = Swift.min(2.4, 2600.0 / longest)
-            if scale > 1.08, let lanczos = CIFilter(name: "CILanczosScaleTransform") {
-                lanczos.setValue(current, forKey: kCIInputImageKey)
-                lanczos.setValue(scale, forKey: kCIInputScaleKey)
-                lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
-                if let out = lanczos.outputImage {
-                    current = out
-                }
-            }
+        let scale = Swift.min(2.2, 2400.0 / longest)
+        guard scale > 1.08, let lanczos = CIFilter(name: "CILanczosScaleTransform") else {
+            return image
         }
-
-        if let shadowFilter = CIFilter(name: "CIHighlightShadowAdjust") {
-            shadowFilter.setValue(current, forKey: kCIInputImageKey)
-            shadowFilter.setValue(0.25, forKey: "inputShadowAmount")
-            shadowFilter.setValue(1.0, forKey: "inputHighlightAmount")
-            if let out = shadowFilter.outputImage {
-                current = out
-            }
-        }
-
-        if let colorFilter = CIFilter(name: "CIColorControls") {
-            colorFilter.setValue(current, forKey: kCIInputImageKey)
-            colorFilter.setValue(1.08, forKey: kCIInputContrastKey)
-            colorFilter.setValue(0.01, forKey: kCIInputBrightnessKey)
-            colorFilter.setValue(1.0, forKey: kCIInputSaturationKey)
-            if let out = colorFilter.outputImage {
-                current = out
-            }
-        }
-
-        if let sharpen = CIFilter(name: "CIUnsharpMask") {
-            sharpen.setValue(current, forKey: kCIInputImageKey)
-            sharpen.setValue(1.0, forKey: kCIInputRadiusKey)
-            sharpen.setValue(0.35, forKey: kCIInputIntensityKey)
-            if let out = sharpen.outputImage {
-                current = out
-            }
-        }
-
-        guard let outCG = sharedCIContext.createCGImage(current, from: current.extent) else {
+        lanczos.setValue(CIImage(cgImage: cg), forKey: kCIInputImageKey)
+        lanczos.setValue(scale, forKey: kCIInputScaleKey)
+        lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
+        guard let out = lanczos.outputImage,
+              let outCG = sharedCIContext.createCGImage(out, from: out.extent) else {
             return image
         }
         return UIImage(cgImage: outCG, scale: 1.0, orientation: .up)
@@ -402,7 +368,11 @@ enum MedicalReportOCR {
             "10^9/L", "10^12/L", "fL", "pg", "g/L", "g/dL", "mg/L", "U/L", "mmol/L", "umol/L", "nmol/L",
             "μg/dL", "ug/dL", "mOsm/L", "mmHg",
             "海之大宠物医院", "世贸总院", "化学发光免疫检测报告单", "血气报告单", "皮肤刮片镜检",
-            "犬皮质醇", "马拉色真菌", "中性粒细胞", "巨噬细胞", "上皮细胞"
+            "犬皮质醇", "马拉色真菌", "中性粒细胞", "巨噬细胞", "上皮细胞",
+            "白细胞数目", "中性粒细胞数目", "淋巴细胞数目", "单核细胞数目", "嗜酸性粒细胞数目", "嗜碱性粒细胞数目",
+            "中性粒细胞百分比", "淋巴细胞百分比", "单核细胞百分比", "嗜酸性粒细胞百分比", "嗜碱性粒细胞百分比",
+            "红细胞数目", "血红蛋白", "红细胞压积", "平均红细胞体积", "平均红细胞血红蛋白含量", "平均红细胞血红蛋白浓度",
+            "红细胞分布宽度变异系数", "红细胞分布宽度标准差", "血小板数目", "平均血小板体积", "血小板分布宽度", "血小板压积"
         ]
         // 52 项血常规表格行高较小，降低最小高度阈值避免漏行
         request.minimumTextHeight = minimumTextHeight
@@ -477,7 +447,8 @@ enum MedicalReportOCR {
         bands.append((Swift.max(0.0, 1.0 - targetSpan), 1.0))
 
         var stripBoxes: [TextBox] = []
-        let useLanguageCorrection = !isTableDensePage
+        // 保持语言校正开启，避免中文项目名退化为繁体/形近错字（英文代号与单位由 customWords 保护）
+        let useLanguageCorrection = true
         for (bandIdx, band) in bands.enumerated() {
             let cgTop = Int(((1.0 - band.maxY) * CGFloat(imgH)).rounded(.down))
             let cgBottom = Int(((1.0 - band.minY) * CGFloat(imgH)).rounded(.up))
@@ -525,8 +496,8 @@ enum MedicalReportOCR {
         }
 
         guard !stripBoxes.isEmpty else { return baseBoxes }
-        // 高分辨率切片放前优先，再用全页扫描补充条带边缘未覆盖文本
-        return deduplicateOverlappingBoxes(stripBoxes + baseBoxes)
+        // 以全页扫描为基准，再用高倍切片补充遗漏或置信度/结构质量更高的框
+        return deduplicateOverlappingBoxes(baseBoxes + stripBoxes)
     }
 
     private static func medicalKeywordScore(boxes: [TextBox]) -> Int {
@@ -742,19 +713,34 @@ enum MedicalReportOCR {
         if existCompact.contains(candCompact) && existCompact.count > candCompact.count + 1 {
             return false
         }
-        if candidate.isStrip != existing.isStrip {
-            // 高倍切片在等长或更完整时优先于全页缩图，但绝不用较短残框覆盖完整框
-            if candidate.isStrip && candCompact.count >= existCompact.count && candidate.confidence + 0.05 >= existing.confidence {
-                return true
-            }
-            if existing.isStrip && existCompact.count >= candCompact.count && existing.confidence + 0.05 >= candidate.confidence {
-                return false
-            }
+        let candQuality = ocrTextQualityScore(candidate.normalized)
+        let existQuality = ocrTextQualityScore(existing.normalized)
+        if candQuality != existQuality {
+            return candQuality > existQuality
         }
         if abs(candidate.confidence - existing.confidence) >= 0.05 {
             return candidate.confidence > existing.confidence
         }
+        if candidate.isStrip != existing.isStrip {
+            if candidate.isStrip && candCompact.count >= existCompact.count {
+                return true
+            }
+            if existing.isStrip && existCompact.count >= candCompact.count {
+                return false
+            }
+        }
         return candidate.normalized.count > existing.normalized.count
+    }
+
+    private static func ocrTextQualityScore(_ text: String) -> Int {
+        var score = 0
+        if parseUnitToken(text) != nil { score += 3 }
+        if isReferenceRangeToken(text) { score += 3 }
+        let domainTerms = ["白细胞", "中性粒细胞", "淋巴细胞", "单核细胞", "嗜酸", "嗜碱", "红细胞", "血红蛋白", "血小板", "结果", "单位", "参考", "WBC", "RBC", "PLT", "Neu#", "Lym#", "Mon#", "Eos#", "Bas#"]
+        if domainTerms.contains(where: { text.localizedCaseInsensitiveContains($0) }) {
+            score += 2
+        }
+        return score
     }
 
     private static func childCoverageRatio(_ child: CGRect, in parent: CGRect) -> CGFloat {
@@ -1652,106 +1638,179 @@ enum MedicalReportOCR {
         }
     }
 
+    private struct ParsedRowWithPositions {
+        let item: LabIndicatorItem
+        let resultMidX: CGFloat?
+        let unitMidX: CGFloat?
+        let refMidX: CGFloat?
+    }
+
     private static func parseLabTables(from pageRowsList: [[VisualRow]]) -> [LabIndicatorItem] {
         var collected: [LabIndicatorItem] = []
         var seenKeys = Set<String>()
 
         for pageRows in pageRowsList {
-            var columns = TableColumns()
-            var currentSection = ""
-            var inTable = false
-            var reachedFooterOrChart = false
-            var lastItemRowY: CGFloat? = nil
+            let pass1 = parseLabTablePage(pageRows, overrideColumns: nil)
+            var finalItems = pass1.items
 
-            for row in pageRows {
-                let rowText = row.joinedText
-
-                // 遇到图表区、临床意义/提示正文、页脚时终止本页表格扫描
-                if rowText.contains("结果说明")
-                    || rowText.contains("临床意义")
-                    || rowText.contains("临床诊断提示")
-                    || rowText.contains("腹部超声可见")
-                    || rowText.contains("检查印象")
-                    || rowText.contains("检查所见")
-                    || rowText.contains("镜检可见")
-                    || rowText.contains("镜检所见")
-                    || rowText.contains("PLT-RBC")
-                    || rowText.contains("此报告仅对此样本负责")
-                    || rowText.contains("本检测结果仅对本样本负责")
-                    || rowText.contains("此化验报告仅对当前样本负责")
-                    || rowText.contains("仅供临床医生参考")
-                    || (rowText.contains("LAS") && (rowText.contains("DIFF") || collected.count >= 5))
-                    || rowText.range(of: #"^图\s*\d+\s*:"#, options: .regularExpression) != nil
-                    || rowText.range(of: #"^\[[A-Za-z0-9#%/\-]{2,14}\]$"#, options: .regularExpression) != nil
-                    || (collected.count >= 5 && rowText.range(of: #"^(?:WBC|RBC|PLT|MAS|DIFF)$"#, options: .regularExpression) != nil)
-                    || (collected.count >= 5 && rowText.range(of: #"^[\u{4e00}-\u{9fff}]{2,10}(?:增加|减少|增多|减低|升高|降低|聚集|核左移)$"#, options: .regularExpression) != nil) {
-                    reachedFooterOrChart = true
-                }
-                if reachedFooterOrChart { continue }
-
-                // 跳过细胞形态图页的统计摘要行（如 "个数:36个/378张"）
-                if rowText.contains("个数:") || (rowText.contains("张") && rowText.contains("浓度:")) {
-                    continue
-                }
-                // 跳过明显的曲线图坐标刻度行（如 "0 200 400 600 799" 或 "0 10 20 30 fL"）
-                if isChartAxisTickRow(row) {
-                    continue
-                }
-
-                // 检测表头行，定位各列 X 坐标锚点
-                if isTableHeaderRow(rowText) {
-                    inTable = true
-                    columns = detectTableColumns(in: row)
-                    continue
-                }
-
-                // 尚未碰到表头但该行已经具备明显检验指标格式（例如裁剪拍到表格中间）
-                if !inTable && !looksLikeLabRow(rowText) {
-                    continue
-                }
-
-                // 处理两行换行的英文副标题（如 "犬皮质醇" 下一行左列紧跟 "Canine Cortisol"）
-                if inTable,
-                   !collected.isEmpty,
-                   let prevY = lastItemRowY,
-                   abs(prevY - row.midY) <= 0.055,
-                   !rowText.containsAnyDigit,
-                   countCJKCharacters(in: rowText) == 0,
-                   row.boxes.allSatisfy({ $0.box.maxX < (columns.resultX ?? 0.48) }) {
-                    let cleanSub = rowText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if cleanSub.count >= 2 && cleanSub.count <= 32 && cleanSub.rangeOfCharacter(from: .letters) != nil {
-                        var lastItem = collected[collected.count - 1]
-                        if lastItem.code.isEmpty {
-                            let resolvedCode = LabIndicatorCatalog.canonicalCode(code: cleanSub, name: lastItem.name)
-                            lastItem.code = resolvedCode.isEmpty ? cleanSub : resolvedCode
-                            lastItem.canonicalCode = LabIndicatorCatalog.canonicalCode(code: lastItem.code, name: lastItem.name)
-                            collected[collected.count - 1] = lastItem
-                        }
-                        continue
+            // 若表头缺失或部分列（如 "结果"）被漏识，从已锚定参考/单位的行中反推各列中位数 X 坐标再二遍纠偏
+            let needsRefinement = pass1.headerColumns.resultX == nil || pass1.headerColumns.refX == nil || pass1.headerColumns.unitX == nil
+            if needsRefinement || pass1.resultXSamples.count >= 4 {
+                var refined = pass1.headerColumns
+                if refined.resultX == nil || pass1.resultXSamples.count >= 4 {
+                    if let medResult = medianCGFloat(pass1.resultXSamples) {
+                        refined.resultX = medResult
                     }
                 }
+                if refined.unitX == nil, let medUnit = medianCGFloat(pass1.unitXSamples) {
+                    refined.unitX = medUnit
+                }
+                if refined.refX == nil, let medRef = medianCGFloat(pass1.refXSamples) {
+                    refined.refX = medRef
+                }
+                let pass2 = parseLabTablePage(pageRows, overrideColumns: refined)
+                if pass2.items.count >= pass1.items.count {
+                    finalItems = pass2.items
+                }
+            }
 
-                if let parsed = parseSingleLabRow(row, columns: columns, activeSection: &currentSection) {
-                    let prefixPart = parsed.indexPrefix.isEmpty ? "" : "\(parsed.indexPrefix)|"
-                    let dedupKey = "\(prefixPart)\(parsed.code.lowercased())|\(parsed.name)|\(parsed.valueText)"
-                    if seenKeys.insert(dedupKey).inserted {
-                        collected.append(parsed)
-                        lastItemRowY = row.midY
-                    }
+            for item in finalItems {
+                let prefixPart = item.indexPrefix.isEmpty ? "" : "\(item.indexPrefix)|"
+                let dedupKey = "\(prefixPart)\(item.code.lowercased())|\(item.name)|\(item.valueText)"
+                if seenKeys.insert(dedupKey).inserted {
+                    collected.append(item)
                 }
             }
         }
         return collected
     }
 
+    private static func medianCGFloat(_ values: [CGFloat]) -> CGFloat? {
+        guard !values.isEmpty else { return nil }
+        let sorted = values.sorted()
+        return sorted[sorted.count / 2]
+    }
+
+    private static func parseLabTablePage(
+        _ pageRows: [VisualRow],
+        overrideColumns: TableColumns?
+    ) -> (items: [LabIndicatorItem], headerColumns: TableColumns, resultXSamples: [CGFloat], unitXSamples: [CGFloat], refXSamples: [CGFloat]) {
+        var collected: [LabIndicatorItem] = []
+        var seenKeys = Set<String>()
+        var columns = overrideColumns ?? TableColumns()
+        var headerColumns = TableColumns()
+        var resultXSamples: [CGFloat] = []
+        var unitXSamples: [CGFloat] = []
+        var refXSamples: [CGFloat] = []
+        var currentSection = ""
+        var inTable = false
+        var reachedFooterOrChart = false
+        var lastItemRowY: CGFloat? = nil
+
+        for row in pageRows {
+            let rowText = row.joinedText
+
+            // 遇到图表区、临床意义/提示正文、页脚时终止本页表格扫描
+            if rowText.contains("结果说明")
+                || rowText.contains("临床意义")
+                || rowText.contains("临床诊断提示")
+                || rowText.contains("腹部超声可见")
+                || rowText.contains("检查印象")
+                || rowText.contains("检查所见")
+                || rowText.contains("镜检可见")
+                || rowText.contains("镜检所见")
+                || rowText.contains("PLT-RBC")
+                || rowText.contains("此报告仅对此样本负责")
+                || rowText.contains("本检测结果仅对本样本负责")
+                || rowText.contains("此化验报告仅对当前样本负责")
+                || rowText.contains("仅供临床医生参考")
+                || (rowText.contains("LAS") && (rowText.contains("DIFF") || collected.count >= 5))
+                || rowText.range(of: #"^图\s*\d+\s*:"#, options: .regularExpression) != nil
+                || rowText.range(of: #"^\[[A-Za-z0-9#%/\-]{2,14}\]$"#, options: .regularExpression) != nil
+                || (collected.count >= 5 && rowText.range(of: #"^(?:WBC|RBC|PLT|MAS|DIFF)$"#, options: .regularExpression) != nil)
+                || (collected.count >= 5 && rowText.range(of: #"^[\u{4e00}-\u{9fff}]{2,10}(?:增加|减少|增多|减低|升高|降低|聚集|核左移)$"#, options: .regularExpression) != nil) {
+                reachedFooterOrChart = true
+            }
+            if reachedFooterOrChart { continue }
+
+            // 跳过细胞形态图页的统计摘要行（如 "个数:36个/378张"）
+            if rowText.contains("个数:") || (rowText.contains("张") && rowText.contains("浓度:")) {
+                continue
+            }
+            // 跳过明显的曲线图坐标刻度行（如 "0 200 400 600 799" 或 "0 10 20 30 fL"）
+            if isChartAxisTickRow(row) {
+                continue
+            }
+
+            // 检测表头行，定位各列 X 坐标锚点
+            if isTableHeaderRow(rowText) {
+                inTable = true
+                headerColumns = detectTableColumns(in: row)
+                if let overrideColumns {
+                    columns = TableColumns(
+                        resultX: overrideColumns.resultX ?? headerColumns.resultX,
+                        unitX: overrideColumns.unitX ?? headerColumns.unitX,
+                        refX: overrideColumns.refX ?? headerColumns.refX,
+                        conclusionX: overrideColumns.conclusionX ?? headerColumns.conclusionX
+                    )
+                } else {
+                    columns = headerColumns
+                }
+                continue
+            }
+
+            // 尚未碰到表头但该行已经具备明显检验指标格式（例如裁剪拍到表格中间）
+            if !inTable && !looksLikeLabRow(rowText) {
+                continue
+            }
+
+            // 处理两行换行的英文副标题（如 "犬皮质醇" 下一行左列紧跟 "Canine Cortisol"）
+            if inTable,
+               !collected.isEmpty,
+               let prevY = lastItemRowY,
+               abs(prevY - row.midY) <= 0.055,
+               !rowText.containsAnyDigit,
+               countCJKCharacters(in: rowText) == 0,
+               row.boxes.allSatisfy({ $0.box.maxX < (columns.resultX ?? 0.48) }) {
+                let cleanSub = rowText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleanSub.count >= 2 && cleanSub.count <= 32 && cleanSub.rangeOfCharacter(from: .letters) != nil {
+                    var lastItem = collected[collected.count - 1]
+                    if lastItem.code.isEmpty {
+                        let resolvedCode = LabIndicatorCatalog.canonicalCode(code: cleanSub, name: lastItem.name)
+                        lastItem.code = resolvedCode.isEmpty ? cleanSub : resolvedCode
+                        lastItem.canonicalCode = LabIndicatorCatalog.canonicalCode(code: lastItem.code, name: lastItem.name)
+                        collected[collected.count - 1] = lastItem
+                    }
+                    continue
+                }
+            }
+
+            if let parsed = parseSingleLabRow(row, columns: columns, activeSection: &currentSection) {
+                let prefixPart = parsed.item.indexPrefix.isEmpty ? "" : "\(parsed.item.indexPrefix)|"
+                let dedupKey = "\(prefixPart)\(parsed.item.code.lowercased())|\(parsed.item.name)|\(parsed.item.valueText)"
+                if seenKeys.insert(dedupKey).inserted {
+                    collected.append(parsed.item)
+                    lastItemRowY = row.midY
+                    if let rx = parsed.resultMidX, (parsed.unitMidX != nil || parsed.refMidX != nil) {
+                        resultXSamples.append(rx)
+                    }
+                    if let ux = parsed.unitMidX { unitXSamples.append(ux) }
+                    if let rfx = parsed.refMidX { refXSamples.append(rfx) }
+                }
+            }
+        }
+        return (collected, headerColumns, resultXSamples, unitXSamples, refXSamples)
+    }
+
     private static func isTableHeaderRow(_ text: String) -> Bool {
         if text.contains(":") || text.contains("：") { return false }
         let markers = [
             "检验项目", "项目名称", "检测项目", "检查项目", "项目中文名", "中文参数名", "参数", "项目",
-            "测定结果", "检测结果", "结果值", "结果", "单位", "参考范围", "参考值", "参考区间", "参考", "结论"
+            "测定结果", "检测结果", "结果值", "结果", "结呆", "单位", "单住", "参考范围", "参考值", "参考区间", "参考", "参专", "结论"
         ]
         let hits = markers.filter { text.contains($0) }.count
-        let hasValueOrRef = text.contains("结果") || text.contains("测定值") || text.contains("参考") || text.contains("单位")
+        let hasValueOrRef = text.contains("结果") || text.contains("结呆") || text.contains("测定值")
+            || text.contains("参考") || text.contains("参专") || text.contains("单位") || text.contains("单住")
         return hits >= 2 && hasValueOrRef
     }
 
@@ -1782,11 +1841,11 @@ enum MedicalReportOCR {
             }
 
             for (t, midX) in tokenPositions {
-                if (t.contains("结果") || t.contains("测定值")) && cols.resultX == nil {
+                if (t.contains("结果") || t.contains("结呆") || t.contains("测定值")) && cols.resultX == nil {
                     cols.resultX = midX
-                } else if t.contains("单位") && cols.unitX == nil {
+                } else if (t.contains("单位") || t.contains("单住")) && cols.unitX == nil {
                     cols.unitX = midX
-                } else if t.contains("参考") && cols.refX == nil {
+                } else if (t.contains("参考") || t.contains("参专")) && cols.refX == nil {
                     cols.refX = midX
                 } else if (t.contains("结论") || t.contains("提示") || t.contains("标志")) && cols.conclusionX == nil {
                     cols.conclusionX = midX
@@ -1816,7 +1875,7 @@ enum MedicalReportOCR {
         _ row: VisualRow,
         columns: TableColumns,
         activeSection: inout String
-    ) -> LabIndicatorItem? {
+    ) -> ParsedRowWithPositions? {
         // 排除表头残留、页脚元数据与长句解释
         let joined = row.joinedText
         let ignoredMarkers = [
@@ -1854,7 +1913,7 @@ enum MedicalReportOCR {
                 }
             }
         }
-        tokens = coalesceRowTokens(tokens)
+        tokens = coalesceRowTokens(tokens, refX: columns.refX)
         guard tokens.count >= 2 else { return nil }
 
         // 1. 提取参考范围 token（从右往左找最匹配的区间，避免把项目序号 "1-2" 误当成参考范围）
@@ -1892,14 +1951,17 @@ enum MedicalReportOCR {
             }
         }
 
-        // 3. 提取结果值 token（位于名称之后、参考范围之前的数值或定性结果）
+        // 3. 提取结果值 token（位于名称之后、单位/参考范围之前的数值或定性结果）
         var valueIndex: Int? = nil
         var valueText = ""
         var inlineArrowHint = ""
 
+        let valueUpperBound = (!columns.unitAfterRef && unitIndex != nil)
+            ? Swift.min(searchUpperBound, unitIndex!)
+            : searchUpperBound
         var valueCandidates: [(index: Int, text: String, arrowHint: String, dist: CGFloat)] = []
         let rightGraphCutoff = Swift.max(columns.refX ?? 0.72, 0.78)
-        for idx in 1..<searchUpperBound {
+        for idx in 1..<valueUpperBound {
             if idx == unitIndex { continue }
             let t = tokens[idx].text
             // 跳过最右侧条形图格内被误识为 "0"/"1" 的噪声字符
@@ -1911,7 +1973,7 @@ enum MedicalReportOCR {
             }
             if isResultValueToken(t) {
                 let norm = normalizeResultValueAndHint(t)
-                let dist = columns.resultX.map { abs(tokens[idx].midX - $0) } ?? CGFloat(searchUpperBound - idx)
+                let dist = columns.resultX.map { abs(tokens[idx].midX - $0) } ?? CGFloat(valueUpperBound - idx)
                 valueCandidates.append((idx, norm.value, norm.arrowHint, dist))
             }
         }
@@ -1967,7 +2029,9 @@ enum MedicalReportOCR {
         guard !combinedName.isEmpty, combinedName.count <= 64 else { return nil }
         if combinedName.hasPrefix("图") && combinedName.contains(":") { return nil }
 
-        let nameParts = parseItemNameAndCode(from: nameTokens)
+        let rawNameParts = parseItemNameAndCode(from: nameTokens)
+        let repaired = repairIndicatorCodeAndName(code: rawNameParts.code, name: rawNameParts.name, unit: unitText)
+        let nameParts = (indexPrefix: rawNameParts.indexPrefix, code: repaired.code, name: repaired.name)
         guard !nameParts.name.isEmpty || !nameParts.code.isEmpty else { return nil }
 
         // 更新分组（如 "1.白细胞数(WBC)" -> "白细胞"；"2.红细胞数(RBC)" -> "红细胞"）
@@ -2005,7 +2069,7 @@ enum MedicalReportOCR {
             hintText: combinedHint
         )
 
-        return LabIndicatorItem(
+        let item = LabIndicatorItem(
             indexPrefix: nameParts.indexPrefix,
             code: nameParts.code,
             name: nameParts.name,
@@ -2019,14 +2083,64 @@ enum MedicalReportOCR {
             flag: evaluatedFlag,
             conclusion: conclusionText
         )
+        return ParsedRowWithPositions(
+            item: item,
+            resultMidX: valueIndex.map { tokens[$0].midX },
+            unitMidX: unitIndex.map { tokens[$0].midX },
+            refMidX: refIndex.map { tokens[$0].midX }
+        )
     }
 
-    /// 合并同一行内被 Vision 框拆开的参考区间（如 "6.00" "-" "17.00"）、"基础值"+"1-6"、数字+箭头、比较符+数字及拆散单位
-    private static func coalesceRowTokens(_ input: [(text: String, midX: CGFloat)]) -> [(text: String, midX: CGFloat)] {
+    private static func repairIndicatorCodeAndName(code: String, name: String, unit: String) -> (code: String, name: String) {
+        var fixedCode = code
+        var fixedName = name
+        let upperCode = code.uppercased()
+
+        let directCodeMap: [String: String] = [
+            "WEC": "WBC",
+            "NETS": "Neu#",
+            "EOSF": "Eos#",
+            "BAS素": "Bas#"
+        ]
+        if let mapped = directCodeMap[upperCode] {
+            fixedCode = mapped
+        } else if upperCode == "MORE" && (unit == "10^9/L" || fixedName.contains("单核")) {
+            fixedCode = "Mon#"
+        } else if fixedName.contains("嗜碱") && (upperCode == "BAS" || fixedName.contains("Bas素")) {
+            fixedCode = "Bas#"
+            fixedName = fixedName.replacingOccurrences(of: "Bas素", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if (fixedCode.isEmpty || fixedCode == "#") && (fixedName.contains("淋巴") || fixedName.contains("巴维")) && (unit == "10^9/L" || fixedName.contains("数目")) {
+            fixedCode = "Lym#"
+            fixedName = fixedName.replacingOccurrences(of: "#", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let garbledMarkers = ["维美", "数苷", "乾网", "抛数", "细施", "数甘", "嗜酸桂", "#巴", "数自", "维胞", "博性"]
+        if garbledMarkers.contains(where: { fixedName.contains($0) }) {
+            let standardNames: [String: String] = [
+                "WBC": "白细胞数目",
+                "NEU#": "中性粒细胞数目",
+                "LYM#": "淋巴细胞数目",
+                "MON#": "单核细胞数目",
+                "EOS#": "嗜酸性粒细胞数目",
+                "BAS#": "嗜碱性粒细胞数目",
+                "EOS%": "嗜酸性粒细胞百分比"
+            ]
+            if let std = standardNames[fixedCode.uppercased()] {
+                fixedName = std
+            }
+        }
+        return (fixedCode, fixedName)
+    }
+
+    /// 合并同一行内被 Vision 框拆开的参考区间（如 "6.00" "-" "17.00"、"6.00" "·" "17.00" 或短横丢失的 "6.00" "17.00"）、"基础值"+"1-6"、数字+箭头、比较符+数字及拆散单位
+    private static func coalesceRowTokens(
+        _ input: [(text: String, midX: CGFloat)],
+        refX: CGFloat? = nil
+    ) -> [(text: String, midX: CGFloat)] {
         guard input.count >= 2 else { return input }
         var result: [(text: String, midX: CGFloat)] = []
         var i = 0
-        let rangeSeps: Set<String> = ["-", "~", "～", "—", "–", "−", "－"]
+        let rangeSeps: Set<String> = ["-", "~", "～", "—", "–", "−", "－", "·", "•", "・", "‧"]
         let comparators: Set<String> = ["<", "<=", ">", ">=", "≤", "≥"]
         let refPrefixes: Set<String> = ["基础值", "正常值", "参考值", "参考区间"]
 
@@ -2037,7 +2151,7 @@ enum MedicalReportOCR {
         while i < input.count {
             let cur = input[i]
 
-            // 1. "6.00" + "-" + "17.00" 或 "-5.0" + "~" + "0.0"
+            // 1. "6.00" + "-"/"·" + "17.00" 或 "-5.0" + "~" + "0.0"
             if i + 2 < input.count,
                isSimpleNumber(cur.text),
                rangeSeps.contains(input[i + 1].text),
@@ -2049,9 +2163,9 @@ enum MedicalReportOCR {
                 continue
             }
 
-            // 2. "6.00-" + "17.00"
+            // 2. "6.00-" / "6.00·" + "17.00"
             if i + 1 < input.count,
-               cur.text.range(of: #"^-?\d+(?:\.\d+)?[-~～—–−－]$"#, options: .regularExpression) != nil,
+               cur.text.range(of: #"^-?\d+(?:\.\d+)?[-~～—–−－·•・‧]$"#, options: .regularExpression) != nil,
                isSimpleNumber(input[i + 1].text) {
                 let base = String(cur.text.dropLast())
                 let sep = (base.hasPrefix("-") || input[i + 1].text.hasPrefix("-")) ? "~" : "-"
@@ -2061,7 +2175,19 @@ enum MedicalReportOCR {
                 continue
             }
 
-            // 3. "基础值" + "1-6"
+            // 3. "6.00" + "·17.00"
+            if i + 1 < input.count,
+               isSimpleNumber(cur.text),
+               input[i + 1].text.range(of: #"^[·•・‧~～—–−－]-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
+                let upper = String(input[i + 1].text.dropFirst())
+                let sep = (cur.text.hasPrefix("-") || upper.hasPrefix("-")) ? "~" : "-"
+                let mid = (cur.midX + input[i + 1].midX) * 0.5
+                result.append(("\(cur.text)\(sep)\(upper)", mid))
+                i += 2
+                continue
+            }
+
+            // 4. "基础值" + "1-6"
             if i + 1 < input.count,
                refPrefixes.contains(cur.text),
                isReferenceRangeToken(input[i + 1].text) {
@@ -2071,7 +2197,7 @@ enum MedicalReportOCR {
                 continue
             }
 
-            // 4. "<" + "10"
+            // 5. "<" + "10"
             if i + 1 < input.count,
                comparators.contains(cur.text),
                isSimpleNumber(input[i + 1].text) {
@@ -2081,7 +2207,7 @@ enum MedicalReportOCR {
                 continue
             }
 
-            // 5. "3.00" + "↑" / "↓"
+            // 6. "3.00" + "↑" / "↓"
             if i + 1 < input.count,
                isSimpleNumber(cur.text),
                (input[i + 1].text == "↑" || input[i + 1].text == "↓") {
@@ -2090,9 +2216,11 @@ enum MedicalReportOCR {
                 continue
             }
 
-            // 6. 被拆开的单位（如 "10^9" + "/L" 或 "mOsm" + "/L"）
+            // 7. 被拆开的单位（如 "10" + "9/"、"10" + "'91"、"10^9" + "/L"、"mOsm" + "/L"）
             if i + 1 < input.count,
-               input[i + 1].text.hasPrefix("/"),
+               (input[i + 1].text.hasPrefix("/")
+                || cur.text == "10"
+                || cur.text.uppercased() == "TO"),
                let combinedUnit = parseUnitToken(cur.text + input[i + 1].text) {
                 let mid = (cur.midX + input[i + 1].midX) * 0.5
                 result.append((combinedUnit, mid))
@@ -2100,16 +2228,38 @@ enum MedicalReportOCR {
                 continue
             }
 
-            // 7. "6.00" + "-17.00"（仅当已有前序结果数且处于右侧参考区）
+            // 8. "6.00" + "-17.00"（仅当已有前序结果数且处于右侧参考区）
             if i + 1 < input.count,
                !cur.text.hasPrefix("-"),
                isSimpleNumber(cur.text),
                input[i + 1].text.range(of: #"^-\d+(?:\.\d+)?$"#, options: .regularExpression) != nil,
-               result.contains(where: { isResultValueToken($0.text) }) {
+               result.dropFirst().contains(where: { isResultValueToken($0.text) }) {
                 let mid = (cur.midX + input[i + 1].midX) * 0.5
                 result.append(("\(cur.text)\(input[i + 1].text)", mid))
                 i += 2
                 continue
+            }
+
+            // 9. 参考区间短横 "-" 被漏识时，恢复行尾一对升序数字 ["6.00", "17.00"] -> "6.00-17.00"
+            if i + 1 < input.count,
+               isSimpleNumber(cur.text),
+               isSimpleNumber(input[i + 1].text),
+               let low = Double(cur.text),
+               let high = Double(input[i + 1].text),
+               low <= high,
+               abs(input[i + 1].midX - cur.midX) <= 0.22,
+               !(input[i + 1].text == "1" && input[i + 1].midX > 0.76),
+               result.dropFirst().contains(where: { isResultValueToken($0.text) || parseUnitToken($0.text) != nil }) {
+                let trailingOk = (i + 2 == input.count)
+                    || (i + 2 < input.count && (parseUnitToken(input[i + 2].text) != nil || isRightBarNoiseToken(input[i + 2].text)))
+                let nearRefColumn = refX.map { cur.midX >= $0 - 0.14 } ?? true
+                if trailingOk && nearRefColumn {
+                    let sep = (low < 0 || high < 0) ? "~" : "-"
+                    let mid = (cur.midX + input[i + 1].midX) * 0.5
+                    result.append(("\(cur.text)\(sep)\(input[i + 1].text)", mid))
+                    i += 2
+                    continue
+                }
             }
 
             result.append(cur)
@@ -2122,10 +2272,10 @@ enum MedicalReportOCR {
         var working = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working.isEmpty else { return [] }
 
-        // 1. 先聚合可能被空格拆散的参考区间、比较符与单位（保留负号语义）
+        // 1. 先聚合可能被空格拆散的参考区间、比较符与单位（保留负号语义，并将误识为 "·"/"•" 的区间分隔符恢复为 "-"）
         let compactPatterns: [(String, String)] = [
             (#"(\d)\s*[~～—–−－]\s*(-?\d)"#, "$1~$2"),
-            (#"(\d)\s*-\s*(\d)"#, "$1-$2"),
+            (#"(\d)\s*[-·•・‧]\s*(\d)"#, "$1-$2"),
             (#"([<>≤≥]=?)\s*(-?\d)"#, "$1$2"),
             (#"(10\^\d+)\s*/\s*([Ll])"#, "$1/$2"),
             (#"(mg|ug|μg|ng|pg|g|mmol|umol|μmol|nmol|pmol|IU|U|mIU|μIU|uIU|K|M|mOsm)\s*/\s*(L|dL|mL|uL|μL|kg)"#, "$1/$2")
@@ -2307,6 +2457,10 @@ enum MedicalReportOCR {
             .replacingOccurrences(of: "～", with: "~")
             .replacingOccurrences(of: "—", with: "~")
             .replacingOccurrences(of: "–", with: "~")
+            .replacingOccurrences(of: "·", with: "~")
+            .replacingOccurrences(of: "•", with: "~")
+            .replacingOccurrences(of: "・", with: "~")
+            .replacingOccurrences(of: "‧", with: "~")
             .replacingOccurrences(of: "−", with: "-")
             .replacingOccurrences(of: "－", with: "-")
             .replacingOccurrences(of: " ", with: "")
@@ -2386,6 +2540,19 @@ enum MedicalReportOCR {
             if s == old || s.caseInsensitiveCompare(old) == .orderedSame {
                 s = new
             }
+        }
+
+        // 兜底匹配被误识上标或斜杠的 10^9/L 与 10^12/L（如 TO'9K、10rgt、10"91、10'91、10°9/、10 9/），排除纯整数 1091/10121
+        if s.range(of: #"^(?:10|T0|TO)['"°^\*~]+(?:9|g|q)(?:/?[Ll1iIK]|/)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || s.range(of: #"^(?:10|T0|TO)(?:9|g|q)/(?:[Ll1iIK])?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || s.range(of: #"^(?:10|T0|TO)(?:9|g|q)[LliIK]$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || s.range(of: #"^10['"°^\*~]?rg[tl1]?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return "10^9/L"
+        }
+        if s.range(of: #"^(?:10|T0|TO)['"°^\*~]+(?:12|I2|l2|1z)(?:/?[Ll1iIK]|/)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || s.range(of: #"^(?:10|T0|TO)(?:12|I2|l2|1z)/(?:[Ll1iIK])?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || s.range(of: #"^(?:10|T0|TO)(?:12|I2|l2|1z)[LliIK]$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return "10^12/L"
         }
 
         let unitPatterns = [
@@ -2704,6 +2871,23 @@ enum MedicalReportOCR {
             ("渗适压", "渗透压"),
             ("皮质醉", "皮质醇"),
             ("马位色", "马拉色"),
+            ("數", "数"),
+            ("細", "细"),
+            ("鹼", "碱"),
+            ("紅", "红"),
+            ("檢", "检"),
+            ("驗", "验"),
+            ("報", "报"),
+            ("單", "单"),
+            ("參", "参"),
+            ("範", "范"),
+            ("圍", "围"),
+            ("維", "维"),
+            ("網", "网"),
+            ("乾", "干"),
+            ("拋", "抛"),
+            ("裡", "里"),
+            ("嗜酸桂", "嗜酸性"),
         ]
         for (old, new) in replacements {
             s = s.replacingOccurrences(of: old, with: new)
