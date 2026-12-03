@@ -487,7 +487,7 @@ struct ReportFindingItem: Identifiable, Codable, Equatable, Hashable {
     static func cleanedForDisplay(_ findings: [ReportFindingItem]) -> [ReportFindingItem] {
         var result: [ReportFindingItem] = []
         let inlineSplitRegex = try? NSRegularExpression(
-            pattern: #"(?<=[\s。；;，,])(\d{1,2})[\.、]\s*(?=[\u{4e00}-\u{9fff}])"#
+            pattern: #"(?<=[\s。；;，,])(\d{1,2})[\.、]\s*(?=[\u4e00-\u9fff])"#
         )
 
         for finding in findings {
@@ -1134,6 +1134,31 @@ enum LabIndicatorCatalog {
 
     static func preferredDisplayCode(forCanonical canonical: String) -> String {
         switch canonical.uppercased() {
+        case "CCRP": return "cCRP"
+        case "FSAA": return "fSAA"
+        case "CPL": return "cPL"
+        case "FPL": return "fPL"
+        case "CORTISOL": return "Cortisol"
+        case "PH": return "pH"
+        case "PH(T)": return "pH(T)"
+        case "PCO2": return "pCO2"
+        case "PCO2(T)": return "pCO2(T)"
+        case "THB(EST)": return "tHb(est)"
+        case "CH+": return "cH+"
+        case "CH+(T)": return "cH+(T)"
+        case "LAC": return "Lac"
+        case "NA+": return "Na+"
+        case "K+": return "K+"
+        case "CA++": return "Ca++"
+        case "CA++(7.4)": return "Ca++(7.4)"
+        case "CL-": return "Cl-"
+        case "HCO3-ACT": return "HCO3-act"
+        case "HCO3-STD": return "HCO3-std"
+        case "BE(ECF)": return "BE(ecf)"
+        case "CTCO2": return "ctCO2"
+        case "ANGAP": return "AnGap"
+        case "MOSM": return "mOsm"
+        case "NA+/K+": return "Na+/K+"
         case "NEU#": return "Neu#"
         case "LYM#": return "Lym#"
         case "MON#": return "Mon#"
