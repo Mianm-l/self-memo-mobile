@@ -1129,12 +1129,59 @@ struct LabIndicatorEditorSheet: View {
     }
 }
 
+/// 全屏画廊单张附件展示项
+struct GalleryAttachmentItem: Identifiable {
+    let id: UUID
+    let image: UIImage
+    let caption: String
+    let createdAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        image: UIImage,
+        caption: String = "",
+        createdAt: Date? = nil
+    ) {
+        self.id = id
+        self.image = image
+        self.caption = caption
+        self.createdAt = createdAt
+    }
+}
+
 /// 原图 / PDF 全屏缩放浏览画廊
 struct AttachmentPreviewGallerySheet: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
-    let images: [UIImage]
+    let items: [GalleryAttachmentItem]
     let pdfURL: URL?
+
+    @State private var selectedIndex: Int
+
+    init(title: String, images: [UIImage], pdfURL: URL?) {
+        self.title = title
+        self.items = images.map { GalleryAttachmentItem(image: $0) }
+        self.pdfURL = pdfURL
+        self._selectedIndex = State(initialValue: 0)
+    }
+
+    init(
+        title: String,
+        items: [GalleryAttachmentItem],
+        initialIndex: Int = 0,
+        pdfURL: URL? = nil
+    ) {
+        self.title = title
+        self.items = items
+        self.pdfURL = pdfURL
+        let clamped = items.isEmpty ? 0 : Swift.max(0, Swift.min(items.count - 1, initialIndex))
+        self._selectedIndex = State(initialValue: clamped)
+    }
+
+    private var currentItem: GalleryAttachmentItem? {
+        guard items.indices.contains(selectedIndex) else { return nil }
+        return items[selectedIndex]
+    }
 
     var body: some View {
         NavigationStack {
@@ -1142,13 +1189,56 @@ struct AttachmentPreviewGallerySheet: View {
                 if let pdfURL {
                     PDFKitRepresentableView(url: pdfURL)
                         .ignoresSafeArea(edges: .bottom)
-                } else if !images.isEmpty {
-                    TabView {
-                        ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                            ZoomableImageCanvas(image: image)
+                } else if !items.isEmpty {
+                    ZStack(alignment: .bottom) {
+                        TabView(selection: $selectedIndex) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                                ZoomableImageCanvas(image: item.image)
+                                    .tag(idx)
+                            }
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                        .background(Color.black)
+
+                        if let item = currentItem {
+                            let cleanCaption = item.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !cleanCaption.isEmpty || items.count > 1 {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 8) {
+                                        if items.count > 1 {
+                                            Text("\(selectedIndex + 1) / \(items.count)")
+                                                .font(.caption.weight(.semibold).monospacedDigit())
+                                                .foregroundStyle(.white.opacity(0.9))
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Color.white.opacity(0.16), in: Capsule())
+                                        }
+                                        if let createdAt = item.createdAt {
+                                            Text(PetMedicalStore.formatDateTime(createdAt))
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(.white.opacity(0.75))
+                                        }
+                                        Spacer()
+                                    }
+
+                                    if !cleanCaption.isEmpty {
+                                        Text(cleanCaption)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.white)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .environment(\.colorScheme, .dark)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 16)
+                                .allowsHitTesting(false)
+                            }
                         }
                     }
-                    .tabViewStyle(.page(indexDisplayMode: images.count > 1 ? .automatic : .never))
                 } else {
                     ContentUnavailableView("暂无原件", systemImage: "photo")
                 }

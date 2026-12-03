@@ -560,11 +560,20 @@ enum AttachmentKind: String, Codable, Equatable {
     case pdf
 }
 
+/// 附件业务用途（缺省或 nil 时按 .general 兼容旧版 JSON）
+enum AttachmentRole: String, Codable, Equatable, Hashable {
+    case general
+    case symptom
+    case medicineBox
+    case reportScan
+}
+
 /// 报告/病历原始文件附件（图片或 PDF 存储在磁盘独立目录，不在 JSON 里内嵌 Base64）
 struct MedicalAttachment: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
     var fileName: String
     var kind: AttachmentKind
+    var role: AttachmentRole?
     var pageCount: Int
     var caption: String
     var createdAt: Date
@@ -573,6 +582,7 @@ struct MedicalAttachment: Identifiable, Codable, Equatable, Hashable {
         id: UUID = UUID(),
         fileName: String,
         kind: AttachmentKind,
+        role: AttachmentRole? = nil,
         pageCount: Int = 1,
         caption: String = "",
         createdAt: Date = Date()
@@ -580,9 +590,14 @@ struct MedicalAttachment: Identifiable, Codable, Equatable, Hashable {
         self.id = id
         self.fileName = fileName
         self.kind = kind
+        self.role = role
         self.pageCount = pageCount
         self.caption = caption
         self.createdAt = createdAt
+    }
+
+    var effectiveRole: AttachmentRole {
+        role ?? .general
     }
 }
 
@@ -861,6 +876,8 @@ struct PreventiveDetail: Codable, Equatable, Hashable {
 
 /// 病历 / 就诊 / 用药 / 预防事件记录
 struct MedicalVisit: Identifiable, Codable, Equatable {
+    static let maxSymptomPhotos = 9
+
     var id: UUID
     var petID: UUID
     var visitDate: Date
@@ -927,6 +944,14 @@ struct MedicalVisit: Identifiable, Codable, Equatable {
         self.note = note
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    var symptomAttachments: [MedicalAttachment] {
+        attachments.filter { $0.effectiveRole == .symptom }
+    }
+
+    var nonSymptomAttachments: [MedicalAttachment] {
+        attachments.filter { $0.effectiveRole != .symptom }
     }
 }
 

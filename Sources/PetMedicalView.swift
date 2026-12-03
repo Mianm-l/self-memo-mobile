@@ -36,9 +36,17 @@ struct PetMedicalView: View {
     @State private var managingTrackedIndicatorsPetID: UUID? = nil
     @State private var trendDashboardPetID: UUID? = nil
     @State private var pdfExportPetID: UUID? = nil
-    @State private var viewingVisitAttachments: MedicalVisit? = nil
+    @State private var viewingVisitAttachments: VisitAttachmentPreviewTarget? = nil
     @State private var showingBackupSheet = false
     @State private var quickReminderContext: QuickReminderContext? = nil
+
+    private struct VisitAttachmentPreviewTarget: Identifiable {
+        let id = UUID()
+        let visit: MedicalVisit
+        let attachments: [MedicalAttachment]
+        let initialIndex: Int
+        let title: String
+    }
 
     private struct QuickReminderContext: Identifiable {
         let id = UUID()
@@ -218,12 +226,29 @@ struct PetMedicalView: View {
                     petID: item.id
                 )
             }
-            .sheet(item: $viewingVisitAttachments) { visit in
-                let imgs = visit.attachments.compactMap { medicalStore.loadAttachmentImage($0, ownerID: visit.id) }
+            .sheet(item: $viewingVisitAttachments) { preview in
+                let paired: [(attachment: MedicalAttachment, image: UIImage)] = preview.attachments.compactMap { att in
+                    guard let img = medicalStore.loadAttachmentImage(att, ownerID: preview.visit.id) else {
+                        return nil
+                    }
+                    return (att, img)
+                }
+                let tappedID = preview.attachments.indices.contains(preview.initialIndex)
+                    ? preview.attachments[preview.initialIndex].id
+                    : nil
+                let resolvedIndex = tappedID.flatMap { id in paired.firstIndex(where: { $0.attachment.id == id }) } ?? 0
+                let items = paired.map {
+                    GalleryAttachmentItem(
+                        id: $0.attachment.id,
+                        image: $0.image,
+                        caption: $0.attachment.caption,
+                        createdAt: $0.attachment.createdAt
+                    )
+                }
                 AttachmentPreviewGallerySheet(
-                    title: "\(visit.title) · 药盒/原图",
-                    images: imgs,
-                    pdfURL: nil
+                    title: preview.title,
+                    items: items,
+                    initialIndex: resolvedIndex
                 )
             }
             .sheet(isPresented: $showingBackupSheet) {
@@ -869,11 +894,22 @@ struct PetMedicalView: View {
                 followUpBanner(followUp, visit: visit, pet: pet)
             }
 
-            if !visit.attachments.isEmpty {
+            let symptomAttachments = visit.symptomAttachments
+            if !symptomAttachments.isEmpty {
+                symptomAttachmentsStrip(symptomAttachments, visit: visit)
+            }
+
+            let otherAttachments = visit.nonSymptomAttachments
+            if !otherAttachments.isEmpty {
                 Button {
-                    viewingVisitAttachments = visit
+                    viewingVisitAttachments = VisitAttachmentPreviewTarget(
+                        visit: visit,
+                        attachments: otherAttachments,
+                        initialIndex: 0,
+                        title: "\(visit.title) · 药盒/原图"
+                    )
                 } label: {
-                    Label("查看药盒 / 扫描原图（\(visit.attachments.count) 张）", systemImage: "photo.on.rectangle")
+                    Label("查看药盒 / 扫描原图（\(otherAttachments.count) 张）", systemImage: "photo.on.rectangle")
                         .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.bordered)
@@ -905,6 +941,75 @@ struct PetMedicalView: View {
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private func symptomAttachmentsStrip(_ attachments: [MedicalAttachment], visit: MedicalVisit) -> some View {
+        let existingPairs: [(index: Int, attachment: MedicalAttachment, image: UIImage)] = attachments.enumerated().compactMap { idx, att in
+            guard let thumb = medicalStore.loadAttachmentThumbnail(att, ownerID: visit.id, maxDimension: 260) else {
+                return nil
+            }
+            return (idx, att, thumb)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("症状图片（\(attachments.count) 张）")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+
+            if existingPairs.isEmpty {
+                let captionsSummary = attachments.map(\.caption).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("已记录 \(attachments.count) 张症状图片（原图未在当前设备）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if !captionsSummary.isEmpty {
+                        Text("图片备注：\(captionsSummary.joined(separator: "；"))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(existingPairs, id: \.attachment.id) { item in
+                            let cleanCaption = item.attachment.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Button {
+                                viewingVisitAttachments = VisitAttachmentPreviewTarget(
+                                    visit: visit,
+                                    attachments: attachments,
+                                    initialIndex: item.index,
+                                    title: "\(visit.title) · 症状图片"
+                                )
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Image(uiImage: item.image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 78, height: 78)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 0.5)
+                                        )
+
+                                    if !cleanCaption.isEmpty {
+                                        Text(cleanCaption)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                            .frame(width: 78, alignment: .leading)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 2)
     }
 
     private func detailSnippet(label: String, text: String) -> some View {
@@ -1226,6 +1331,7 @@ struct PetMedicalView: View {
                 visit.diagnosis,
                 visit.treatmentPlan,
                 visit.followUpNote,
+                visit.attachments.map(\.caption).joined(separator: " "),
                 visit.medications.map { "\($0.brand) \($0.name) \($0.specification) \($0.dosage) \($0.activeIngredient)" }.joined(separator: " "),
                 visit.preventive.map { "\($0.brand) \($0.productName) \($0.dosageText) \($0.targetWeightRange)" } ?? ""
             ].joined(separator: " ").lowercased()

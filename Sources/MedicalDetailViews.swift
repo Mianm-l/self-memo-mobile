@@ -704,12 +704,40 @@ struct MedicalVisitEditorSheet: View {
     @State private var followUpReminderID: String? = nil
     @State private var followUpReminderList: String? = nil
 
+    private struct SymptomPhotoDraft: Identifiable {
+        let id: UUID
+        let existingAttachment: MedicalAttachment?
+        let newImage: UIImage?
+        let previewImage: UIImage?
+        var caption: String
+        let createdAt: Date
+    }
+
+    private struct SymptomGalleryPreviewTarget: Identifiable {
+        let id = UUID()
+        let initialIndex: Int
+    }
+
     @State private var note: String = ""
+    @State private var keptBoxAttachments: [MedicalAttachment] = []
+    @State private var symptomDrafts: [SymptomPhotoDraft] = []
+    @State private var showingSymptomCamera = false
+    @State private var showingSymptomPhotoPicker = false
+    @State private var symptomPhotoItems: [PhotosPickerItem] = []
+    @State private var isLoadingSymptomPhotos = false
+    @State private var symptomPhotoNotice: String? = nil
+    @State private var symptomGalleryTarget: SymptomGalleryPreviewTarget? = nil
+
     @State private var medicationSheetTarget: MedicationEditorTarget? = nil
     @State private var reminderSyncDraft: ReminderSyncDraft? = nil
     @State private var showDeleteConfirm = false
     @State private var syncBanner: String? = nil
     @State private var didAutoStartBoxScan = false
+    @State private var didLoadInitial = false
+
+    private var remainingSymptomPhotoSlots: Int {
+        Swift.max(0, MedicalVisit.maxSymptomPhotos - symptomDrafts.count)
+    }
 
     private var existingVisit: MedicalVisit? {
         target.editingVisit
@@ -759,6 +787,9 @@ struct MedicalVisitEditorSheet: View {
                     if !medications.isEmpty {
                         medicationsSection
                     }
+                    if !symptomDrafts.isEmpty {
+                        symptomPhotosSection
+                    }
                 } else if eventType == .medication {
                     medicationsSection
                     Section {
@@ -771,8 +802,12 @@ struct MedicalVisitEditorSheet: View {
                                 .lineLimit(1...4)
                         }
                     }
+                    if !symptomDrafts.isEmpty {
+                        symptomPhotosSection
+                    }
                 } else {
                     clinicalContentSection
+                    symptomPhotosSection
                     medicationsSection
                 }
 
@@ -826,7 +861,19 @@ struct MedicalVisitEditorSheet: View {
                 }
                 .ignoresSafeArea()
             }
+            .fullScreenCover(isPresented: $showingSymptomCamera) {
+                CameraImagePicker { captured in
+                    appendSymptomImages([captured])
+                }
+                .ignoresSafeArea()
+            }
             .photosPicker(isPresented: $showingPreventivePhotoPicker, selection: $preventivePhotoItem, matching: .images)
+            .photosPicker(
+                isPresented: $showingSymptomPhotoPicker,
+                selection: $symptomPhotoItems,
+                maxSelectionCount: Swift.max(1, remainingSymptomPhotoSlots),
+                matching: .images
+            )
             .onChange(of: preventivePhotoItem) { _, newItem in
                 guard let newItem else { return }
                 Task {
@@ -839,6 +886,38 @@ struct MedicalVisitEditorSheet: View {
                     }
                     preventivePhotoItem = nil
                 }
+            }
+            .onChange(of: symptomPhotoItems) { _, newItems in
+                guard !newItems.isEmpty else { return }
+                Task {
+                    await importSelectedSymptomPhotos(newItems)
+                }
+            }
+            .sheet(item: $symptomGalleryTarget) { preview in
+                let galleryItems: [GalleryAttachmentItem] = symptomDrafts.compactMap { draft in
+                    let fullImg: UIImage?
+                    if let newImg = draft.newImage {
+                        fullImg = newImg
+                    } else if let existing = draft.existingAttachment, let visitID = existingVisit?.id {
+                        fullImg = medicalStore.loadAttachmentImage(existing, ownerID: visitID) ?? draft.previewImage
+                    } else {
+                        fullImg = draft.previewImage
+                    }
+                    guard let image = fullImg else { return nil }
+                    return GalleryAttachmentItem(
+                        id: draft.id,
+                        image: image,
+                        caption: draft.caption,
+                        createdAt: draft.createdAt
+                    )
+                }
+                let tappedID = symptomDrafts.indices.contains(preview.initialIndex) ? symptomDrafts[preview.initialIndex].id : nil
+                let resolvedIndex = tappedID.flatMap { id in galleryItems.firstIndex(where: { $0.id == id }) } ?? 0
+                AttachmentPreviewGallerySheet(
+                    title: "症状图片预览",
+                    items: galleryItems,
+                    initialIndex: resolvedIndex
+                )
             }
             .sheet(isPresented: $showingPreventiveRawOCR) {
                 rawOCRTextModal(title: "驱虫/药盒识别原文", text: preventiveRawOCR) {
@@ -907,6 +986,136 @@ struct MedicalVisitEditorSheet: View {
                 .lineLimit(1...3)
             TextField("医嘱与处置方案（如：禁食观察、清淡饮食、输液）", text: $treatmentPlan, axis: .vertical)
                 .lineLimit(1...4)
+        }
+    }
+
+    private var symptomPhotosSection: some View {
+        Section {
+            HStack(spacing: 8) {
+                Button {
+                    launchSymptomCamera()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "camera.fill")
+                        Text("拍照记录")
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(hex: "#2563EB"))
+                .disabled(remainingSymptomPhotoSlots == 0 || isLoadingSymptomPhotos)
+
+                Button {
+                    showingSymptomPhotoPicker = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "photo.on.rectangle")
+                        Text("相册选图")
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(remainingSymptomPhotoSlots == 0 || isLoadingSymptomPhotos)
+            }
+            .font(.caption.weight(.semibold))
+            .controlSize(.small)
+
+            if isLoadingSymptomPhotos {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在处理症状图片…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let symptomPhotoNotice {
+                Label(symptomPhotoNotice, systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(Color(hex: "#F59E0B"))
+            }
+
+            ForEach($symptomDrafts) { $draft in
+                let draftID = draft.id
+                let idx = symptomDrafts.firstIndex(where: { $0.id == draftID }) ?? 0
+                HStack(alignment: .top, spacing: 10) {
+                    Button {
+                        symptomGalleryTarget = SymptomGalleryPreviewTarget(initialIndex: idx)
+                    } label: {
+                        Group {
+                            if let img = draft.previewImage {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                ZStack {
+                                    Color(uiColor: .tertiarySystemFill)
+                                    Image(systemName: "photo")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(width: 68, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            Text("\(idx + 1)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.black.opacity(0.6), in: Capsule())
+                                .padding(4),
+                            alignment: .topLeading
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextField("添加该图片备注（如：左耳红肿、呕吐物）", text: $draft.caption, axis: .vertical)
+                            .font(.subheadline)
+                            .lineLimit(1...3)
+
+                        HStack(spacing: 4) {
+                            Text(PetMedicalStore.formatDateTime(draft.createdAt))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                            if draft.existingAttachment != nil && draft.previewImage == nil {
+                                Text("· 原图未在当前设备")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button(role: .destructive) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            symptomDrafts.removeAll { $0.id == draftID }
+                            symptomPhotoNotice = nil
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("删除第 \(idx + 1) 张症状图片")
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            HStack {
+                Text("当前症状图片")
+                Spacer()
+                Text("\(symptomDrafts.count)/\(MedicalVisit.maxSymptomPhotos) 张")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(symptomDrafts.count >= MedicalVisit.maxSymptomPhotos ? Color(hex: "#F59E0B") : .secondary)
+            }
+        } footer: {
+            Text("每条记录最多 \(MedicalVisit.maxSymptomPhotos) 张，可为每张图片单独写备注；点击缩略图可放大查看，图片仅保存在本机。")
         }
     }
 
@@ -1191,6 +1400,83 @@ struct MedicalVisitEditorSheet: View {
             .controlSize(.mini)
     }
 
+    private func launchSymptomCamera() {
+        guard remainingSymptomPhotoSlots > 0 else {
+            symptomPhotoNotice = "每条记录最多可添加 \(MedicalVisit.maxSymptomPhotos) 张症状图片"
+            return
+        }
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            symptomPhotoNotice = "当前设备无法调用相机，请使用右侧「相册选图」"
+            return
+        }
+        showingSymptomCamera = true
+    }
+
+    @MainActor
+    private func importSelectedSymptomPhotos(_ items: [PhotosPickerItem]) async {
+        isLoadingSymptomPhotos = true
+        symptomPhotoNotice = nil
+        defer {
+            isLoadingSymptomPhotos = false
+            symptomPhotoItems = []
+        }
+
+        let slots = remainingSymptomPhotoSlots
+        guard slots > 0 else {
+            symptomPhotoNotice = "每条记录最多可添加 \(MedicalVisit.maxSymptomPhotos) 张症状图片"
+            return
+        }
+
+        var rawDataList: [Data] = []
+        for item in items.prefix(slots) {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                rawDataList.append(data)
+            }
+        }
+
+        let decodedImages: [UIImage] = await Task.detached(priority: .userInitiated) {
+            rawDataList.compactMap { PetMedicalStore.downsampledImage(from: $0, maxDimension: 1800) }
+        }.value
+
+        if decodedImages.isEmpty {
+            symptomPhotoNotice = "读取所选图片失败，请重试"
+            return
+        }
+
+        appendSymptomImages(decodedImages)
+        if items.count > slots {
+            symptomPhotoNotice = "已达单条记录 \(MedicalVisit.maxSymptomPhotos) 张上限，已添加前 \(slots) 张"
+        }
+    }
+
+    @MainActor
+    private func appendSymptomImages(_ images: [UIImage]) {
+        let slots = remainingSymptomPhotoSlots
+        guard slots > 0 else {
+            symptomPhotoNotice = "每条记录最多可添加 \(MedicalVisit.maxSymptomPhotos) 张症状图片"
+            return
+        }
+
+        let clipped = Array(images.prefix(slots))
+        for img in clipped {
+            let normalized = PetMedicalStore.downsampledImageForStorage(img, maxDimension: 1800)
+            symptomDrafts.append(SymptomPhotoDraft(
+                id: UUID(),
+                existingAttachment: nil,
+                newImage: normalized,
+                previewImage: normalized,
+                caption: "",
+                createdAt: Date()
+            ))
+        }
+
+        if images.count > slots {
+            symptomPhotoNotice = "已达单条记录 \(MedicalVisit.maxSymptomPhotos) 张上限，已保留前 \(slots) 张"
+        } else if symptomPhotoNotice?.contains("上限") != true {
+            symptomPhotoNotice = nil
+        }
+    }
+
     private func launchPreventiveCamera() {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             preventiveScanMessage = "当前设备无法调用相机，请使用右侧「相册识图」"
@@ -1271,6 +1557,8 @@ struct MedicalVisitEditorSheet: View {
     }
 
     private func loadInitialState() {
+        guard !didLoadInitial else { return }
+        didLoadInitial = true
         if let existing = existingVisit {
             eventType = existing.eventType
             visitDate = existing.visitDate
@@ -1303,6 +1591,19 @@ struct MedicalVisitEditorSheet: View {
             followUpReminderID = existing.followUpReminderID
             followUpReminderList = existing.followUpReminderListName
             note = existing.note
+            keptBoxAttachments = existing.nonSymptomAttachments
+            symptomDrafts = existing.symptomAttachments.map { att in
+                let thumb = medicalStore.loadAttachmentThumbnail(att, ownerID: existing.id, maxDimension: 260)
+                    ?? medicalStore.loadAttachmentImage(att, ownerID: existing.id)
+                return SymptomPhotoDraft(
+                    id: att.id,
+                    existingAttachment: att,
+                    newImage: nil,
+                    previewImage: thumb,
+                    caption: att.caption,
+                    createdAt: att.createdAt
+                )
+            }
         } else {
             eventType = target.defaultEventType
             if eventType == .vaccineDeworm {
@@ -1366,11 +1667,36 @@ struct MedicalVisitEditorSheet: View {
             resolvedTitle = eventType.label
         }
 
-        var mergedAttachments = existingVisit?.attachments ?? []
+        var mergedAttachments = keptBoxAttachments
         if !scannedBoxImages.isEmpty {
-            let saved = medicalStore.saveImageAttachments(scannedBoxImages, ownerID: visitID)
-            mergedAttachments.append(contentsOf: saved)
+            let savedBoxes = medicalStore.saveImageAttachments(
+                scannedBoxImages,
+                ownerID: visitID,
+                existingAttachments: keptBoxAttachments,
+                role: .medicineBox
+            )
+            mergedAttachments.append(contentsOf: savedBoxes)
         }
+
+        var finalSymptomAttachments: [MedicalAttachment] = []
+        for draft in symptomDrafts.prefix(MedicalVisit.maxSymptomPhotos) {
+            let cleanCaption = draft.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+            if var existing = draft.existingAttachment {
+                existing.caption = cleanCaption
+                existing.role = .symptom
+                finalSymptomAttachments.append(existing)
+            } else if let newImg = draft.newImage {
+                let saved = medicalStore.saveSymptomImageAttachments(
+                    [(image: newImg, caption: cleanCaption, createdAt: draft.createdAt)],
+                    ownerID: visitID
+                )
+                finalSymptomAttachments.append(contentsOf: saved)
+            }
+        }
+        mergedAttachments.append(contentsOf: finalSymptomAttachments)
+
+        let finalIDs = Set(mergedAttachments.map(\.id))
+        let removedAttachments = (existingVisit?.attachments ?? []).filter { !finalIDs.contains($0.id) }
 
         let visit = MedicalVisit(
             id: visitID,
@@ -1395,6 +1721,9 @@ struct MedicalVisitEditorSheet: View {
             updatedAt: Date()
         )
         medicalStore.saveVisit(visit)
+        if !removedAttachments.isEmpty {
+            medicalStore.removeAttachmentFiles(removedAttachments, ownerID: visitID)
+        }
         dismiss()
     }
 }

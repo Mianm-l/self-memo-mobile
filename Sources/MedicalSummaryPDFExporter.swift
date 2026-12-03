@@ -272,7 +272,12 @@ enum MedicalSummaryPDFExporter {
 
                 for visit in filteredVisits {
                     let attachedReports = medicalStore.reports(forVisit: visit.id)
-                    drawVisitBlock(visit: visit, attachedReports: attachedReports, cursor: cursor)
+                    drawVisitBlock(
+                        visit: visit,
+                        attachedReports: attachedReports,
+                        medicalStore: medicalStore,
+                        cursor: cursor
+                    )
 
                     for report in attachedReports {
                         drawReportBlock(
@@ -808,6 +813,7 @@ enum MedicalSummaryPDFExporter {
     private static func drawVisitBlock(
         visit: MedicalVisit,
         attachedReports: [MedicalReport],
+        medicalStore: PetMedicalStore,
         cursor: PDFPageCursor
     ) {
         let badgeFont = UIFont.systemFont(ofSize: 8, weight: .bold)
@@ -952,6 +958,147 @@ enum MedicalSummaryPDFExporter {
                 lineSpacing: 2.0
             )
             cursor.y += rowH + 4
+        }
+
+        let symptomAttachments = visit.symptomAttachments
+        if !symptomAttachments.isEmpty {
+            drawVisitSymptomPhotos(
+                attachments: symptomAttachments,
+                visitID: visit.id,
+                medicalStore: medicalStore,
+                cursor: cursor
+            )
+        }
+    }
+
+    private static func drawVisitSymptomPhotos(
+        attachments: [MedicalAttachment],
+        visitID: UUID,
+        medicalStore: PetMedicalStore,
+        cursor: PDFPageCursor
+    ) {
+        let labelFont = UIFont.systemFont(ofSize: 8.8, weight: .semibold)
+        let captionFont = UIFont.systemFont(ofSize: 7.8, weight: .regular)
+        let loaded: [(image: UIImage, caption: String)] = attachments.compactMap { att in
+            guard let img = medicalStore.loadAttachmentThumbnail(att, ownerID: visitID, maxDimension: 520) else {
+                return nil
+            }
+            return (img, att.caption.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+
+        if loaded.isEmpty {
+            let notes = attachments.map { $0.caption.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            let summary = notes.isEmpty
+                ? "共 \(attachments.count) 张（原图未保存在当前设备）"
+                : "共 \(attachments.count) 张：\(notes.joined(separator: "；"))"
+            let rowH = measureTextHeight(summary, font: captionFont, width: contentWidth - 82, lineSpacing: 1.6)
+            cursor.ensureSpace(rowH + 6)
+            _ = drawText(
+                in: cursor.cg,
+                text: "症状图片",
+                font: labelFont,
+                color: inkSecondary,
+                x: marginX + 10,
+                width: 56,
+                startY: cursor.y,
+                lineSpacing: 1.6
+            )
+            _ = drawText(
+                in: cursor.cg,
+                text: summary,
+                font: captionFont,
+                color: inkMuted,
+                x: marginX + 74,
+                width: contentWidth - 82,
+                startY: cursor.y,
+                lineSpacing: 1.6
+            )
+            cursor.y += rowH + 6
+            return
+        }
+
+        cursor.ensureSpace(24)
+        _ = drawText(
+            in: cursor.cg,
+            text: "症状图片（\(loaded.count) 张）",
+            font: labelFont,
+            color: inkSecondary,
+            x: marginX + 10,
+            width: contentWidth - 20,
+            startY: cursor.y,
+            lineSpacing: 1.4
+        )
+        cursor.y += 15
+
+        let cols = 3
+        let spacing: CGFloat = 8
+        let gridX = marginX + 10
+        let gridW = contentWidth - 20
+        let cellW = (gridW - spacing * CGFloat(cols - 1)) / CGFloat(cols)
+        let imageH: CGFloat = 88
+
+        var startIdx = 0
+        while startIdx < loaded.count {
+            let endIdx = Swift.min(loaded.count, startIdx + cols)
+            let rowItems = Array(loaded[startIdx..<endIdx])
+            let maxCaptionH = rowItems.map { item -> CGFloat in
+                guard !item.caption.isEmpty else { return 0 }
+                return measureTextHeight(item.caption, font: captionFont, width: cellW, lineSpacing: 1.3)
+            }.max() ?? 0
+            let rowTotalH = imageH + (maxCaptionH > 0 ? maxCaptionH + 4 : 0)
+
+            cursor.ensureSpace(rowTotalH + 6)
+
+            for (colIdx, item) in rowItems.enumerated() {
+                let cellX = gridX + CGFloat(colIdx) * (cellW + spacing)
+                let imgRect = CGRect(x: cellX, y: cursor.y, width: cellW, height: imageH)
+
+                let cg = cursor.cg
+                cg.saveGState()
+                let clipPath = UIBezierPath(roundedRect: imgRect, cornerRadius: 4)
+                clipPath.addClip()
+                UIColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 1).setFill()
+                cg.fill(imgRect)
+
+                // 等比铺满裁剪绘制
+                let imgSize = item.image.size
+                if imgSize.width > 0 && imgSize.height > 0 {
+                    let scale = Swift.max(imgRect.width / imgSize.width, imgRect.height / imgSize.height)
+                    let drawW = imgSize.width * scale
+                    let drawH = imgSize.height * scale
+                    let drawRect = CGRect(
+                        x: imgRect.midX - drawW * 0.5,
+                        y: imgRect.midY - drawH * 0.5,
+                        width: drawW,
+                        height: drawH
+                    )
+                    item.image.draw(in: drawRect)
+                }
+                cg.restoreGState()
+
+                cg.saveGState()
+                cg.setStrokeColor(lineLight.cgColor)
+                cg.setLineWidth(0.6)
+                cg.addPath(UIBezierPath(roundedRect: imgRect, cornerRadius: 4).cgPath)
+                cg.strokePath()
+                cg.restoreGState()
+
+                if !item.caption.isEmpty {
+                    _ = drawText(
+                        in: cursor.cg,
+                        text: item.caption,
+                        font: captionFont,
+                        color: inkMuted,
+                        x: cellX,
+                        width: cellW,
+                        startY: imgRect.maxY + 3,
+                        lineSpacing: 1.3
+                    )
+                }
+            }
+
+            cursor.y += rowTotalH + 6
+            startIdx = endIdx
         }
     }
 

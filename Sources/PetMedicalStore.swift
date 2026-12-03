@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -40,13 +41,33 @@ struct PetMedicalProfilePatch: Codable {
 
 enum PetMedicalBackupError: LocalizedError {
     case invalidFormat
+    case missingManifestInArchive
 
     var errorDescription: String? {
         switch self {
         case .invalidFormat:
-            return "文件格式无法识别，请选择本 App 导出的宠物病史 JSON 备份。"
+            return "文件格式无法识别，请选择本 App 导出的宠物病史 JSON 或完整 .zip 备份。"
+        case .missingManifestInArchive:
+            return "压缩包中未找到宠物病史索引文件（pet-medical-backup.json）。"
         }
     }
+}
+
+struct FullMedicalBackupExportResult: Equatable {
+    let fileURL: URL
+    let fileSizeBytes: Int64
+    let attachmentCount: Int
+
+    var sizeDescription: String {
+        PetMedicalStore.formatByteSize(fileSizeBytes)
+    }
+}
+
+struct ParsedFullMedicalBackup {
+    let payload: PetMedicalBackupPayload
+    let attachmentCount: Int
+    let stagingDirectoryURL: URL
+    let stagedAttachmentRelativePaths: Set<String>
 }
 
 /// 本地持久化存储：管理多宠就诊/用药/疫苗病历、检测报告及附件文件
@@ -79,6 +100,12 @@ final class PetMedicalStore: ObservableObject {
     @Published var reports: [MedicalReport] = []
     @Published var pendingIncomingPDF: IncomingMedicalPDF? = nil
     @Published var incomingPDFError: String? = nil
+
+    private let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 180
+        return cache
+    }()
 
     private static let displayDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -1428,6 +1455,11 @@ final class PetMedicalStore: ObservableObject {
             .appendingPathComponent(attachment.fileName)
     }
 
+    func attachmentExists(_ attachment: MedicalAttachment, ownerID: UUID) -> Bool {
+        guard let url = attachmentURL(for: attachment, ownerID: ownerID) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
     func loadAttachmentImage(_ attachment: MedicalAttachment, ownerID: UUID) -> UIImage? {
         guard attachment.kind == .image,
               let url = attachmentURL(for: attachment, ownerID: ownerID),
@@ -1437,43 +1469,189 @@ final class PetMedicalStore: ObservableObject {
         return UIImage(contentsOfFile: url.path)
     }
 
+    /// 优先用 ImageIO 直接解码缩略图并走内存缓存，避免列表滑动反复解码整张大图
+    func loadAttachmentThumbnail(
+        _ attachment: MedicalAttachment,
+        ownerID: UUID,
+        maxDimension: CGFloat = 320
+    ) -> UIImage? {
+        guard attachment.kind == .image,
+              let url = attachmentURL(for: attachment, ownerID: ownerID),
+              FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+
+        let cacheKey = "\(ownerID.uuidString)/\(attachment.id.uuidString)/\(Int(maxDimension))" as NSString
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            return cached
+        }
+
+        let thumb: UIImage?
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: Int(maxDimension)
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                thumb = UIImage(cgImage: cgImage)
+            } else {
+                thumb = UIImage(contentsOfFile: url.path).map { Self.downsampledImageForStorage($0, maxDimension: maxDimension) }
+            }
+        } else {
+            thumb = UIImage(contentsOfFile: url.path).map { Self.downsampledImageForStorage($0, maxDimension: maxDimension) }
+        }
+
+        if let thumb {
+            thumbnailCache.setObject(thumb, forKey: cacheKey)
+        }
+        return thumb
+    }
+
     func saveImageAttachments(
         _ images: [UIImage],
         ownerID: UUID,
-        existingAttachments: [MedicalAttachment] = []
+        existingAttachments: [MedicalAttachment] = [],
+        role: AttachmentRole? = nil
     ) -> [MedicalAttachment] {
-        guard let base = Self.attachmentsBaseDirectory() else { return [] }
+        let startOrdinal = existingAttachments.count
+        let items = images.enumerated().map { idx, img in
+            (image: img, caption: "第 \(startOrdinal + idx + 1) 页", createdAt: Date())
+        }
+        return writeImageAttachments(
+            items,
+            ownerID: ownerID,
+            existingAttachments: existingAttachments,
+            role: role,
+            maxDimension: 2200,
+            compressionQuality: 0.82,
+            deduplicate: true,
+            autoNumberPageCaptions: true
+        )
+    }
+
+    func saveSymptomImageAttachments(
+        _ items: [(image: UIImage, caption: String, createdAt: Date)],
+        ownerID: UUID
+    ) -> [MedicalAttachment] {
+        writeImageAttachments(
+            items,
+            ownerID: ownerID,
+            existingAttachments: [],
+            role: .symptom,
+            maxDimension: 1800,
+            compressionQuality: 0.80,
+            deduplicate: false,
+            autoNumberPageCaptions: false
+        )
+    }
+
+    private func writeImageAttachments(
+        _ items: [(image: UIImage, caption: String, createdAt: Date)],
+        ownerID: UUID,
+        existingAttachments: [MedicalAttachment],
+        role: AttachmentRole?,
+        maxDimension: CGFloat,
+        compressionQuality: CGFloat,
+        deduplicate: Bool,
+        autoNumberPageCaptions: Bool
+    ) -> [MedicalAttachment] {
+        guard !items.isEmpty, let base = Self.attachmentsBaseDirectory() else { return [] }
         let ownerDir = base.appendingPathComponent(ownerID.uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: ownerDir, withIntermediateDirectories: true)
 
-        var existingDatas: [Data] = existingAttachments.compactMap { att in
+        var existingDatas: [Data] = deduplicate ? existingAttachments.compactMap { att in
             guard att.kind == .image else { return nil }
             let url = ownerDir.appendingPathComponent(att.fileName)
             return try? Data(contentsOf: url)
-        }
+        } : []
 
         var saved: [MedicalAttachment] = []
         let startOrdinal = existingAttachments.count
-        for img in images {
-            let resized = Self.downsampledImageForStorage(img, maxDimension: 2200)
-            guard let data = resized.jpegData(compressionQuality: 0.82) else { continue }
-            if existingDatas.contains(data) {
+        for item in items {
+            let resized = Self.downsampledImageForStorage(item.image, maxDimension: maxDimension)
+            guard let data = resized.jpegData(compressionQuality: compressionQuality) else { continue }
+            if deduplicate && existingDatas.contains(data) {
                 continue
             }
             let attachmentID = UUID()
             let fileName = "\(attachmentID.uuidString).jpg"
             let fileURL = ownerDir.appendingPathComponent(fileName)
-            try? data.write(to: fileURL, options: .atomic)
-            existingDatas.append(data)
+            do {
+                try data.write(to: fileURL, options: .atomic)
+            } catch {
+                continue
+            }
+            if deduplicate {
+                existingDatas.append(data)
+            }
+            let resolvedCaption: String
+            if autoNumberPageCaptions {
+                resolvedCaption = "第 \(startOrdinal + saved.count + 1) 页"
+            } else {
+                resolvedCaption = item.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             saved.append(MedicalAttachment(
                 id: attachmentID,
                 fileName: fileName,
                 kind: .image,
+                role: role,
                 pageCount: 1,
-                caption: "第 \(startOrdinal + saved.count + 1) 页"
+                caption: resolvedCaption,
+                createdAt: item.createdAt
             ))
         }
         return saved
+    }
+
+    func removeAttachmentFiles(_ attachmentsToRemove: [MedicalAttachment], ownerID: UUID) {
+        guard !attachmentsToRemove.isEmpty,
+              let base = Self.attachmentsBaseDirectory() else {
+            return
+        }
+        let ownerDir = base.appendingPathComponent(ownerID.uuidString, isDirectory: true)
+        for att in attachmentsToRemove {
+            let fileURL = ownerDir.appendingPathComponent(att.fileName)
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+        if let remaining = try? FileManager.default.contentsOfDirectory(atPath: ownerDir.path),
+           remaining.isEmpty {
+            try? FileManager.default.removeItem(at: ownerDir)
+        }
+    }
+
+    func attachmentsStorageSummary() -> (fileCount: Int, sizeDescription: String) {
+        guard let base = Self.attachmentsBaseDirectory(),
+              let enumerator = FileManager.default.enumerator(
+                at: base,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
+              ) else {
+            return (0, "0 KB")
+        }
+        var count = 0
+        var totalBytes: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            count += 1
+            totalBytes += Int64(values.fileSize ?? 0)
+        }
+        return (count, Self.formatByteSize(totalBytes))
+    }
+
+    static func formatByteSize(_ totalBytes: Int64) -> String {
+        if totalBytes <= 0 {
+            return "0 KB"
+        }
+        if totalBytes < 1024 * 1024 {
+            let kb = Swift.max(1, Int((Double(totalBytes) / 1024.0).rounded()))
+            return "\(kb) KB"
+        }
+        let mb = Double(totalBytes) / (1024.0 * 1024.0)
+        return String(format: "%.1f MB", mb)
     }
 
     func containsIdenticalPDF(_ sourceURL: URL, in existingAttachments: [MedicalAttachment], ownerID: UUID) -> Bool {
@@ -1589,11 +1767,31 @@ final class PetMedicalStore: ObservableObject {
         try? FileManager.default.removeItem(at: ownerDir)
     }
 
-    private static func downsampledImageForStorage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+    /// 从二进制数据按目标长边直接解码下采样（避免先解码 48MP 全图占用峰值内存）
+    static func downsampledImage(from data: Data, maxDimension: CGFloat = 1800) -> UIImage? {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: Int(maxDimension)
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cgImage)
+            }
+        }
+        return UIImage(data: data).map { downsampledImageForStorage($0, maxDimension: maxDimension) }
+    }
+
+    static func downsampledImageForStorage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
         let size = image.size
         let longest = Swift.max(size.width, size.height)
-        guard longest > maxDimension, longest > 0 else { return image }
-        let scale = maxDimension / longest
+        guard longest > 0 else { return image }
+        let needsResize = longest > maxDimension
+        let needsOrientationFix = image.imageOrientation != .up
+        guard needsResize || needsOrientationFix else { return image }
+
+        let scale = needsResize ? (maxDimension / longest) : 1.0
         let targetSize = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
@@ -1614,6 +1812,10 @@ final class PetMedicalStore: ObservableObject {
 
     func defaultBackupFilename() -> String {
         "随手备忘-宠物病史元数据备份-\(PetFeedingStore.dayKey(for: Date()))"
+    }
+
+    func defaultFullBackupFilename() -> String {
+        "随手备忘-宠物病史完整备份-\(PetFeedingStore.dayKey(for: Date()))"
     }
 
     func exportBackupData(pets: [PetProfile]) throws -> Data {
@@ -1656,6 +1858,10 @@ final class PetMedicalStore: ObservableObject {
     }
 
     func parseBackup(from data: Data) throws -> PetMedicalBackupPayload {
+        try Self.decodeBackupPayload(from: data)
+    }
+
+    private static func decodeBackupPayload(from data: Data) throws -> PetMedicalBackupPayload {
         let isoDecoder = JSONDecoder()
         isoDecoder.dateDecodingStrategy = .iso8601
         if let decoded = try? isoDecoder.decode(PetMedicalBackupPayload.self, from: data) {
@@ -1668,6 +1874,205 @@ final class PetMedicalStore: ObservableObject {
         }
 
         throw PetMedicalBackupError.invalidFormat
+    }
+
+    // MARK: - Full Backup Bundle (.zip with Attachments)
+
+    func prepareFullBackupSnapshot(
+        pets: [PetProfile]
+    ) throws -> (jsonData: Data, attachmentEntries: [(archivePath: String, sourceURL: URL)], outputURL: URL) {
+        let jsonData = try exportBackupData(pets: pets)
+        var attachmentEntries: [(archivePath: String, sourceURL: URL)] = []
+        var seenPaths = Set<String>()
+
+        func collect(attachments: [MedicalAttachment], ownerID: UUID) {
+            for att in attachments {
+                let archivePath = "attachments/\(ownerID.uuidString)/\(att.fileName)"
+                guard !seenPaths.contains(archivePath),
+                      let url = attachmentURL(for: att, ownerID: ownerID),
+                      FileManager.default.fileExists(atPath: url.path) else {
+                    continue
+                }
+                seenPaths.insert(archivePath)
+                attachmentEntries.append((archivePath: archivePath, sourceURL: url))
+            }
+        }
+
+        for visit in visits {
+            collect(attachments: visit.attachments, ownerID: visit.id)
+        }
+        for report in reports {
+            collect(attachments: report.attachments, ownerID: report.id)
+        }
+
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(defaultFullBackupFilename()).zip")
+        return (jsonData, attachmentEntries, outputURL)
+    }
+
+    nonisolated static func writeFullBackupZip(
+        jsonData: Data,
+        attachmentEntries: [(archivePath: String, sourceURL: URL)],
+        outputURL: URL
+    ) throws -> FullMedicalBackupExportResult {
+        let writer = try PetMedicalZipArchive.Writer(outputURL: outputURL)
+        try writer.addData(jsonData, archivePath: "pet-medical-backup.json", compress: true)
+        for entry in attachmentEntries {
+            try writer.addFile(at: entry.sourceURL, archivePath: entry.archivePath, compress: false)
+        }
+        try writer.finalize()
+
+        let fileSize = (try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        return FullMedicalBackupExportResult(
+            fileURL: outputURL,
+            fileSizeBytes: fileSize,
+            attachmentCount: attachmentEntries.count
+        )
+    }
+
+    nonisolated static func parseFullBackupArchive(from archiveURL: URL) throws -> ParsedFullMedicalBackup {
+        let fm = FileManager.default
+        let stagingDir = fm.temporaryDirectory
+            .appendingPathComponent("MedicalBackupImport-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+
+        do {
+            var manifestData: Data? = nil
+            var manifestDepth = Int.max
+            var stagedPaths = Set<String>()
+
+            try PetMedicalZipArchive.readEntries(from: archiveURL) { archivePath, data in
+                let components = archivePath.split(separator: "/").map(String.init)
+                guard let first = components.first,
+                      first != "__MACOSX",
+                      components.last != ".DS_Store" else {
+                    return
+                }
+
+                if components.last == "pet-medical-backup.json" && components.count <= 2 {
+                    if components.count < manifestDepth {
+                        manifestData = data
+                        manifestDepth = components.count
+                    }
+                    return
+                }
+
+                if let attIdx = components.firstIndex(of: "attachments"),
+                   components.count == attIdx + 3 {
+                    let ownerStr = components[attIdx + 1]
+                    let fileName = components[attIdx + 2]
+                    guard UUID(uuidString: ownerStr) != nil, !fileName.isEmpty else {
+                        return
+                    }
+                    let ownerDir = stagingDir.appendingPathComponent(ownerStr, isDirectory: true)
+                    try fm.createDirectory(at: ownerDir, withIntermediateDirectories: true)
+                    let destURL = ownerDir.appendingPathComponent(fileName)
+                    try data.write(to: destURL, options: .atomic)
+                    stagedPaths.insert("\(ownerStr)/\(fileName)")
+                }
+            }
+
+            guard let resolvedManifestData = manifestData else {
+                throw PetMedicalBackupError.missingManifestInArchive
+            }
+            let payload = try decodeBackupPayload(from: resolvedManifestData)
+            return ParsedFullMedicalBackup(
+                payload: payload,
+                attachmentCount: stagedPaths.count,
+                stagingDirectoryURL: stagingDir,
+                stagedAttachmentRelativePaths: stagedPaths
+            )
+        } catch {
+            try? fm.removeItem(at: stagingDir)
+            throw error
+        }
+    }
+
+    func cleanupStagedFullBackup(_ backup: ParsedFullMedicalBackup?) {
+        guard let dir = backup?.stagingDirectoryURL else { return }
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @discardableResult
+    func applyFullBackup(
+        _ backup: ParsedFullMedicalBackup,
+        mode: BackupImportMode,
+        feedingStore: PetFeedingStore
+    ) -> (restoredFiles: Int, missingReferencedFiles: Int) {
+        defer {
+            cleanupStagedFullBackup(backup)
+        }
+
+        let fm = FileManager.default
+        let stagingDir = backup.stagingDirectoryURL
+        guard let baseDir = Self.attachmentsBaseDirectory() else {
+            applyBackup(backup.payload, mode: mode, feedingStore: feedingStore)
+            return (0, 0)
+        }
+
+        var restoredCount = 0
+        var missingCount = 0
+
+        func restoreFiles(for attachments: [MedicalAttachment], ownerID: UUID, overwriteMissingOnly: Bool) {
+            let ownerFolder = ownerID.uuidString
+            let destOwnerDir = baseDir.appendingPathComponent(ownerFolder, isDirectory: true)
+            for att in attachments {
+                let stagedFile = stagingDir
+                    .appendingPathComponent(ownerFolder, isDirectory: true)
+                    .appendingPathComponent(att.fileName)
+                let destFile = destOwnerDir.appendingPathComponent(att.fileName)
+
+                if overwriteMissingOnly && fm.fileExists(atPath: destFile.path) {
+                    continue
+                }
+                guard fm.fileExists(atPath: stagedFile.path) else {
+                    missingCount += 1
+                    continue
+                }
+                try? fm.createDirectory(at: destOwnerDir, withIntermediateDirectories: true)
+                if fm.fileExists(atPath: destFile.path) {
+                    try? fm.removeItem(at: destFile)
+                }
+                if (try? fm.copyItem(at: stagedFile, to: destFile)) != nil {
+                    restoredCount += 1
+                }
+            }
+        }
+
+        switch mode {
+        case .replaceAll:
+            if let existingItems = try? fm.contentsOfDirectory(at: baseDir, includingPropertiesForKeys: nil) {
+                for item in existingItems {
+                    try? fm.removeItem(at: item)
+                }
+            }
+            for visit in backup.payload.visits {
+                restoreFiles(for: visit.attachments, ownerID: visit.id, overwriteMissingOnly: false)
+            }
+            for report in backup.payload.reports {
+                restoreFiles(for: report.attachments, ownerID: report.id, overwriteMissingOnly: false)
+            }
+        case .mergeByID:
+            let existingVisitIDs = Set(visits.map(\.id))
+            for visit in visits {
+                restoreFiles(for: visit.attachments, ownerID: visit.id, overwriteMissingOnly: true)
+            }
+            for visit in backup.payload.visits where !existingVisitIDs.contains(visit.id) {
+                restoreFiles(for: visit.attachments, ownerID: visit.id, overwriteMissingOnly: true)
+            }
+
+            let existingReportIDs = Set(reports.map(\.id))
+            for report in reports {
+                restoreFiles(for: report.attachments, ownerID: report.id, overwriteMissingOnly: true)
+            }
+            for report in backup.payload.reports where !existingReportIDs.contains(report.id) {
+                restoreFiles(for: report.attachments, ownerID: report.id, overwriteMissingOnly: true)
+            }
+        }
+
+        applyBackup(backup.payload, mode: mode, feedingStore: feedingStore)
+        thumbnailCache.removeAllObjects()
+        return (restoredCount, missingCount)
     }
 
     func applyBackup(_ payload: PetMedicalBackupPayload, mode: BackupImportMode, feedingStore: PetFeedingStore) {
