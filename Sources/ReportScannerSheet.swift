@@ -795,12 +795,18 @@ struct ReportScannerSheet: View {
         detectedAgeHint = draft.detectedPetAge
         detectedSexHint = draft.detectedPetSex
 
-        if !draft.detectedPetName.isEmpty,
-           let matchedPet = feedingStore.pets.first(where: {
-               $0.name.localizedCaseInsensitiveCompare(draft.detectedPetName) == .orderedSame
-                   || draft.detectedPetName.localizedCaseInsensitiveContains($0.name)
-           }) {
-            selectedPetID = matchedPet.id
+        if !draft.detectedPetName.isEmpty {
+            let detectedLower = draft.detectedPetName
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: " ", with: "")
+            if let matchedPet = feedingStore.pets.first(where: { pet in
+                pet.name.localizedCaseInsensitiveCompare(draft.detectedPetName) == .orderedSame
+                    || draft.detectedPetName.localizedCaseInsensitiveContains(pet.name)
+                    || (!detectedLower.isEmpty && Self.asciiPinyinKey(for: pet.name) == detectedLower)
+            }) {
+                selectedPetID = matchedPet.id
+            }
         }
 
         labItems = draft.labItems
@@ -831,6 +837,15 @@ struct ReportScannerSheet: View {
             statusMessage = "已识别「\(title)」：\(summaryParts.joined(separator: "、"))，请核对后保存。"
             statusIsError = false
         }
+    }
+
+    private static func asciiPinyinKey(for text: String) -> String {
+        let mutable = NSMutableString(string: text) as CFMutableString
+        CFStringTransform(mutable, nil, kCFStringTransformToLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        return (mutable as String)
+            .lowercased()
+            .replacingOccurrences(of: "\\s+", with: "", options: .regularExpression)
     }
 
     private func createPetFromDetectedInfo() {

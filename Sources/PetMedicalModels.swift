@@ -298,19 +298,22 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
             .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: "－", with: "-")
         guard !cleaned.isEmpty else { return nil }
 
         // 跳过纯符号（如 "+" / "-" / "阴性"）
-        if cleaned == "+" || cleaned == "-" || cleaned == "±" {
+        if cleaned == "+" || cleaned == "-" || cleaned == "±" || cleaned == "↑" || cleaned == "↓" {
             return nil
         }
 
-        // 去掉前置比较符 (<10, >150, ≤0.5)
-        let stripped = cleaned.replacingOccurrences(of: #"^[<>≤≥=]+"#, with: "", options: .regularExpression)
+        // 去掉前置比较符 (<10, >150, ≤0.5) 与尾部高低标志 (↑, ↓, H, L, *)
+        var stripped = cleaned.replacingOccurrences(of: #"^[<>≤≥=]+"#, with: "", options: .regularExpression)
+        stripped = stripped.replacingOccurrences(of: #"[↑↓HhLl\*]+$"#, with: "", options: .regularExpression)
         if let direct = Double(stripped) {
             return direct
         }
-        if let regex = try? NSRegularExpression(pattern: #"^([0-9]+(?:\.[0-9]+)?)"#),
+        if let regex = try? NSRegularExpression(pattern: #"^(-?[0-9]+(?:\.[0-9]+)?)"#),
            let match = regex.firstMatch(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)),
            let r = Range(match.range(at: 1), in: stripped) {
             return Double(stripped[r])
@@ -321,13 +324,11 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
     static func parseReferenceRange(_ text: String) -> (min: Double?, max: Double?) {
         let normalized = text
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "～", with: "-")
-            .replacingOccurrences(of: "~", with: "-")
-            .replacingOccurrences(of: "—", with: "-")
-            .replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "～", with: "~")
+            .replacingOccurrences(of: "—", with: "~")
+            .replacingOccurrences(of: "–", with: "~")
             .replacingOccurrences(of: "−", with: "-")
             .replacingOccurrences(of: "－", with: "-")
-            .replacingOccurrences(of: "--", with: "-")
             .replacingOccurrences(of: "＜", with: "<")
             .replacingOccurrences(of: "＞", with: ">")
             .replacingOccurrences(of: "≤", with: "<=")
@@ -336,7 +337,7 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
 
         guard !normalized.isEmpty else { return (nil, nil) }
 
-        if let rangeRegex = try? NSRegularExpression(pattern: #"([0-9]+(?:\.[0-9]+)?)\s*-\s*([0-9]+(?:\.[0-9]+)?)"#),
+        if let rangeRegex = try? NSRegularExpression(pattern: #"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:~|--|-)\s*(-?[0-9]+(?:\.[0-9]+)?)"#),
            let match = rangeRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
            let r1 = Range(match.range(at: 1), in: normalized),
            let r2 = Range(match.range(at: 2), in: normalized),
@@ -346,14 +347,14 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
             return (low, high)
         }
 
-        if let upperRegex = try? NSRegularExpression(pattern: #"^<=?\s*([0-9]+(?:\.[0-9]+)?)"#),
+        if let upperRegex = try? NSRegularExpression(pattern: #"^<=?\s*(-?[0-9]+(?:\.[0-9]+)?)"#),
            let match = upperRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
            let r = Range(match.range(at: 1), in: normalized),
            let high = Double(normalized[r]) {
             return (0, high)
         }
 
-        if let lowerRegex = try? NSRegularExpression(pattern: #"^>=?\s*([0-9]+(?:\.[0-9]+)?)"#),
+        if let lowerRegex = try? NSRegularExpression(pattern: #"^>=?\s*(-?[0-9]+(?:\.[0-9]+)?)"#),
            let match = lowerRegex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)),
            let r = Range(match.range(at: 1), in: normalized),
            let low = Double(normalized[r]) {
@@ -392,10 +393,11 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
 
         // 2. 无完整数值区间时参考显式标志与结论文字
         let combined = "\(valTrimmed) \(hint)"
-        if combined.contains("↑") || combined.contains("偏高") || combined.contains("升高") || hint == "H" || hint == "+" {
+        let upperHint = hint.uppercased()
+        if combined.contains("↑") || combined.contains("偏高") || combined.contains("升高") || upperHint == "H" || upperHint == "HH" || hint == "+" {
             return .high
         }
-        if combined.contains("↓") || combined.contains("偏低") || combined.contains("降低") || hint == "L" || hint == "-" {
+        if combined.contains("↓") || combined.contains("偏低") || combined.contains("降低") || upperHint == "L" || upperHint == "LL" || hint == "-" {
             return .low
         }
         if combined.contains("阳性") || combined.contains("轻度") || combined.contains("中度") || combined.contains("重度") || combined.contains("异常") {
@@ -442,7 +444,8 @@ struct ReportFindingItem: Identifiable, Codable, Equatable, Hashable {
         let knownOrgans = [
             "肝脏", "胆囊", "胆管", "胆总管", "胰腺", "脾脏", "双侧肾脏", "左肾", "右肾", "肾脏",
             "膀胱", "胃", "十二指肠", "小肠", "结肠", "大肠", "肾上腺", "前列腺", "子宫", "卵巢",
-            "心脏", "肺部", "胸腔", "腹腔", "淋巴结", "腹膜", "甲状腺"
+            "心脏", "肺部", "胸腔", "腹腔", "淋巴结", "腹膜", "甲状腺",
+            "皮肤", "耳道", "角膜", "眼部", "口腔", "粪便", "尿沉渣"
         ]
         for organ in knownOrgans where text.contains(organ) {
             return organ
@@ -465,9 +468,14 @@ struct ReportFindingItem: Identifiable, Codable, Equatable, Hashable {
         let positiveHints = [
             "增厚", "稍强", "回声增强", "低回声", "强回声", "不均匀", "扩张", "积气", "积液",
             "结晶", "钙化", "囊性", "小囊", "结石", "肿物", "占位", "肿大", "萎缩", "异物",
-            "梗阻", "混浊", "絮状", "渗出", "变性", "受损", "异常"
+            "梗阻", "混浊", "絮状", "渗出", "变性", "受损", "异常",
+            "真菌", "马拉色", "细菌", "杆菌", "球菌", "增殖", "增值", "中性粒细胞", "巨噬细胞",
+            "炎性", "脓细胞", "寄生虫", "虫卵", "螨"
         ]
-        let negativeOverrides = ["未见明显异常", "未见明显扩张", "未见明显梗阻", "未见异常", "无明显异常"]
+        let negativeOverrides = [
+            "未见明显异常", "未见明显扩张", "未见明显梗阻", "未见异常", "无明显异常",
+            "未见真菌", "未见细菌", "未见马拉色", "未见虫卵", "未见寄生虫", "未见异常细胞"
+        ]
         var working = text
         for safe in negativeOverrides {
             working = working.replacingOccurrences(of: safe, with: "")
@@ -925,7 +933,7 @@ struct MedicalVisit: Identifiable, Codable, Equatable {
 /// 常见宠物检验指标规范化字典：跨不同医院/设备统一代号，未收录项目原样透传
 enum LabIndicatorCatalog {
     private static let aliasMap: [String: String] = [
-        // 炎症与特殊蛋白
+        // 炎症、免疫与内分泌
         "CCRP": "cCRP",
         "CRP": "cCRP",
         "犬C反应蛋白": "cCRP",
@@ -936,12 +944,19 @@ enum LabIndicatorCatalog {
         "FPL": "fPL",
         "犬胰腺脂肪酶": "cPL",
         "猫胰腺脂肪酶": "fPL",
+        "CORTISOL": "Cortisol",
+        "CANINE CORTISOL": "Cortisol",
+        "CANINECORTISOL": "Cortisol",
+        "犬皮质醇": "Cortisol",
+        "皮质醇": "Cortisol",
         // 血常规白细胞系
         "WBC": "WBC",
         "白细胞": "WBC",
         "白细胞数": "WBC",
+        "白细胞数目": "WBC",
         "NEU#": "NEU#",
         "中性粒细胞绝对值": "NEU#",
+        "中性粒细胞数目": "NEU#",
         "NST#": "NST#",
         "中性杆状核粒细胞绝对值": "NST#",
         "NSG#": "NSG#",
@@ -950,35 +965,53 @@ enum LabIndicatorCatalog {
         "中性多分叶核粒细胞绝对值": "NSH#",
         "LYM#": "LYM#",
         "淋巴细胞绝对值": "LYM#",
+        "淋巴细胞数目": "LYM#",
         "SLYM#": "SLYM#",
         "小淋巴细胞绝对值": "SLYM#",
         "LLYM#": "LLYM#",
         "大淋巴细胞绝对值": "LLYM#",
         "MON#": "MON#",
         "单核细胞绝对值": "MON#",
+        "单核细胞数目": "MON#",
         "EOS#": "EOS#",
         "嗜酸性粒细胞绝对值": "EOS#",
+        "嗜酸性粒细胞数目": "EOS#",
         "BAS#": "BAS#",
         "嗜碱性粒细胞绝对值": "BAS#",
+        "嗜碱性粒细胞数目": "BAS#",
         "NEU%": "NEU%",
+        "中性粒细胞百分比": "NEU%",
         "LYM%": "LYM%",
+        "淋巴细胞百分比": "LYM%",
         "MON%": "MON%",
+        "单核细胞百分比": "MON%",
         "EOS%": "EOS%",
+        "嗜酸性粒细胞百分比": "EOS%",
         "BAS%": "BAS%",
+        "嗜碱性粒细胞百分比": "BAS%",
         // 红细胞与血小板系
         "RBC": "RBC",
         "红细胞": "RBC",
         "红细胞数": "RBC",
+        "红细胞数目": "RBC",
         "HGB": "HGB",
         "血红蛋白": "HGB",
         "血红蛋白浓度": "HGB",
+        "THB(EST)": "tHb(est)",
+        "总血红蛋白(估计)": "tHb(est)",
         "HCT": "HCT",
         "红细胞压积": "HCT",
+        "红细胞比积": "HCT",
         "MCV": "MCV",
+        "平均红细胞体积": "MCV",
         "MCH": "MCH",
+        "平均红细胞血红蛋白含量": "MCH",
         "MCHC": "MCHC",
+        "平均红细胞血红蛋白浓度": "MCHC",
         "RDW-SD": "RDW-SD",
+        "红细胞分布宽度标准差": "RDW-SD",
         "RDW-CV": "RDW-CV",
+        "红细胞分布宽度变异系数": "RDW-CV",
         "HDW-SD": "HDW-SD",
         "HDW-CV": "HDW-CV",
         "RET#": "RET#",
@@ -988,11 +1021,54 @@ enum LabIndicatorCatalog {
         "PLT": "PLT#",
         "PLT#": "PLT#",
         "血小板绝对值": "PLT#",
+        "血小板数目": "PLT#",
         "APLT#": "APLT#",
         "凝集血小板绝对值": "APLT#",
         "PCT": "PCT",
+        "血小板压积": "PCT",
         "MPV": "MPV",
-        // 常见生化 / 肝肾 / 电解质 / 血气
+        "平均血小板体积": "MPV",
+        "PDW": "PDW",
+        "血小板分布宽度": "PDW",
+        // 血气与电解质
+        "PH": "pH",
+        "酸碱度": "pH",
+        "PH(T)": "pH(T)",
+        "温度纠正的酸碱度": "pH(T)",
+        "PCO2": "pCO2",
+        "二氧化碳分压": "pCO2",
+        "PCO2(T)": "pCO2(T)",
+        "温度纠正的二氧化碳分压": "pCO2(T)",
+        "CH+": "cH+",
+        "氢离子浓度": "cH+",
+        "CH+(T)": "cH+(T)",
+        "温度纠正的氢离子浓度": "cH+(T)",
+        "LAC": "Lac",
+        "乳酸": "Lac",
+        "NA+": "Na+",
+        "K+": "K+",
+        "CA++": "Ca++",
+        "CA++(7.4)": "Ca++(7.4)",
+        "CL-": "Cl-",
+        "HCO3-ACT": "HCO3-act",
+        "实际碳酸氢根": "HCO3-act",
+        "HCO3-STD": "HCO3-std",
+        "标准碳酸氢根": "HCO3-std",
+        "BE(ECF)": "BE(ecf)",
+        "细胞外液剩余碱": "BE(ecf)",
+        "BE(B)": "BE(B)",
+        "血液剩余碱": "BE(B)",
+        "BB(B)": "BB(B)",
+        "血液缓冲碱": "BB(B)",
+        "CTCO2": "ctCO2",
+        "总二氧化碳浓度": "ctCO2",
+        "ANGAP": "AnGap",
+        "阴离子间隙": "AnGap",
+        "MOSM": "mOsm",
+        "渗透压": "mOsm",
+        "NA+/K+": "Na+/K+",
+        "钠/钾比值": "Na+/K+",
+        // 常见生化 / 肝肾
         "ALT": "ALT",
         "谷丙转氨酶": "ALT",
         "AST": "AST",
@@ -1013,6 +1089,7 @@ enum LabIndicatorCatalog {
         "对称二甲基精氨酸": "SDMA",
         "GLU": "GLU",
         "血糖": "GLU",
+        "葡萄糖": "GLU",
         "TP": "TP",
         "总蛋白": "TP",
         "ALB": "ALB",

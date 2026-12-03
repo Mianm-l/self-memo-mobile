@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import ImageIO
 import PDFKit
@@ -55,13 +56,25 @@ enum MedicalReportOCR {
         let text: String
         let normalized: String
         let box: CGRect
+        let leftMidY: CGFloat
+        let rightMidY: CGFloat
         let confidence: Float
         let isStrip: Bool
 
-        init(text: String, normalized: String, box: CGRect, confidence: Float = 1.0, isStrip: Bool = false) {
+        init(
+            text: String,
+            normalized: String,
+            box: CGRect,
+            leftMidY: CGFloat? = nil,
+            rightMidY: CGFloat? = nil,
+            confidence: Float = 1.0,
+            isStrip: Bool = false
+        ) {
             self.text = text
             self.normalized = normalized
             self.box = box
+            self.leftMidY = leftMidY ?? box.midY
+            self.rightMidY = rightMidY ?? box.midY
             self.confidence = confidence
             self.isStrip = isStrip
         }
@@ -69,6 +82,8 @@ enum MedicalReportOCR {
         var midX: CGFloat { box.midX }
         var midY: CGFloat { box.midY }
     }
+
+    private static let sharedCIContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private struct PageExtraction {
         let pageIndex: Int
@@ -98,7 +113,7 @@ enum MedicalReportOCR {
             var pages: [PageExtraction] = []
             for (index, img) in validImages.enumerated() {
                 let upright = uprightUIImage(img)
-                let (baseBoxes, orientedImage) = try recognizeImageBoxesWithAutoOrientation(upright, isFirstPage: index == 0)
+                let (baseBoxes, orientedImage) = try recognizePreparedImage(upright, isFirstPage: index == 0)
                 let enhancedBoxes = enrichDensePortraitBoxesIfNeeded(
                     baseBoxes: baseBoxes,
                     orientedImage: orientedImage
@@ -170,6 +185,171 @@ enum MedicalReportOCR {
 
     // MARK: - Vision & PDFKit Hybrid Extraction
 
+    /// 对手机拍照的报告进行自动文档边界检测与透视拉直（剥离桌面/键盘背景并拉平倾斜边角），若裁切偏小则与原图结果择优
+    private static func recognizePreparedImage(
+        _ uprightImage: UIImage,
+        isFirstPage: Bool
+    ) throws -> (boxes: [TextBox], orientedImage: UIImage) {
+        let (rectified, wasCropped) = rectifyDocumentIfDetected(uprightImage)
+        let preparedRectified = enhanceImageForOCR(rectified)
+        let primary = try recognizeImageBoxesWithAutoOrientation(preparedRectified, isFirstPage: isFirstPage)
+
+        // 若透视裁切区域偏小或有效医疗关键词不足，再对未裁切增强原图做一次兜底比对，防止误裁标题/表头
+        if wasCropped && (medicalKeywordScore(boxes: primary.boxes) < 3 || primary.boxes.count < 10) {
+            let preparedFull = enhanceImageForOCR(uprightImage)
+            if let fallback = try? recognizeImageBoxesWithAutoOrientation(preparedFull, isFirstPage: isFirstPage) {
+                let primaryQuality = medicalKeywordScore(boxes: primary.boxes) * 12 + Swift.min(primary.boxes.count, 80)
+                let fallbackQuality = medicalKeywordScore(boxes: fallback.boxes) * 12 + Swift.min(fallback.boxes.count, 80)
+                if fallbackQuality > primaryQuality + 6 {
+                    return fallback
+                }
+            }
+        }
+        return primary
+    }
+
+    private static func rectifyDocumentIfDetected(_ uprightImage: UIImage) -> (image: UIImage, wasCropped: Bool) {
+        guard let cgImage = normalizedCGImage(from: uprightImage) else {
+            return (uprightImage, false)
+        }
+        let imgW = CGFloat(cgImage.width)
+        let imgH = CGFloat(cgImage.height)
+        guard imgW >= 200, imgH >= 200 else {
+            return (uprightImage, false)
+        }
+
+        let request = VNDetectDocumentSegmentationRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return (uprightImage, false)
+        }
+
+        guard let obs = request.results?.first, obs.confidence >= 0.5 else {
+            return (uprightImage, false)
+        }
+
+        let bbox = obs.boundingBox
+        guard bbox.width >= 0.42, bbox.height >= 0.42 else {
+            return (uprightImage, false)
+        }
+
+        let corners = [obs.topLeft, obs.topRight, obs.bottomRight, obs.bottomLeft]
+        let quadArea = polygonArea(corners)
+        guard quadArea >= 0.25 else {
+            return (uprightImage, false)
+        }
+
+        // 若已基本铺满整张图（如系统文档扫描器产出的切边图），无需二次透视重采样
+        let alreadyFullFrame = quadArea >= 0.90 && corners.allSatisfy { pt in
+            (pt.x <= 0.04 || pt.x >= 0.96) && (pt.y <= 0.04 || pt.y >= 0.96)
+        }
+        if alreadyFullFrame {
+            return (uprightImage, false)
+        }
+
+        // 略微向外扩展 1.5% 边界，避免最外侧序号或参考值贴边被裁掉
+        let cx = (obs.topLeft.x + obs.topRight.x + obs.bottomLeft.x + obs.bottomRight.x) * 0.25
+        let cy = (obs.topLeft.y + obs.topRight.y + obs.bottomLeft.y + obs.bottomRight.y) * 0.25
+        func expandedPixelPoint(_ p: CGPoint) -> CIVector {
+            let ex = Swift.max(0.0, Swift.min(1.0, cx + (p.x - cx) * 1.015))
+            let ey = Swift.max(0.0, Swift.min(1.0, cy + (p.y - cy) * 1.015))
+            return CIVector(x: ex * imgW, y: ey * imgH)
+        }
+
+        let ciInput = CIImage(cgImage: cgImage)
+        guard let filter = CIFilter(name: "CIPerspectiveCorrection") else {
+            return (uprightImage, false)
+        }
+        filter.setValue(ciInput, forKey: kCIInputImageKey)
+        filter.setValue(expandedPixelPoint(obs.topLeft), forKey: "inputTopLeft")
+        filter.setValue(expandedPixelPoint(obs.topRight), forKey: "inputTopRight")
+        filter.setValue(expandedPixelPoint(obs.bottomLeft), forKey: "inputBottomLeft")
+        filter.setValue(expandedPixelPoint(obs.bottomRight), forKey: "inputBottomRight")
+
+        guard let output = filter.outputImage else {
+            return (uprightImage, false)
+        }
+        let outExtent = output.extent
+        guard outExtent.width >= 200, outExtent.height >= 200 else {
+            return (uprightImage, false)
+        }
+        let aspect = Swift.max(outExtent.width / outExtent.height, outExtent.height / outExtent.width)
+        guard aspect <= 3.5,
+              let outCG = sharedCIContext.createCGImage(output, from: outExtent) else {
+            return (uprightImage, false)
+        }
+        return (UIImage(cgImage: outCG, scale: 1.0, orientation: .up), true)
+    }
+
+    private static func polygonArea(_ pts: [CGPoint]) -> CGFloat {
+        guard pts.count >= 3 else { return 0 }
+        var sum: CGFloat = 0
+        for i in pts.indices {
+            let a = pts[i]
+            let b = pts[(i + 1) % pts.count]
+            sum += a.x * b.y - b.x * a.y
+        }
+        return abs(sum) * 0.5
+    }
+
+    /// 适度提亮折痕阴影、微调对比度并将低分辨率照片无损放大至 ~2600px，提升小字及彩色异常值识别率
+    private static func enhanceImageForOCR(_ image: UIImage) -> UIImage {
+        guard let cg = normalizedCGImage(from: image) else { return image }
+        let w = CGFloat(cg.width)
+        let h = CGFloat(cg.height)
+        let longest = Swift.max(w, h)
+        guard longest >= 100 else { return image }
+
+        var current = CIImage(cgImage: cg)
+
+        if longest < 2500 {
+            let scale = Swift.min(2.4, 2600.0 / longest)
+            if scale > 1.08, let lanczos = CIFilter(name: "CILanczosScaleTransform") {
+                lanczos.setValue(current, forKey: kCIInputImageKey)
+                lanczos.setValue(scale, forKey: kCIInputScaleKey)
+                lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
+                if let out = lanczos.outputImage {
+                    current = out
+                }
+            }
+        }
+
+        if let shadowFilter = CIFilter(name: "CIHighlightShadowAdjust") {
+            shadowFilter.setValue(current, forKey: kCIInputImageKey)
+            shadowFilter.setValue(0.25, forKey: "inputShadowAmount")
+            shadowFilter.setValue(1.0, forKey: "inputHighlightAmount")
+            if let out = shadowFilter.outputImage {
+                current = out
+            }
+        }
+
+        if let colorFilter = CIFilter(name: "CIColorControls") {
+            colorFilter.setValue(current, forKey: kCIInputImageKey)
+            colorFilter.setValue(1.08, forKey: kCIInputContrastKey)
+            colorFilter.setValue(0.01, forKey: kCIInputBrightnessKey)
+            colorFilter.setValue(1.0, forKey: kCIInputSaturationKey)
+            if let out = colorFilter.outputImage {
+                current = out
+            }
+        }
+
+        if let sharpen = CIFilter(name: "CIUnsharpMask") {
+            sharpen.setValue(current, forKey: kCIInputImageKey)
+            sharpen.setValue(1.0, forKey: kCIInputRadiusKey)
+            sharpen.setValue(0.35, forKey: kCIInputIntensityKey)
+            if let out = sharpen.outputImage {
+                current = out
+            }
+        }
+
+        guard let outCG = sharedCIContext.createCGImage(current, from: current.extent) else {
+            return image
+        }
+        return UIImage(cgImage: outCG, scale: 1.0, orientation: .up)
+    }
+
     private static func recognizeImageBoxesWithAutoOrientation(
         _ uprightImage: UIImage,
         isFirstPage: Bool
@@ -211,11 +391,18 @@ enum MedicalReportOCR {
         request.customWords = [
             "WBC", "RBC", "HGB", "HCT", "MCV", "MCH", "MCHC", "RDW-SD", "RDW-CV",
             "HDW-SD", "HDW-CV", "RET#", "RET%", "NRBC#", "NRBC/WBC", "ETG#", "ETG%",
-            "SPH#", "SPH%", "ACA#", "AGG#", "HEB#", "HEB%", "EPLT", "PLT#", "APLT#",
-            "PCT", "MPV", "LPLT#", "LPLT/EPLT", "PDW-SD", "PDW-CV", "NEU#", "NST#",
-            "NSG#", "NSH#", "LYM#", "SLYM#", "LLYM#", "MON#", "EOS#", "BAS#", "AWBC#",
-            "NST/WBC", "NST/NEU", "NSH/WBC", "NSH/NEU", "cCRP", "fSAA", "SAA", "cPL", "fPL",
-            "10^9/L", "10^12/L", "fL", "pg", "g/L", "mg/L", "U/L", "mmol/L", "umol/L"
+            "SPH#", "SPH%", "ACA#", "AGG#", "HEB#", "HEB%", "EPLT", "PLT", "PLT#", "APLT#",
+            "PCT", "MPV", "PDW", "LPLT#", "LPLT/EPLT", "PDW-SD", "PDW-CV", "NEU#", "Neu#", "NST#",
+            "NSG#", "NSH#", "LYM#", "Lym#", "SLYM#", "LLYM#", "MON#", "Mon#", "EOS#", "Eos#", "BAS#", "Bas#", "AWBC#",
+            "Neu%", "Lym%", "Mon%", "Eos%", "Bas%", "NST/WBC", "NST/NEU", "NSH/WBC", "NSH/NEU",
+            "cCRP", "fSAA", "SAA", "cPL", "fPL", "Cortisol", "Canine Cortisol",
+            "pH", "pCO2", "Hct", "tHb(est)", "Na+", "K+", "Ca++", "Cl-", "Ca++(7.4)", "Glu", "Lac",
+            "cH+(T)", "pH(T)", "pCO2(T)", "cH+", "HCO3-act", "HCO3-std", "BE(ecf)", "BE(B)", "BB(B)",
+            "ctCO2", "AnGap", "mOsm", "Na+/K+", "LAS", "DIFF", "MAS",
+            "10^9/L", "10^12/L", "fL", "pg", "g/L", "g/dL", "mg/L", "U/L", "mmol/L", "umol/L", "nmol/L",
+            "μg/dL", "ug/dL", "mOsm/L", "mmHg",
+            "海之大宠物医院", "世贸总院", "化学发光免疫检测报告单", "血气报告单", "皮肤刮片镜检",
+            "犬皮质醇", "马拉色真菌", "中性粒细胞", "巨噬细胞", "上皮细胞"
         ]
         // 52 项血常规表格行高较小，降低最小高度阈值避免漏行
         request.minimumTextHeight = minimumTextHeight
@@ -228,10 +415,14 @@ enum MedicalReportOCR {
             guard let top = obs.topCandidates(1).first else { return nil }
             let raw = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !raw.isEmpty else { return nil }
+            let leftMidY = (obs.topLeft.y + obs.bottomLeft.y) * 0.5
+            let rightMidY = (obs.topRight.y + obs.bottomRight.y) * 0.5
             return TextBox(
                 text: raw,
                 normalized: normalizeOCRText(raw),
                 box: obs.boundingBox,
+                leftMidY: leftMidY,
+                rightMidY: rightMidY,
                 confidence: top.confidence,
                 isStrip: isStrip
             )
@@ -258,8 +449,8 @@ enum MedicalReportOCR {
         }
 
         let joined = baseBoxes.map(\.normalized).joined(separator: " ")
-        let strongTableMarkers = ["检验项目", "项目名称", "测定结果", "参考范围", "参考区间", "参考值", "血液形态学", "52项", "九分类", "五分类"]
-        let secondaryTableMarkers = ["WBC", "RBC", "EPLT", "PLT", "ALT", "CREA", "cCRP", "结果", "单位", "血常规", "生化"]
+        let strongTableMarkers = ["检验项目", "项目名称", "测定结果", "参考范围", "参考区间", "参考值", "项目中文名", "中文参数名", "血液形态学", "52项", "九分类", "五分类"]
+        let secondaryTableMarkers = ["WBC", "RBC", "EPLT", "PLT", "ALT", "CREA", "cCRP", "pCO2", "HCO3", "结果", "单位", "血常规", "血气", "生化"]
         let narrativeMarkers = ["临床诊断提示", "结果说明", "临床意义", "检查所见", "腹部超声", "检查印象", "超声提示"]
 
         let strongHits = strongTableMarkers.filter { joined.localizedCaseInsensitiveContains($0) }.count
@@ -267,7 +458,11 @@ enum MedicalReportOCR {
         let isTableDensePage = strongHits >= 1 || secondaryHits >= 3
         let isNarrativeDensePage = narrativeMarkers.contains { joined.localizedCaseInsensitiveContains($0) }
 
-        guard isTableDensePage || isNarrativeDensePage else {
+        let heights = baseBoxes.map { $0.box.height }.sorted()
+        let medianHeight = heights[heights.count / 2]
+        let hasDenseOrSmallText = medianHeight < 0.019 || baseBoxes.count >= 18
+
+        guard (isTableDensePage || isNarrativeDensePage) && hasDenseOrSmallText else {
             return baseBoxes
         }
 
@@ -283,7 +478,7 @@ enum MedicalReportOCR {
 
         var stripBoxes: [TextBox] = []
         let useLanguageCorrection = !isTableDensePage
-        for band in bands {
+        for (bandIdx, band) in bands.enumerated() {
             let cgTop = Int(((1.0 - band.maxY) * CGFloat(imgH)).rounded(.down))
             let cgBottom = Int(((1.0 - band.minY) * CGFloat(imgH)).rounded(.up))
             let cropH = cgBottom - cgTop
@@ -304,7 +499,13 @@ enum MedicalReportOCR {
                 isStrip: true
             )) ?? []
 
+            let isBottomBand = bandIdx == 0
+            let isTopBand = bandIdx == bands.count - 1
             for box in detected {
+                // 丢弃贴在内部切片边缘的半截裁断框（相邻重叠切片会完整覆盖）
+                if !isTopBand && box.box.maxY > 0.965 { continue }
+                if !isBottomBand && box.box.minY < 0.035 { continue }
+
                 let globalBox = CGRect(
                     x: box.box.minX,
                     y: actualMinY + box.box.minY * actualSpan,
@@ -315,6 +516,8 @@ enum MedicalReportOCR {
                     text: box.text,
                     normalized: box.normalized,
                     box: globalBox,
+                    leftMidY: actualMinY + box.leftMidY * actualSpan,
+                    rightMidY: actualMinY + box.rightMidY * actualSpan,
                     confidence: box.confidence,
                     isStrip: true
                 ))
@@ -328,7 +531,7 @@ enum MedicalReportOCR {
 
     private static func medicalKeywordScore(boxes: [TextBox]) -> Int {
         let joined = boxes.map(\.normalized).joined(separator: " ")
-        let anchors = ["报告", "医院", "宠物", "结果", "参考", "单位", "检测", "项目", "检验", "超声", "血液", "印象", "医生"]
+        let anchors = ["报告", "医院", "宠物", "爱宠", "结果", "参考", "单位", "检测", "项目", "检验", "超声", "血液", "血气", "镜检", "印象", "医生", "医师"]
         return anchors.reduce(0) { count, kw in
             joined.localizedCaseInsensitiveContains(kw) ? count + 1 : count
         }
@@ -498,7 +701,7 @@ enum MedicalReportOCR {
                     continue
                 }
                 let childCompact = compactComparisonKey(child.normalized)
-                if parentCompact.contains(childCompact) || boxIoU(parent.box, child.box) >= 0.20 {
+                if parentCompact.contains(childCompact) || childCoverageRatio(child.box, in: parent.box) >= 0.70 {
                     childIndices.append(j)
                 }
             }
@@ -510,7 +713,7 @@ enum MedicalReportOCR {
                 for k in 1..<sortedChildren.count {
                     let prev = pass1[sortedChildren[k - 1]]
                     let curr = pass1[sortedChildren[k]]
-                    if curr.box.minX - prev.box.maxX > 0.012 {
+                    if curr.box.minX - prev.box.maxX > 0.008 {
                         hasColumnGap = true
                         break
                     }
@@ -540,11 +743,11 @@ enum MedicalReportOCR {
             return false
         }
         if candidate.isStrip != existing.isStrip {
-            // 高倍切片在等长或含数字/代码时优先于全页缩图
-            if candidate.isStrip && candCompact.count >= existCompact.count - 1 {
+            // 高倍切片在等长或更完整时优先于全页缩图，但绝不用较短残框覆盖完整框
+            if candidate.isStrip && candCompact.count >= existCompact.count && candidate.confidence + 0.05 >= existing.confidence {
                 return true
             }
-            if existing.isStrip && existCompact.count >= candCompact.count - 1 {
+            if existing.isStrip && existCompact.count >= candCompact.count && existing.confidence + 0.05 >= candidate.confidence {
                 return false
             }
         }
@@ -552,6 +755,14 @@ enum MedicalReportOCR {
             return candidate.confidence > existing.confidence
         }
         return candidate.normalized.count > existing.normalized.count
+    }
+
+    private static func childCoverageRatio(_ child: CGRect, in parent: CGRect) -> CGFloat {
+        let interW = Swift.min(parent.maxX, child.maxX) - Swift.max(parent.minX, child.minX)
+        let interH = Swift.min(parent.maxY, child.maxY) - Swift.max(parent.minY, child.minY)
+        guard interW > 0 && interH > 0 else { return 0 }
+        let childArea = Swift.max(0.00001, child.width * child.height)
+        return (interW * interH) / childArea
     }
 
     private static func boxIoU(_ a: CGRect, _ b: CGRect) -> CGFloat {
@@ -603,6 +814,7 @@ enum MedicalReportOCR {
 
         for page in pages {
             let rows = clusterIntoVisualRows(page.boxes, pageIndex: page.pageIndex)
+                .filter { !isBackgroundClutterRow($0) }
             allPageRows.append(rows)
             if pages.count > 1 {
                 rawLines.append("--- 第 \(page.pageIndex + 1) 页 ---")
@@ -641,41 +853,112 @@ enum MedicalReportOCR {
         draft.impressions = narrative.impressions
         draft.clinicalHints = narrative.clinicalHints
 
-        // 若表头标题仍未抓到，按大类回退一个可读默认标题
-        if draft.title.isEmpty {
-            draft.title = "\(draft.category.label)报告"
+        // 若表头标题仍未抓到，或仅抓到泛称「报告单」（如「海之大宠物医院世贸总院 报告单」），按正文特征或大类升级为明确标题
+        let genericHospitalTitle = isGenericReportTitle(draft.title, hospitalName: draft.hospitalName)
+        if draft.title.isEmpty || (genericHospitalTitle && draft.category != .other) {
+            if fullNormalized.contains("皮肤刮片镜检") {
+                draft.title = "皮肤刮片镜检报告"
+            } else if fullNormalized.contains("镜检可见") || fullNormalized.contains("镜检所见") || fullNormalized.contains("镜检") {
+                draft.title = "显微镜检报告"
+            } else if draft.category == .bloodMorphology {
+                draft.title = "血常规报告单"
+            } else if draft.title.isEmpty {
+                draft.title = "\(draft.category.label)报告"
+            } else {
+                draft.title = "\(draft.category.shortLabel)报告单"
+            }
         }
 
         return draft
     }
 
-    // MARK: - Row Clustering
+    private static func isGenericReportTitle(_ title: String, hospitalName: String) -> Bool {
+        var remainder = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !remainder.isEmpty else { return true }
+        if !hospitalName.isEmpty && remainder.hasPrefix(hospitalName) {
+            remainder = String(remainder.dropFirst(hospitalName.count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: " ·-"))
+        }
+        let genericTitles: Set<String> = ["报告", "报告单", "检验单", "化验单", "检查单", "检测报告", "检验报告"]
+        return genericTitles.contains(remainder)
+    }
+
+    // MARK: - Row Clustering (Skew-Aware)
+
+    private static func isBackgroundClutterRow(_ row: VisualRow) -> Bool {
+        guard row.midY > 0.72 || row.midY < 0.08 else { return false }
+        let joined = row.joinedText
+        guard countCJKCharacters(in: joined) == 0 else { return false }
+        let tokens = row.boxes.flatMap { $0.normalized.split(separator: " ").map(String.init) }
+        guard tokens.count >= 4 else { return false }
+        // 识别报告上方误入的键盘按键行（如 F2 F3 F4... / W E R T Y / 3# 4$ 5%）
+        let shortKeyTokens = tokens.filter { tok in
+            tok.count <= 3 && tok.range(of: #"^[A-Za-z0-9#\$%\^&\*\(\)\+\-=`~,\./]+$"#, options: .regularExpression) != nil
+        }
+        return shortKeyTokens.count >= 4 && shortKeyTokens.count == tokens.count
+    }
 
     private static func clusterIntoVisualRows(_ boxes: [TextBox], pageIndex: Int) -> [VisualRow] {
         guard !boxes.isEmpty else { return [] }
+
+        // 从较宽文本框的左右端中点估算纸张局部基线斜率 (dy/dx)，兼容轻微歪斜与折痕弯曲
+        let slopeSamples: [(y: CGFloat, slope: CGFloat, weight: CGFloat)] = boxes.compactMap { b in
+            guard b.box.width >= 0.08 else { return nil }
+            let slope = (b.rightMidY - b.leftMidY) / b.box.width
+            guard abs(slope) <= 0.25 else { return nil }
+            return (b.midY, slope, b.box.width)
+        }
+        let globalSlope: CGFloat = {
+            guard !slopeSamples.isEmpty else { return 0 }
+            let sorted = slopeSamples.map(\.slope).sorted()
+            return sorted[sorted.count / 2]
+        }()
+
+        func localSlope(at y: CGFloat) -> CGFloat {
+            guard !slopeSamples.isEmpty else { return 0 }
+            let nearby = slopeSamples.filter {
+                abs($0.y - y) <= 0.16 && abs($0.slope - globalSlope) <= 0.06
+            }
+            guard !nearby.isEmpty else { return globalSlope }
+            var weightedSum: CGFloat = 0
+            var totalWeight: CGFloat = 0
+            for s in nearby {
+                weightedSum += s.slope * s.weight
+                totalWeight += s.weight
+            }
+            return totalWeight > 0 ? weightedSum / totalWeight : globalSlope
+        }
+
         let sortedByY = boxes.sorted { lhs, rhs in
-            if abs(lhs.midY - rhs.midY) > 0.0015 {
-                return lhs.midY > rhs.midY
+            let lY = lhs.midY - localSlope(at: lhs.midY) * (lhs.midX - 0.5)
+            let rY = rhs.midY - localSlope(at: rhs.midY) * (rhs.midX - 0.5)
+            if abs(lY - rY) > 0.0015 {
+                return lY > rY
             }
             return lhs.box.minX < rhs.box.minX
         }
 
         let heights = boxes.map { $0.box.height }.sorted()
         let medianHeight = heights[heights.count / 2]
-        let tolerance = Swift.max(0.0038, Swift.min(0.015, medianHeight * 0.52))
+        let tolerance = Swift.max(0.0045, Swift.min(0.016, medianHeight * 0.58))
 
         var clusters: [[TextBox]] = []
         for box in sortedByY {
             if var lastCluster = clusters.last,
                let anchor = lastCluster.first {
-                let clusterAvgY = lastCluster.map(\.midY).reduce(0, +) / CGFloat(lastCluster.count)
-                let withinYBand = abs(clusterAvgY - box.midY) <= tolerance
-                    && abs(anchor.midY - box.midY) <= tolerance * 1.25
+                let slope = localSlope(at: anchor.midY)
+                let expectedFromCluster = lastCluster
+                    .map { $0.midY + slope * (box.midX - $0.midX) }
+                    .reduce(0, +) / CGFloat(lastCluster.count)
+                let expectedFromAnchor = anchor.midY + slope * (box.midX - anchor.midX)
+                let withinYBand = abs(expectedFromCluster - box.midY) <= tolerance
+                    && abs(expectedFromAnchor - box.midY) <= tolerance * 1.25
                 let verticallyStackedSameColumn = lastCluster.contains { existing in
                     let interW = Swift.min(existing.box.maxX, box.box.maxX) - Swift.max(existing.box.minX, box.box.minX)
                     let minW = Swift.max(0.001, Swift.min(existing.box.width, box.box.width))
                     let minH = Swift.max(0.001, Swift.min(existing.box.height, box.box.height))
-                    return (interW / minW) >= 0.35 && abs(existing.midY - box.midY) > minH * 0.35
+                    let expectedAtBoxX = existing.midY + slope * (box.midX - existing.midX)
+                    return (interW / minW) >= 0.35 && abs(expectedAtBoxX - box.midY) > minH * 0.35
                 }
                 if withinYBand && !verticallyStackedSameColumn {
                     lastCluster.append(box)
@@ -704,16 +987,22 @@ enum MedicalReportOCR {
         fullText: String,
         into draft: inout ScannedMedicalReportDraft
     ) {
-        let topRows = firstPageRows.filter { $0.midY >= 0.66 }
-        let headerScanRows = topRows.isEmpty ? Array(firstPageRows.prefix(12)) : topRows
+        let topRows = firstPageRows.filter { $0.midY >= 0.62 }
+        let headerScanRows = topRows.isEmpty ? Array(firstPageRows.prefix(16)) : topRows
 
-        // 1. 医院名称（在首页顶部或页尾机构行搜索）
+        let reportTitleSuffixes = ["化学发光免疫检测报告单", "荧光免疫分析报告", "血气报告单", "血常规报告单", "分析报告", "检测报告", "检验报告", "诊断报告", "检查报告", "评估报告", "报告单", "检验单", "化验单", "检查单", "报告"]
+
+        // 1. 医院名称（在首页顶部或页尾机构行搜索，剥离可能粘连在同一行的报告后缀）
         let hospitalMarkers = ["宠物医院", "动物医院", "宠物诊所", "动物诊疗", "PET HOSPITAL", "ANIMAL HOSPITAL", "总院", "分院"]
         for row in headerScanRows + allRows.suffix(12) {
             for box in row.boxes {
-                let candidate = cleanHeaderLine(box.normalized)
+                var candidate = cleanHeaderLine(box.normalized)
                 if hospitalMarkers.contains(where: { candidate.localizedCaseInsensitiveContains($0) }),
-                   !candidate.contains("仅供"), !candidate.contains("负责"), candidate.count <= 34 {
+                   !candidate.contains("仅供"), !candidate.contains("负责"), candidate.count <= 40 {
+                    for suffix in reportTitleSuffixes where candidate.hasSuffix(suffix) && candidate.count > suffix.count + 2 {
+                        candidate = String(candidate.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                        break
+                    }
                     // 优先保留包含中文的医院名
                     if draft.hospitalName.isEmpty || (countCJKCharacters(in: candidate) > countCJKCharacters(in: draft.hospitalName)) {
                         draft.hospitalName = candidate
@@ -727,11 +1016,10 @@ enum MedicalReportOCR {
         let excludedHeaderWords = ["报告时间", "报告医生", "此报告", "该报告", "仅供参考", "样本负责", "宠物医院", "PET HOSPITAL"]
         var bestTitleCandidate: (score: Int, text: String)?
 
-        for row in headerScanRows.prefix(8) {
+        for row in headerScanRows.prefix(14) {
             let lineText = deduplicateRepeatedTitleHalves(cleanHeaderLine(row.joinedText))
-            guard lineText.count >= 3 && lineText.count <= 36 else { continue }
+            guard lineText.count >= 3 && lineText.count <= 40 else { continue }
             if excludedHeaderWords.contains(where: { lineText.localizedCaseInsensitiveContains($0) }) {
-                // 如果同一行包含医院名与报告名（罕见），尝试剥离；否则跳过
                 if !titleSuffixes.contains(where: { lineText.hasSuffix($0) }) {
                     continue
                 }
@@ -743,13 +1031,13 @@ enum MedicalReportOCR {
             if titleSuffixes.contains(where: { lineText.contains($0) }) {
                 score += 20
             }
-            if row.midY >= 0.80 {
+            if row.midY >= 0.78 {
                 score += 5
             }
             if lineText != draft.hospitalName {
                 score += 4
             }
-            if lineText.contains("·") || lineText.contains("项") || lineText.contains("超声") || lineText.contains("免疫") || lineText.contains("生化") || lineText.contains("血") || lineText.contains("尿") {
+            if lineText.contains("·") || lineText.contains("项") || lineText.contains("超声") || lineText.contains("免疫") || lineText.contains("生化") || lineText.contains("血") || lineText.contains("尿") || lineText.contains("镜检") {
                 score += 6
             }
             if score >= 20 {
@@ -762,13 +1050,22 @@ enum MedicalReportOCR {
                 }
             }
         }
-        if let title = bestTitleCandidate?.text {
+        if var title = bestTitleCandidate?.text {
+            // 若标题前面粘连了医院全称（如 "海之大宠物医院世贸总院血气报告单"），拆出纯净检查名称
+            if !draft.hospitalName.isEmpty && title.hasPrefix(draft.hospitalName) && title.count > draft.hospitalName.count {
+                let stripped = String(title.dropFirst(draft.hospitalName.count))
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " ·-"))
+                let genericTitles: Set<String> = ["报告", "报告单", "检验单", "化验单", "检查单"]
+                if stripped.count >= 4 && !genericTitles.contains(stripped) {
+                    title = stripped
+                }
+            }
             draft.title = title
         }
 
         // 3. 编号、时间、样本、医生、宠物元数据（优先空间框紧邻匹配 + 严格防串栏过滤）
         let rawNumber = extractHeaderFieldValue(
-            keys: ["编号", "报告单号", "检验号", "样本号", "病例号"],
+            keys: ["样本编号", "报告单号", "样本号", "检验号", "病例号", "病历号", "编号"],
             boxes: allBoxes,
             fullText: fullText,
             kind: .reportNumber
@@ -780,20 +1077,22 @@ enum MedicalReportOCR {
         }
 
         draft.sampleType = extractHeaderFieldValue(
-            keys: ["样本类型", "样本", "标本类型", "送检样本"],
+            keys: ["样本类型", "标本类型", "送检样本", "样本"],
             boxes: firstPageBoxes,
             fullText: fullText,
             kind: .sampleType
         ) ?? ""
 
-        draft.doctorName = extractHeaderFieldValue(
-            keys: ["报告医生", "主治医生", "送检医生", "检验医生", "审核医生", "医生", "审核"],
+        let preferredDoctorKeys = ["报告医生", "主治医生", "审核医师", "审核医生", "检验医师", "检验医生", "送检医生", "医师", "医生", "审核"]
+        let resolvedDoctor = extractHeaderFieldValue(
+            keys: preferredDoctorKeys,
             boxes: allBoxes,
             fullText: fullText,
             kind: .doctorName
         ) ?? ""
+        draft.doctorName = resolvedDoctor
 
-        let petNameKeys = ["宠物名", "宠物姓名", "昵称", "动物名", "患宠"]
+        let petNameKeys = ["宠物姓名", "宠物名", "爱宠姓名", "动物名", "昵称", "患宠"]
         var resolvedPetName = extractHeaderFieldValue(
             keys: petNameKeys,
             boxes: allBoxes,
@@ -807,24 +1106,35 @@ enum MedicalReportOCR {
            let rescued = rescueFieldRightOfLabel(keys: petNameKeys, boxes: firstPageBoxes, in: firstPageImage) {
             resolvedPetName = rescued
         }
+        // 兜底：部分仪器报告仅在「动物ID:」填写拼音/英文名（如 chaofeng）而「动物名: -」为空
+        if resolvedPetName.isEmpty,
+           let animalID = extractHeaderFieldValue(keys: ["动物ID"], boxes: firstPageBoxes, fullText: fullText, kind: .petName),
+           animalID.rangeOfCharacter(from: .letters) != nil || countCJKCharacters(in: animalID) > 0 {
+            resolvedPetName = animalID
+        }
         draft.detectedPetName = resolvedPetName
 
-        if let speciesStr = extractHeaderFieldValue(keys: ["物种", "宠物种类", "种类", "动物种类"], boxes: firstPageBoxes, fullText: fullText) {
-            if speciesStr.contains("犬") || speciesStr.contains("狗") || speciesStr.uppercased() == "D" || speciesStr.localizedCaseInsensitiveContains("DOG") {
-                draft.detectedPetSpecies = .dog
-            } else if speciesStr.contains("猫") || speciesStr.uppercased() == "C" || speciesStr.localizedCaseInsensitiveContains("CAT") {
-                draft.detectedPetSpecies = .cat
+        let speciesKeys = ["宠物种类", "动物种类", "动物类别", "动物类型", "物种", "种类", "爱宠品种", "品种"]
+        if let speciesStr = extractHeaderFieldValue(keys: speciesKeys, boxes: firstPageBoxes, fullText: fullText) {
+            if let inferred = inferSpecies(from: speciesStr) {
+                draft.detectedPetSpecies = inferred
             }
-        } else {
-            if fullText.contains("犬C反应蛋白") || fullText.contains("犬 ") {
+        }
+        if draft.detectedPetSpecies == nil {
+            if fullText.contains("犬C反应蛋白") || fullText.contains("犬皮质醇") || fullText.localizedCaseInsensitiveContains("Canine") || fullText.contains("犬 ") {
                 draft.detectedPetSpecies = .dog
+            } else if fullText.contains("猫三联") || fullText.localizedCaseInsensitiveContains("Feline") || fullText.contains("fSAA") || fullText.contains("fPL") {
+                draft.detectedPetSpecies = .cat
             }
         }
 
-        if let ageStr = extractHeaderFieldValue(keys: ["宠物年龄", "年龄"], boxes: firstPageBoxes, fullText: fullText) {
-            var cleanedAge = ageStr.replacingOccurrences(of: " 月", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ageStr = extractHeaderFieldValue(keys: ["爱宠年龄", "宠物年龄", "年龄"], boxes: firstPageBoxes, fullText: fullText) {
+            var cleanedAge = ageStr
+                .replacingOccurrences(of: "岁 月", with: "岁")
+                .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             // OCR 常将 "12岁" 误识为 "12年"，做年龄口径归一化
-            if let yearRegex = try? NSRegularExpression(pattern: #"^(\d+(?:\.\d+)?)\s*年$"#) {
+            if let yearRegex = try? NSRegularExpression(pattern: #"^(\d+(?:\.\d+)?)年$"#) {
                 let r = NSRange(cleanedAge.startIndex..., in: cleanedAge)
                 cleanedAge = yearRegex.stringByReplacingMatches(in: cleanedAge, range: r, withTemplate: "$1岁")
             }
@@ -833,21 +1143,56 @@ enum MedicalReportOCR {
             }
         }
 
-        if let sexStr = extractHeaderFieldValue(keys: ["性别"], boxes: firstPageBoxes, fullText: fullText) {
-            if sexStr.contains("雄") || sexStr.contains("公") {
-                draft.detectedPetSex = sexStr.contains("绝育") ? .neuteredMale : .male
-            } else if sexStr.contains("雌") || sexStr.contains("母") {
-                draft.detectedPetSex = sexStr.contains("绝育") ? .spayedFemale : .female
+        if let sexStr = extractHeaderFieldValue(keys: ["爱宠性别", "宠物性别", "性别"], boxes: firstPageBoxes, fullText: fullText) {
+            let hasUnneutered = sexStr.contains("未绝育") || sexStr.contains("未去势") || sexStr.contains("完整")
+            let isNeutered = !hasUnneutered && (sexStr.contains("已绝育") || sexStr.contains("绝育") || sexStr.contains("去势"))
+            let upper = sexStr.uppercased()
+            let isMale = sexStr.contains("雄") || sexStr.contains("公") || sexStr.contains("♂")
+                || upper == "M" || upper.contains("MALE") && !upper.contains("FEMALE")
+            let isFemale = sexStr.contains("雌") || sexStr.contains("母") || sexStr.contains("女") || sexStr.contains("♀")
+                || upper == "F" || upper.contains("FEMALE")
+            if isMale {
+                draft.detectedPetSex = isNeutered ? .neuteredMale : .male
+            } else if isFemale {
+                draft.detectedPetSex = isNeutered ? .spayedFemale : .female
             }
         }
 
         draft.reportDate = extractReportDate(from: fullText)
     }
 
+    private static func inferSpecies(from text: String) -> PetSpecies? {
+        let dogMarkers = [
+            "犬", "狗", "DOG", "CANINE",
+            "泰迪", "贵宾", "柯基", "金毛", "拉布拉多", "萨摩耶", "比熊", "博美",
+            "法斗", "巴哥", "柴犬", "边牧", "哈士奇", "雪纳瑞", "德牧", "约克夏",
+            "马尔济斯", "西施", "吉娃娃", "腊肠", "斗牛", "阿拉斯加", "秋田", "田园犬"
+        ]
+        let catMarkers = [
+            "猫", "CAT", "FELINE",
+            "英短", "美短", "布偶", "蓝猫", "银渐层", "金渐层", "加菲", "暹罗",
+            "斯芬克斯", "无毛猫", "德文", "缅因", "挪威森林", "波斯", "折耳",
+            "曼基康", "橘猫", "狸花", "三花", "奶牛猫", "田园猫"
+        ]
+        if dogMarkers.contains(where: { text.localizedCaseInsensitiveContains($0) }) || text.uppercased() == "D" {
+            return .dog
+        }
+        if catMarkers.contains(where: { text.localizedCaseInsensitiveContains($0) }) || text.uppercased() == "C" {
+            return .cat
+        }
+        return nil
+    }
+
     private static let metadataLabelStopWords: [String] = [
-        "昵称", "宠物名", "宠物姓名", "性别", "年龄", "宠物年龄", "物种", "宠物种类",
-        "样本类型", "样本", "主人", "主人姓名", "电话", "手机", "手机号码",
-        "医生", "报告医生", "编号", "检测时间", "报告时间", "宠物体重", "体重", "LIS"
+        "昵称", "宠物名", "宠物姓名", "爱宠姓名", "动物名", "动物ID", "患宠",
+        "性别", "爱宠性别", "宠物性别", "年龄", "宠物年龄", "爱宠年龄",
+        "物种", "宠物种类", "种类", "动物种类", "动物类别", "动物类型", "品种", "爱宠品种",
+        "样本类型", "标本类型", "送检样本", "样本",
+        "主人", "主人姓名", "主人名", "主人姓名/电话", "宠主姓名", "宠主电话", "电话", "手机", "手机号码", "地址",
+        "医生", "报告医生", "主治医生", "送检医生", "检验医生", "审核医生", "检验医师", "审核医师", "医师", "审核",
+        "编号", "报告单号", "检验号", "样本号", "样本编号", "病例号", "病历号",
+        "检测时间", "报告时间", "检验时间", "测试时间", "采样时间", "检测日期", "打印日期", "打印时间", "日期",
+        "宠物体重", "体重", "备注", "注释", "诊断", "LIS"
     ]
 
     private static func cleanHeaderLine(_ text: String) -> String {
@@ -1135,7 +1480,7 @@ enum MedicalReportOCR {
             if hasUnbalancedBrackets(working) {
                 return nil
             }
-            let extraRejects = ["医院", "检查", "诊断", "复诊", "建议", "日期", "时间", "结果", "结论", "样本"]
+            let extraRejects = ["医院", "检查", "诊断", "复诊", "建议", "日期", "时间", "结果", "结论", "样本", "犬科", "猫科", "全血", "血清", "血浆", "静脉血", "动脉血", "绝育"]
             if extraRejects.contains(where: { working.contains($0) }) || working.count > 14 {
                 return nil
             }
@@ -1160,37 +1505,77 @@ enum MedicalReportOCR {
     }
 
     private static func extractReportDate(from text: String) -> Date? {
-        let patterns: [(regex: String, formats: [String])] = [
-            (#"(\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2})\s*[\(（\s]*(\d{1,2}:\d{2}(?::\d{2})?)[\)）]?"#, ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm", "yyyy.MM.dd HH:mm:ss", "yyyy.MM.dd HH:mm"]),
-            (#"(\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2})"#, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd"])
-        ]
-
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .current
 
-        // 优先查找带「检测时间」「报告时间」标签的日期
-        let anchoredLines = text.components(separatedBy: .newlines).filter {
-            $0.contains("检测时间") || $0.contains("报告时间") || $0.contains("日期") || $0.contains("202")
+        let lines = text.components(separatedBy: .newlines)
+        let tier1 = lines.filter { line in
+            let isPrintLine = line.contains("打印日期") || line.contains("打印时间")
+            guard !isPrintLine else { return false }
+            return line.contains("检测时间") || line.contains("测试时间") || line.contains("检验时间")
+                || line.contains("报告时间") || line.contains("检测日期") || line.contains("检验日期") || line.contains("报告日期")
         }
-        let searchCorpus = anchoredLines.joined(separator: "\n")
+        let tier2 = lines.filter { line in
+            let isPrintLine = line.contains("打印日期") || line.contains("打印时间")
+            guard !isPrintLine else { return false }
+            return line.contains("采样时间") || line.contains("送检时间") || line.contains("日期") || line.contains("时间")
+        }
+        let tier3 = lines.filter { $0.contains("202") || $0.contains("打印日期") || $0.contains("打印时间") }
 
-        for group in patterns {
-            guard let regex = try? NSRegularExpression(pattern: group.regex) else { continue }
-            if let match = regex.firstMatch(in: searchCorpus, range: NSRange(searchCorpus.startIndex..., in: searchCorpus)) {
-                var dateString = ""
-                if match.numberOfRanges >= 3,
-                   let r1 = Range(match.range(at: 1), in: searchCorpus),
-                   let r2 = Range(match.range(at: 2), in: searchCorpus) {
-                    dateString = "\(searchCorpus[r1]) \(searchCorpus[r2])"
-                } else if let r1 = Range(match.range(at: 1), in: searchCorpus) {
-                    dateString = String(searchCorpus[r1])
+        let cnRegex = try? NSRegularExpression(
+            pattern: #"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s*[\(（]?\s*(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)\s*[\)）]?)?"#
+        )
+        let numericPatterns: [(regex: String, formats: [String])] = [
+            (#"(20\d{2}\s*[-/\.]\s*\d{1,2}\s*[-/\.]\s*\d{1,2})\s*[\(（\s]*(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)[\)）]?"#, ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm", "yyyy.MM.dd HH:mm:ss", "yyyy.MM.dd HH:mm"]),
+            (#"(20\d{2}\s*[-/\.]\s*\d{1,2}\s*[-/\.]\s*\d{1,2})"#, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd"])
+        ]
+
+        for corpusLines in [tier1, tier2, tier3] where !corpusLines.isEmpty {
+            let corpus = corpusLines.joined(separator: "\n")
+
+            if let cnRegex,
+               let match = cnRegex.firstMatch(in: corpus, range: NSRange(corpus.startIndex..., in: corpus)),
+               let rY = Range(match.range(at: 1), in: corpus),
+               let rM = Range(match.range(at: 2), in: corpus),
+               let rD = Range(match.range(at: 3), in: corpus),
+               let year = Int(corpus[rY]), let month = Int(corpus[rM]), let day = Int(corpus[rD]) {
+                let datePart = String(format: "%04d-%02d-%02d", year, month, day)
+                if match.range(at: 4).location != NSNotFound,
+                   let rT = Range(match.range(at: 4), in: corpus) {
+                    let timePart = String(corpus[rT]).replacingOccurrences(of: " ", with: "")
+                    for fmt in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
+                        formatter.dateFormat = fmt
+                        if let parsed = formatter.date(from: "\(datePart) \(timePart)") {
+                            return parsed
+                        }
+                    }
                 }
-                for fmt in group.formats {
-                    formatter.dateFormat = fmt
-                    if let parsed = formatter.date(from: dateString) {
-                        return parsed
+                formatter.dateFormat = "yyyy-MM-dd"
+                if let parsed = formatter.date(from: datePart) {
+                    return parsed
+                }
+            }
+
+            for group in numericPatterns {
+                guard let regex = try? NSRegularExpression(pattern: group.regex) else { continue }
+                if let match = regex.firstMatch(in: corpus, range: NSRange(corpus.startIndex..., in: corpus)) {
+                    var dateString = ""
+                    if match.numberOfRanges >= 3,
+                       let r1 = Range(match.range(at: 1), in: corpus),
+                       let r2 = Range(match.range(at: 2), in: corpus) {
+                        let d = String(corpus[r1]).replacingOccurrences(of: " ", with: "")
+                        let t = String(corpus[r2]).replacingOccurrences(of: " ", with: "")
+                        dateString = "\(d) \(t)"
+                    } else if let r1 = Range(match.range(at: 1), in: corpus) {
+                        dateString = String(corpus[r1]).replacingOccurrences(of: " ", with: "")
+                    }
+                    for fmt in group.formats {
+                        formatter.dateFormat = fmt
+                        if let parsed = formatter.date(from: dateString) {
+                            return parsed
+                        }
                     }
                 }
             }
@@ -1225,11 +1610,14 @@ enum MedicalReportOCR {
             || text.contains("X线") || text.contains("X光") || text.contains("CT") || text.contains("MRI") || text.contains("放射") {
             return .radiology
         }
-        if text.contains("荧光免疫") || text.contains("胶体金")
-            || text.contains("cCRP") || text.contains("SAA") || text.contains("fSAA") || text.contains("cPL") || text.contains("fPL") {
+        if text.contains("化学发光") || text.contains("荧光免疫") || text.contains("免疫检测") || text.contains("免疫分析") || text.contains("胶体金")
+            || text.contains("皮质醇") || text.localizedCaseInsensitiveContains("Cortisol")
+            || text.contains("cCRP") || text.contains("SAA") || text.contains("fSAA") || text.contains("cPL") || text.contains("fPL")
+            || text.contains("NT-proBNP") {
             return .immunoassay
         }
         if text.contains("生化") || text.contains("血气") || text.contains("电解质") || text.contains("肝功") || text.contains("肾功")
+            || (text.contains("pCO2") && text.contains("HCO3"))
             || (includeWeakMarkers && (text.contains("CREA") || text.contains("ALT"))) {
             return .biochemistry
         }
@@ -1257,6 +1645,11 @@ enum MedicalReportOCR {
         var unitX: CGFloat?
         var refX: CGFloat?
         var conclusionX: CGFloat?
+
+        var unitAfterRef: Bool {
+            guard let u = unitX, let r = refX else { return false }
+            return u > r
+        }
     }
 
     private static func parseLabTables(from pageRowsList: [[VisualRow]]) -> [LabIndicatorItem] {
@@ -1268,6 +1661,7 @@ enum MedicalReportOCR {
             var currentSection = ""
             var inTable = false
             var reachedFooterOrChart = false
+            var lastItemRowY: CGFloat? = nil
 
             for row in pageRows {
                 let rowText = row.joinedText
@@ -1278,19 +1672,28 @@ enum MedicalReportOCR {
                     || rowText.contains("临床诊断提示")
                     || rowText.contains("腹部超声可见")
                     || rowText.contains("检查印象")
+                    || rowText.contains("检查所见")
+                    || rowText.contains("镜检可见")
+                    || rowText.contains("镜检所见")
                     || rowText.contains("PLT-RBC")
                     || rowText.contains("此报告仅对此样本负责")
+                    || rowText.contains("本检测结果仅对本样本负责")
+                    || rowText.contains("此化验报告仅对当前样本负责")
+                    || rowText.contains("仅供临床医生参考")
+                    || (rowText.contains("LAS") && (rowText.contains("DIFF") || collected.count >= 5))
                     || rowText.range(of: #"^图\s*\d+\s*:"#, options: .regularExpression) != nil
-                    || rowText.range(of: #"^\[[A-Za-z0-9#%/\-]{2,14}\]$"#, options: .regularExpression) != nil {
+                    || rowText.range(of: #"^\[[A-Za-z0-9#%/\-]{2,14}\]$"#, options: .regularExpression) != nil
+                    || (collected.count >= 5 && rowText.range(of: #"^(?:WBC|RBC|PLT|MAS|DIFF)$"#, options: .regularExpression) != nil)
+                    || (collected.count >= 5 && rowText.range(of: #"^[\u{4e00}-\u{9fff}]{2,10}(?:增加|减少|增多|减低|升高|降低|聚集|核左移)$"#, options: .regularExpression) != nil) {
                     reachedFooterOrChart = true
                 }
                 if reachedFooterOrChart { continue }
 
                 // 跳过细胞形态图页的统计摘要行（如 "个数:36个/378张"）
-                if rowText.contains("个数:") || rowText.contains("张") && rowText.contains("浓度:") {
+                if rowText.contains("个数:") || (rowText.contains("张") && rowText.contains("浓度:")) {
                     continue
                 }
-                // 跳过明显的曲线图坐标刻度纯数字行（如 "0 200 400 600 799"）
+                // 跳过明显的曲线图坐标刻度行（如 "0 200 400 600 799" 或 "0 10 20 30 fL"）
                 if isChartAxisTickRow(row) {
                     continue
                 }
@@ -1307,11 +1710,33 @@ enum MedicalReportOCR {
                     continue
                 }
 
+                // 处理两行换行的英文副标题（如 "犬皮质醇" 下一行左列紧跟 "Canine Cortisol"）
+                if inTable,
+                   !collected.isEmpty,
+                   let prevY = lastItemRowY,
+                   abs(prevY - row.midY) <= 0.055,
+                   !rowText.containsAnyDigit,
+                   countCJKCharacters(in: rowText) == 0,
+                   row.boxes.allSatisfy({ $0.box.maxX < (columns.resultX ?? 0.48) }) {
+                    let cleanSub = rowText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if cleanSub.count >= 2 && cleanSub.count <= 32 && cleanSub.rangeOfCharacter(from: .letters) != nil {
+                        var lastItem = collected[collected.count - 1]
+                        if lastItem.code.isEmpty {
+                            let resolvedCode = LabIndicatorCatalog.canonicalCode(code: cleanSub, name: lastItem.name)
+                            lastItem.code = resolvedCode.isEmpty ? cleanSub : resolvedCode
+                            lastItem.canonicalCode = LabIndicatorCatalog.canonicalCode(code: lastItem.code, name: lastItem.name)
+                            collected[collected.count - 1] = lastItem
+                        }
+                        continue
+                    }
+                }
+
                 if let parsed = parseSingleLabRow(row, columns: columns, activeSection: &currentSection) {
                     let prefixPart = parsed.indexPrefix.isEmpty ? "" : "\(parsed.indexPrefix)|"
                     let dedupKey = "\(prefixPart)\(parsed.code.lowercased())|\(parsed.name)|\(parsed.valueText)"
                     if seenKeys.insert(dedupKey).inserted {
                         collected.append(parsed)
+                        lastItemRowY = row.midY
                     }
                 }
             }
@@ -1320,9 +1745,14 @@ enum MedicalReportOCR {
     }
 
     private static func isTableHeaderRow(_ text: String) -> Bool {
-        let markers = ["检验项目", "项目名称", "检测项目", "检查项目", "测定结果", "检测结果", "结果", "单位", "参考范围", "参考值", "参考区间", "参考", "结论"]
+        if text.contains(":") || text.contains("：") { return false }
+        let markers = [
+            "检验项目", "项目名称", "检测项目", "检查项目", "项目中文名", "中文参数名", "参数", "项目",
+            "测定结果", "检测结果", "结果值", "结果", "单位", "参考范围", "参考值", "参考区间", "参考", "结论"
+        ]
         let hits = markers.filter { text.contains($0) }.count
-        return hits >= 2
+        let hasValueOrRef = text.contains("结果") || text.contains("测定值") || text.contains("参考") || text.contains("单位")
+        return hits >= 2 && hasValueOrRef
     }
 
     private static func detectTableColumns(in row: VisualRow) -> TableColumns {
@@ -1331,10 +1761,22 @@ enum MedicalReportOCR {
             let parts = box.normalized.split(separator: " ").map(String.init)
             let tokenPositions: [(text: String, midX: CGFloat)]
             if parts.count >= 2 {
-                let step = box.box.width / CGFloat(parts.count)
-                tokenPositions = parts.enumerated().map { idx, part in
-                    (part, box.box.minX + step * (CGFloat(idx) + 0.5))
+                func visualWeight(_ s: String) -> CGFloat {
+                    let cjk = CGFloat(countCJKCharacters(in: s))
+                    let other = CGFloat(Swift.max(0, s.count - Int(cjk)))
+                    return Swift.max(1.0, cjk * 2.0 + other)
                 }
+                let weights = parts.map(visualWeight)
+                let totalWeight = Swift.max(1.0, weights.reduce(0, +) + CGFloat(parts.count - 1) * 0.8)
+                var cursorWeight: CGFloat = 0
+                var computed: [(String, CGFloat)] = []
+                for (idx, part) in parts.enumerated() {
+                    let w = weights[idx]
+                    let centerFraction = (cursorWeight + w * 0.5) / totalWeight
+                    computed.append((part, box.box.minX + box.box.width * centerFraction))
+                    cursorWeight += w + 0.8
+                }
+                tokenPositions = computed
             } else {
                 tokenPositions = [(box.normalized, box.midX)]
             }
@@ -1355,19 +1797,18 @@ enum MedicalReportOCR {
     }
 
     private static func isChartAxisTickRow(_ row: VisualRow) -> Bool {
-        let tokens = row.boxes.map(\.normalized)
+        let tokens = row.boxes.flatMap { $0.normalized.split(separator: " ").map(String.init) }
         guard tokens.count >= 3 else { return false }
-        let allPureSmallInts = tokens.allSatisfy { token in
-            let parts = token.split(separator: " ")
-            return !parts.isEmpty && parts.allSatisfy { Int($0) != nil }
-        }
+        let strippedUnit = (tokens.last?.lowercased() == "fl" || tokens.last == "%") ? Array(tokens.dropLast()) : tokens
+        guard strippedUnit.count >= 3 else { return false }
+        let allPureSmallInts = strippedUnit.allSatisfy { Int($0) != nil }
         return allPureSmallInts && row.midY < 0.45
     }
 
     private static func looksLikeLabRow(_ text: String) -> Bool {
-        let hasParenCode = text.range(of: #"[\(（][A-Za-z0-9#%/\-]{1,16}[\)）]"#, options: .regularExpression) != nil
-        let hasRange = text.range(of: #"(?:\d+(?:\.\d+)?\s*[-~～—–−－]\s*\d+(?:\.\d+)?|[<>≤≥]\s*\d+(?:\.\d+)?)"#, options: .regularExpression) != nil
-        let hasUnit = text.range(of: #"(?:mg/L|g/L|10\^?(?:\d+|C|g|q)/L|10[⁰¹²³⁴⁵⁶⁷⁸⁹]+/L|fL|pg|IU/L|U/L|mmol/L|umol/L|μmol/L|mEq/L|%|个/HP|个/LP)"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let hasParenCode = text.range(of: #"[\(（][A-Za-z0-9#%+/.-]{1,18}[\)）]"#, options: .regularExpression) != nil
+        let hasRange = text.range(of: #"(?:-?\d+(?:\.\d+)?\s*[-~～—–−－]\s*-?\d+(?:\.\d+)?|[<>≤≥]=?\s*-?\d+(?:\.\d+)?)"#, options: .regularExpression) != nil
+        let hasUnit = text.range(of: #"(?:mg/L|g/L|g/dL|mg/dL|μg/dL|ug/dL|10\^?(?:\d+|C|g|q)/L|10[⁰¹²³⁴⁵⁶⁷⁸⁹]+/L|fL|pg|IU/L|U/L|mmol/L|umol/L|μmol/L|nmol/L|mOsm/L|mmHg|mEq/L|%|个/HP|个/LP)"#, options: [.regularExpression, .caseInsensitive]) != nil
         return (hasParenCode && (hasRange || hasUnit)) || (hasRange && hasUnit)
     }
 
@@ -1376,22 +1817,22 @@ enum MedicalReportOCR {
         columns: TableColumns,
         activeSection: inout String
     ) -> LabIndicatorItem? {
-        // 排除表头残留、说明文本与长句解释
+        // 排除表头残留、页脚元数据与长句解释
         let joined = row.joinedText
-        if joined.count > 150
-            || joined.contains("编号:")
-            || joined.contains("宠物名:")
-            || joined.contains("样本类型:")
-            || joined.contains("检测时间:")
-            || joined.contains("报告时间:")
-            || joined.contains("结果说明")
-            || joined.contains("临床意义") {
+        let ignoredMarkers = [
+            "编号:", "样本编号:", "宠物名:", "宠物姓名:", "样本类型:", "检测时间:", "报告时间:",
+            "检验时间:", "测试时间:", "打印日期:", "采样时间:", "检测日期:", "检验医生:", "审核医生:",
+            "检验医师:", "审核医师:", "地址:", "电话:", "备注:", "注释:", "结果说明", "临床意义"
+        ]
+        if joined.count > 150 || ignoredMarkers.contains(where: { joined.contains($0) }) {
             return nil
         }
-        // 纯分组小标题（如 "肝功能"、"肾功能"），更新 section 后返回 nil
+        // 纯中文分组小标题（如 "肝功能"、"肾功能"），更新 section 后返回 nil（忽略英文副标题避免污染分组）
         if row.boxes.count == 1 && !joined.containsAnyDigit {
             let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.count >= 2 && trimmed.count <= 14 {
+            if trimmed.count >= 2 && trimmed.count <= 14
+                && countCJKCharacters(in: trimmed) >= 2
+                && !trimmed.hasSuffix(":") {
                 activeSection = trimmed
             }
             return nil
@@ -1402,7 +1843,6 @@ enum MedicalReportOCR {
         for box in row.boxes {
             let clean = box.normalized.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !clean.isEmpty else { continue }
-            // 如果单框内含多列空格（例如 Vision 把一整行合成一个框），按空白或列边界模式切分
             let subParts = splitMergedTableCell(clean)
             if subParts.count == 1 {
                 tokens.append((subParts[0], box.midX))
@@ -1414,6 +1854,7 @@ enum MedicalReportOCR {
                 }
             }
         }
+        tokens = coalesceRowTokens(tokens)
         guard tokens.count >= 2 else { return nil }
 
         // 1. 提取参考范围 token（从右往左找最匹配的区间，避免把项目序号 "1-2" 误当成参考范围）
@@ -1428,7 +1869,7 @@ enum MedicalReportOCR {
             }
         }
 
-        // 2. 提取单位 token（优先在参考范围左侧查找；避免误抓最右侧状态图标被错识成的 "%" 或 "s"）
+        // 2. 提取单位 token（支持在结果右侧或参考范围右侧，如血气报告 "结果 | 参考范围 | 单位"）
         var unitIndex: Int? = nil
         var unitText = ""
         let searchUpperBound = refIndex ?? tokens.count
@@ -1440,48 +1881,77 @@ enum MedicalReportOCR {
             }
         }
         if unitIndex == nil, let refIdx = refIndex, refIdx + 1 < tokens.count {
-            let candidate = tokens[refIdx + 1].text
-            if candidate.count >= 2, let repairedUnit = parseUnitToken(candidate) {
-                unitIndex = refIdx + 1
-                unitText = repairedUnit
+            for idx in (refIdx + 1)..<tokens.count {
+                let candidate = tokens[idx].text
+                let allowSinglePercent = candidate == "%" && tokens[idx].midX < 0.85 && (columns.unitAfterRef || columns.unitX == nil)
+                if (candidate.count >= 2 || allowSinglePercent), let repairedUnit = parseUnitToken(candidate) {
+                    unitIndex = idx
+                    unitText = repairedUnit
+                    break
+                }
             }
         }
 
         // 3. 提取结果值 token（位于名称之后、参考范围之前的数值或定性结果）
         var valueIndex: Int? = nil
         var valueText = ""
+        var inlineArrowHint = ""
 
-        // 若有表头 resultX 提示且存在候选数字，优先选最接近 resultX 的数字；否则优先紧邻单位/参考范围左侧的值
-        var valueCandidates: [(index: Int, text: String, dist: CGFloat)] = []
+        var valueCandidates: [(index: Int, text: String, arrowHint: String, dist: CGFloat)] = []
+        let rightGraphCutoff = Swift.max(columns.refX ?? 0.72, 0.78)
         for idx in 1..<searchUpperBound {
             if idx == unitIndex { continue }
             let t = tokens[idx].text
+            // 跳过最右侧条形图格内被误识为 "0"/"1" 的噪声字符
+            if refIndex == nil && tokens[idx].midX > rightGraphCutoff && (t == "0" || t == "1") {
+                continue
+            }
+            if let resultX = columns.resultX, tokens[idx].midX - resultX > 0.28 && tokens[idx].midX > rightGraphCutoff {
+                continue
+            }
             if isResultValueToken(t) {
+                let norm = normalizeResultValueAndHint(t)
                 let dist = columns.resultX.map { abs(tokens[idx].midX - $0) } ?? CGFloat(searchUpperBound - idx)
-                valueCandidates.append((idx, normalizeResultToken(t), dist))
+                valueCandidates.append((idx, norm.value, norm.arrowHint, dist))
             }
         }
         if let bestVal = valueCandidates.min(by: { $0.dist < $1.dist }) {
             valueIndex = bestVal.index
             valueText = bestVal.text
+            inlineArrowHint = bestVal.arrowHint
         }
 
         // 如果还是没结果且也没参考范围，大概率不是指标行
         guard valueIndex != nil || refIndex != nil else { return nil }
 
-        // 4. 提取指标名称与代号（由左侧非数值/非单位/非参考列组成）
+        // 4. 提取指标名称与代号（剥离夹在名称与结果列之间的独立 H/L/↑/↓ 异常标志列）
         let leftBoundary = [valueIndex, unitIndex, refIndex].compactMap { $0 }.min() ?? tokens.count
         var nameTokens = Array(tokens[0..<leftBoundary].map(\.text))
+        var explicitFlagHints: [String] = []
+        if !inlineArrowHint.isEmpty {
+            explicitFlagHints.append(inlineArrowHint)
+        }
+
+        while let last = nameTokens.last, isStandaloneFlagToken(last) {
+            explicitFlagHints.append(last)
+            nameTokens.removeLast()
+        }
         while nameTokens.count >= 2, let last = nameTokens.last {
+            if isStandaloneFlagToken(last) {
+                explicitFlagHints.append(last)
+                nameTokens.removeLast()
+                continue
+            }
             let normLast = normalizeResultToken(last)
             let isDupValue = !valueText.isEmpty && normLast == valueText
-            let isTrailingDecimal = normLast.range(of: #"^\d+\.\d+$"#, options: .regularExpression) != nil
+            let isTrailingDecimal = normLast.range(of: #"^-?\d+\.\d+$"#, options: .regularExpression) != nil
             if isDupValue || isTrailingDecimal {
                 nameTokens.removeLast()
             } else {
                 break
             }
         }
+
         var dedupedNameTokens: [String] = []
         for tok in nameTokens {
             let cleanTok = tok.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1495,7 +1965,6 @@ enum MedicalReportOCR {
         nameTokens = dedupedNameTokens
         let combinedName = nameTokens.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !combinedName.isEmpty, combinedName.count <= 64 else { return nil }
-        // 排除图表标签（如 "图1: 犬C反应蛋白"）
         if combinedName.hasPrefix("图") && combinedName.contains(":") { return nil }
 
         let nameParts = parseItemNameAndCode(from: nameTokens)
@@ -1506,19 +1975,35 @@ enum MedicalReportOCR {
             activeSection = topSection
         }
 
-        // 5. 提取尾部的结论 / 异常标记（例如 "轻度炎症"、"偏高"、"↑"、"+"）
+        // 5. 提取尾部的结论 / 异常标记（例如 "轻度炎症"；过滤右侧条形图噪声及重复单位）
         var conclusionParts: [String] = []
         let rightStart = Swift.max((refIndex ?? -1) + 1, (valueIndex ?? 0) + 1)
         if rightStart < tokens.count {
             for idx in rightStart..<tokens.count {
                 if idx == unitIndex || idx == refIndex || idx == valueIndex { continue }
                 let t = tokens[idx].text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !t.isEmpty && !isPureNoiseFlagSymbol(t) {
-                    conclusionParts.append(t)
+                guard !t.isEmpty, !isPureNoiseFlagSymbol(t) else { continue }
+                if parseUnitToken(t) != nil { continue }
+                if tokens[idx].midX > rightGraphCutoff && isRightBarNoiseToken(t) { continue }
+                if isStandaloneFlagToken(t) {
+                    explicitFlagHints.append(t)
+                    continue
                 }
+                conclusionParts.append(t)
             }
         }
         let conclusionText = conclusionParts.joined(separator: " ")
+
+        let parsedRange = LabIndicatorItem.parseReferenceRange(refText)
+        let parsedNumeric = LabIndicatorItem.parseNumericValue(valueText)
+        let combinedHint = (conclusionParts + explicitFlagHints).joined(separator: " ")
+        let evaluatedFlag = LabIndicatorItem.evaluateFlag(
+            numericValue: parsedNumeric,
+            valueText: valueText,
+            refMin: parsedRange.min,
+            refMax: parsedRange.max,
+            hintText: combinedHint
+        )
 
         return LabIndicatorItem(
             indexPrefix: nameParts.indexPrefix,
@@ -1526,22 +2011,124 @@ enum MedicalReportOCR {
             name: nameParts.name,
             sectionName: activeSection,
             valueText: valueText,
+            numericValue: parsedNumeric,
             unit: unitText,
             referenceText: refText,
+            refMin: parsedRange.min,
+            refMax: parsedRange.max,
+            flag: evaluatedFlag,
             conclusion: conclusionText
         )
+    }
+
+    /// 合并同一行内被 Vision 框拆开的参考区间（如 "6.00" "-" "17.00"）、"基础值"+"1-6"、数字+箭头、比较符+数字及拆散单位
+    private static func coalesceRowTokens(_ input: [(text: String, midX: CGFloat)]) -> [(text: String, midX: CGFloat)] {
+        guard input.count >= 2 else { return input }
+        var result: [(text: String, midX: CGFloat)] = []
+        var i = 0
+        let rangeSeps: Set<String> = ["-", "~", "～", "—", "–", "−", "－"]
+        let comparators: Set<String> = ["<", "<=", ">", ">=", "≤", "≥"]
+        let refPrefixes: Set<String> = ["基础值", "正常值", "参考值", "参考区间"]
+
+        func isSimpleNumber(_ s: String) -> Bool {
+            s.range(of: #"^-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil
+        }
+
+        while i < input.count {
+            let cur = input[i]
+
+            // 1. "6.00" + "-" + "17.00" 或 "-5.0" + "~" + "0.0"
+            if i + 2 < input.count,
+               isSimpleNumber(cur.text),
+               rangeSeps.contains(input[i + 1].text),
+               isSimpleNumber(input[i + 2].text) {
+                let sep = (cur.text.hasPrefix("-") || input[i + 2].text.hasPrefix("-")) ? "~" : "-"
+                let mid = (cur.midX + input[i + 2].midX) * 0.5
+                result.append(("\(cur.text)\(sep)\(input[i + 2].text)", mid))
+                i += 3
+                continue
+            }
+
+            // 2. "6.00-" + "17.00"
+            if i + 1 < input.count,
+               cur.text.range(of: #"^-?\d+(?:\.\d+)?[-~～—–−－]$"#, options: .regularExpression) != nil,
+               isSimpleNumber(input[i + 1].text) {
+                let base = String(cur.text.dropLast())
+                let sep = (base.hasPrefix("-") || input[i + 1].text.hasPrefix("-")) ? "~" : "-"
+                let mid = (cur.midX + input[i + 1].midX) * 0.5
+                result.append(("\(base)\(sep)\(input[i + 1].text)", mid))
+                i += 2
+                continue
+            }
+
+            // 3. "基础值" + "1-6"
+            if i + 1 < input.count,
+               refPrefixes.contains(cur.text),
+               isReferenceRangeToken(input[i + 1].text) {
+                let mid = (cur.midX + input[i + 1].midX) * 0.5
+                result.append(("\(cur.text)\(input[i + 1].text)", mid))
+                i += 2
+                continue
+            }
+
+            // 4. "<" + "10"
+            if i + 1 < input.count,
+               comparators.contains(cur.text),
+               isSimpleNumber(input[i + 1].text) {
+                let mid = (cur.midX + input[i + 1].midX) * 0.5
+                result.append(("\(cur.text)\(input[i + 1].text)", mid))
+                i += 2
+                continue
+            }
+
+            // 5. "3.00" + "↑" / "↓"
+            if i + 1 < input.count,
+               isSimpleNumber(cur.text),
+               (input[i + 1].text == "↑" || input[i + 1].text == "↓") {
+                result.append(("\(cur.text)\(input[i + 1].text)", cur.midX))
+                i += 2
+                continue
+            }
+
+            // 6. 被拆开的单位（如 "10^9" + "/L" 或 "mOsm" + "/L"）
+            if i + 1 < input.count,
+               input[i + 1].text.hasPrefix("/"),
+               let combinedUnit = parseUnitToken(cur.text + input[i + 1].text) {
+                let mid = (cur.midX + input[i + 1].midX) * 0.5
+                result.append((combinedUnit, mid))
+                i += 2
+                continue
+            }
+
+            // 7. "6.00" + "-17.00"（仅当已有前序结果数且处于右侧参考区）
+            if i + 1 < input.count,
+               !cur.text.hasPrefix("-"),
+               isSimpleNumber(cur.text),
+               input[i + 1].text.range(of: #"^-\d+(?:\.\d+)?$"#, options: .regularExpression) != nil,
+               result.contains(where: { isResultValueToken($0.text) }) {
+                let mid = (cur.midX + input[i + 1].midX) * 0.5
+                result.append(("\(cur.text)\(input[i + 1].text)", mid))
+                i += 2
+                continue
+            }
+
+            result.append(cur)
+            i += 1
+        }
+        return result
     }
 
     private static func splitMergedTableCell(_ text: String) -> [String] {
         var working = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working.isEmpty else { return [] }
 
-        // 1. 先聚合可能被空格拆散的参考区间、比较符与单位（避免后续按空格切分打断）
+        // 1. 先聚合可能被空格拆散的参考区间、比较符与单位（保留负号语义）
         let compactPatterns: [(String, String)] = [
-            (#"(\d)\s*[-~～—–−－]\s*(\d)"#, "$1-$2"),
-            (#"([<>≤≥]=?)\s*(\d)"#, "$1$2"),
+            (#"(\d)\s*[~～—–−－]\s*(-?\d)"#, "$1~$2"),
+            (#"(\d)\s*-\s*(\d)"#, "$1-$2"),
+            (#"([<>≤≥]=?)\s*(-?\d)"#, "$1$2"),
             (#"(10\^\d+)\s*/\s*([Ll])"#, "$1/$2"),
-            (#"(mg|ug|μg|ng|pg|g|mmol|umol|μmol|IU|U|mIU|K|M)\s*/\s*(L|dL|mL|uL|μL)"#, "$1/$2")
+            (#"(mg|ug|μg|ng|pg|g|mmol|umol|μmol|nmol|pmol|IU|U|mIU|μIU|uIU|K|M|mOsm)\s*/\s*(L|dL|mL|uL|μL|kg)"#, "$1/$2")
         ]
         for (pat, tmpl) in compactPatterns {
             if let regex = try? NSRegularExpression(pattern: pat, options: .caseInsensitive) {
@@ -1553,12 +2140,13 @@ enum MedicalReportOCR {
             }
         }
 
-        // 2. 在无空格粘连的列边界插入空格（如 "54.53%"、"(NEU#)12.15"、"10^9/L4.3-16.5"）
+        // 2. 在无空格粘连的列边界插入空格（如 "54.53%"、"5.347μg/dL"、"(NEU#)12.15"、"10^9/L4.3-16.5"）
         let boundaryPatterns: [(String, String)] = [
-            (#"([\)\）])(?=[<>≤≥]?\d)"#, "$1 "),
-            (#"(\d)(%)"#, "$1 $2"),
-            (#"((?:10\^?\d+/[Ll]|mg/[Ll]|g/[Ll]|mmol/[Ll]|umol/[Ll]|U/[Ll]|fL|pg|%))(?=[<>≤≥]?\d)"#, "$1 "),
-            (#"(\d)(?=(?:10\^\d+/|mg/|g/|mmol/|umol/|U/|fL|pg))"#, "$1 ")
+            (#"([\)\）])(?=[<>≤≥]?-?\d)"#, "$1 "),
+            (#"([↑↓])(?=[<>≤≥]?-?\d)"#, "$1 "),
+            (#"(\d[↑↓]?)(%)"#, "$1 $2"),
+            (#"((?:10\^?\d+/[Ll]|mg/[Ll]|g/[Ll]|g/d[Ll]|mg/d[Ll]|μg/d[Ll]|ug/d[Ll]|ng/m[Ll]|pg/m[Ll]|mmol/[Ll]|umol/[Ll]|μmol/[Ll]|nmol/[Ll]|mOsm/[Ll]|mmHg|U/[Ll]|fL|pg|%))(?=[<>≤≥]?-?\d)"#, "$1 "),
+            (#"(\d[↑↓]?)(?=(?:10\^\d+/|mg/|g/|μg/|ug/|ng/|mmol/|umol/|μmol/|nmol/|mOsm/|mmHg|U/|fL|pg))"#, "$1 ")
         ]
         for (pat, tmpl) in boundaryPatterns {
             if let regex = try? NSRegularExpression(pattern: pat, options: .caseInsensitive) {
@@ -1596,7 +2184,7 @@ enum MedicalReportOCR {
         var working = rawTokens.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         var indexPrefix = ""
 
-        // 提取序号前缀如 "1." / "1-2." / "2-11."（兼容横杠变体及偶发漏点）
+        // 提取序号前缀如 "1." / "1-2." / "1 pH 酸碱度"（先剥离序号再拆代号与中文名）
         if let idxRegex = try? NSRegularExpression(pattern: #"^(\d{1,2}(?:[-–—]\d{1,2})?)(?:\s*[\.\、]\s*|\s+(?=[\u{4e00}-\u{9fff}A-Za-z]))(.+)$"#),
            let match = idxRegex.firstMatch(in: working, range: NSRange(working.startIndex..., in: working)),
            let r1 = Range(match.range(at: 1), in: working),
@@ -1623,8 +2211,8 @@ enum MedicalReportOCR {
             return (indexPrefix, extracted.code, extracted.name)
         }
 
-        // 形态 A: "白细胞数(WBC)" 或 "中性杆状核粒细胞百分比(NST/WBC)"
-        if let parenRegex = try? NSRegularExpression(pattern: #"^(.+?)\s*[\(（]\s*([A-Za-z0-9#%/\-]{1,16})\s*[\)）]\s*$"#),
+        // 形态 A: "白细胞数(WBC)" 或 "中性杆状核粒细胞百分比(NST/WBC)"（括号内仅英文/数字符号，防止匹配中文"(估计)"）
+        if let parenRegex = try? NSRegularExpression(pattern: #"^(.+?)\s*[\(（]\s*([A-Za-z][A-Za-z0-9#%+/.-]{0,16})\s*[\)）]\s*$"#),
            let match = parenRegex.firstMatch(in: working, range: NSRange(working.startIndex..., in: working)),
            let rName = Range(match.range(at: 1), in: working),
            let rCode = Range(match.range(at: 2), in: working) {
@@ -1634,7 +2222,7 @@ enum MedicalReportOCR {
         }
 
         // 形态 A2: 偶发末尾右括号被裁掉，如 "中性多分叶核粒细胞百分比(NSH/WBC"
-        if let openParenRegex = try? NSRegularExpression(pattern: #"^(.+?)\s*[\(（]\s*([A-Za-z0-9#%/\-]{2,16})$"#),
+        if let openParenRegex = try? NSRegularExpression(pattern: #"^(.+?)\s*[\(（]\s*([A-Za-z][A-Za-z0-9#%+/.-]{1,16})$"#),
            let match = openParenRegex.firstMatch(in: working, range: NSRange(working.startIndex..., in: working)),
            let rName = Range(match.range(at: 1), in: working),
            let rCode = Range(match.range(at: 2), in: working) {
@@ -1643,19 +2231,34 @@ enum MedicalReportOCR {
             return (indexPrefix, code, name)
         }
 
-        // 形态 B: 多列分开 "[cCRP, 犬C反应蛋白]" 或 "[ALT 谷丙转氨酶]"
-        if rawTokens.count >= 2 {
-            let first = rawTokens[0].trimmingCharacters(in: .whitespacesAndNewlines)
-            let rest = rawTokens.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        // 形态 B: 已剥离序号后的多列拆分（如 ["pH", "酸碱度"] / ["tHb(est)", "总血红蛋白(估计)"] / ["WBC", "白细胞数目"]）
+        let cleanTokens = working.split(separator: " ").map(String.init)
+        if cleanTokens.count >= 2 {
+            let first = cleanTokens[0]
+            let rest = cleanTokens.dropFirst().joined(separator: " ")
             if isLikelyIndicatorCode(first) && !rest.isEmpty {
                 return (indexPrefix, first, rest)
             }
-            if isLikelyIndicatorCode(rest) && !first.isEmpty {
-                return (indexPrefix, rest, first)
+            let last = cleanTokens[cleanTokens.count - 1]
+            let front = cleanTokens.dropLast().joined(separator: " ")
+            if isLikelyIndicatorCode(last) && !front.isEmpty {
+                return (indexPrefix, last, front)
             }
         }
 
-        // 形态 C: 单个字符串内包含英文代号前缀或后缀
+        // 形态 C: 英文代号与中文无空格紧邻（如 "pH酸碱度"、"Na+钠"）
+        if let glueRegex = try? NSRegularExpression(pattern: #"^([A-Za-z][A-Za-z0-9#%+/().-]{0,19})([\u{4e00}-\u{9fff}].+)$"#),
+           let match = glueRegex.firstMatch(in: working, range: NSRange(working.startIndex..., in: working)),
+           let rCode = Range(match.range(at: 1), in: working),
+           let rName = Range(match.range(at: 2), in: working) {
+            let code = String(working[rCode])
+            let name = String(working[rName]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLikelyIndicatorCode(code) && !name.isEmpty {
+                return (indexPrefix, code, name)
+            }
+        }
+
+        // 形态 D: 纯英文代号
         if isLikelyIndicatorCode(working) {
             return (indexPrefix, working, working)
         }
@@ -1665,8 +2268,9 @@ enum MedicalReportOCR {
 
     private static func isLikelyIndicatorCode(_ text: String) -> Bool {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count >= 1 && clean.count <= 16 else { return false }
-        return clean.range(of: #"^[A-Za-z][A-Za-z0-9#%/\-]*$"#, options: .regularExpression) != nil
+        guard clean.count >= 1 && clean.count <= 20 else { return false }
+        guard !hasUnbalancedBrackets(clean) else { return false }
+        return clean.range(of: #"^[A-Za-z][A-Za-z0-9#%+/().·-]*$"#, options: .regularExpression) != nil
     }
 
     private static func inferMajorSection(from indexPrefix: String, name: String) -> String? {
@@ -1678,26 +2282,39 @@ enum MedicalReportOCR {
     }
 
     private static func isReferenceRangeToken(_ text: String) -> Bool {
-        let s = normalizeReferenceString(text)
-        if s.range(of: #"^\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
+        let s = stripReferencePrefixAndUnit(normalizeReferenceString(text))
+        if s.range(of: #"^-?\d+(?:\.\d+)?\s*(?:~|--|-)\s*-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
             return true
         }
-        if s.range(of: #"^[<>≤≥]=?\s*\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
+        if s.range(of: #"^[<>≤≥]=?\s*-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
             return true
         }
         return false
     }
 
+    private static func stripReferencePrefixAndUnit(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefixes = ["基础值:", "基础值：", "基础值", "参考值:", "参考值：", "参考值", "正常值:", "正常值：", "正常值", "参考区间", "正常参考"]
+        for p in prefixes where s.hasPrefix(p) {
+            s = String(s.dropFirst(p.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        return s
+    }
+
     private static func normalizeReferenceString(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "～", with: "-")
-            .replacingOccurrences(of: "~", with: "-")
-            .replacingOccurrences(of: "—", with: "-")
-            .replacingOccurrences(of: "–", with: "-")
+        var working = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "～", with: "~")
+            .replacingOccurrences(of: "—", with: "~")
+            .replacingOccurrences(of: "–", with: "~")
             .replacingOccurrences(of: "−", with: "-")
             .replacingOccurrences(of: "－", with: "-")
-            .replacingOccurrences(of: "--", with: "-")
             .replacingOccurrences(of: " ", with: "")
+        // 对不含负号的非负区间把 "~" 统一显示为 "-"；含负号时保留 "~" 避免破坏负号
+        if !working.hasPrefix("-") && !working.contains("~-") && !working.contains("--") {
+            working = working.replacingOccurrences(of: "~", with: "-")
+        }
+        return working
     }
 
     private static func parseUnitToken(_ text: String) -> String? {
@@ -1722,6 +2339,7 @@ enum MedicalReportOCR {
             ("10^q/L", "10^9/L"),
             ("10^a/L", "10^9/L"),
             ("10°/L", "10^9/L"),
+            ("10°9/L", "10^9/L"),
             ("10*9/L", "10^9/L"),
             ("10A9/L", "10^9/L"),
             ("10⁹/L", "10^9/L"),
@@ -1730,6 +2348,8 @@ enum MedicalReportOCR {
             ("10^12/l", "10^12/L"),
             ("10^12/1", "10^12/L"),
             ("10^12/i", "10^12/L"),
+            ("10^I2/L", "10^12/L"),
+            ("10^l2/L", "10^12/L"),
             ("10*12/L", "10^12/L"),
             ("10A12/L", "10^12/L"),
             ("10^1z/L", "10^12/L"),
@@ -1737,15 +2357,30 @@ enum MedicalReportOCR {
             ("10¹²/l", "10^12/L"),
             ("mg/l", "mg/L"),
             ("mg/1", "mg/L"),
+            ("mg/dl", "mg/dL"),
             ("g/l", "g/L"),
             ("g/1", "g/L"),
+            ("g/dl", "g/dL"),
+            ("g/d1", "g/dL"),
+            ("ug/dl", "μg/dL"),
+            ("ug/d1", "μg/dL"),
+            ("μg/dl", "μg/dL"),
+            ("μg/d1", "μg/dL"),
+            ("ng/ml", "ng/mL"),
+            ("pg/ml", "pg/mL"),
             ("fl", "fL"),
             ("f1", "fL"),
             ("u/l", "U/L"),
             ("iu/l", "IU/L"),
             ("mmol/l", "mmol/L"),
             ("umol/l", "umol/L"),
-            ("μmol/l", "μmol/L")
+            ("μmol/l", "μmol/L"),
+            ("nmol/l", "nmol/L"),
+            ("nmol/1", "nmol/L"),
+            ("pmol/l", "pmol/L"),
+            ("mosm/l", "mOsm/L"),
+            ("mosm/1", "mOsm/L"),
+            ("mmhg", "mmHg")
         ]
         for (old, new) in unitReplacements {
             if s == old || s.caseInsensitiveCompare(old) == .orderedSame {
@@ -1756,8 +2391,8 @@ enum MedicalReportOCR {
         let unitPatterns = [
             #"^10\^?\d+/[Ll]$"#,
             #"^10[⁰¹²³⁴⁵⁶⁷⁸⁹]+/[Ll]$"#,
-            #"^(?:mg|ug|μg|ng|pg|g|mmol|umol|μmol|IU|U|mIU|K|M)/(?:L|dL|mL|uL|μL)$"#,
-            #"^(?:fL|pg|%|s|sec|mmHg|kPa|mEq/L|个/HP|个/LP)$"#
+            #"^(?:mg|ug|μg|ng|pg|g|mmol|umol|μmol|nmol|pmol|IU|U|mIU|μIU|uIU|K|M|mOsm)/(?:L|dL|mL|uL|μL|kg)$"#,
+            #"^(?:fL|pg|%|s|sec|mmHg|kPa|mEq/L|个/HP|个/LP|Ratio)$"#
         ]
         for pat in unitPatterns {
             if s.range(of: pat, options: [.regularExpression, .caseInsensitive]) != nil {
@@ -1768,23 +2403,50 @@ enum MedicalReportOCR {
     }
 
     private static func isResultValueToken(_ text: String) -> Bool {
-        let s = normalizeResultToken(text)
-        if s.range(of: #"^[<>≤≥]?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
+        let s = normalizeResultValueAndHint(text).value
+        if s.range(of: #"^[<>≤≥]?-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil {
             return true
         }
         let qualitative = ["阴性", "阳性", "弱阳性", "强阳性", "未见", "正常", "异常", "+", "++", "+++", "-", "±"]
         return qualitative.contains(s)
     }
 
+    private static func normalizeResultValueAndHint(_ text: String) -> (value: String, arrowHint: String) {
+        var s = normalizeResultToken(text)
+        var arrowHint = ""
+        if s.hasSuffix("↑") {
+            arrowHint = "↑"
+            s = String(s.dropLast())
+        } else if s.hasSuffix("↓") {
+            arrowHint = "↓"
+            s = String(s.dropLast())
+        }
+        return (s, arrowHint)
+    }
+
     private static func normalizeResultToken(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: "－", with: "-")
             .replacingOccurrences(of: " ", with: "")
     }
 
+    private static func isStandaloneFlagToken(_ text: String) -> Bool {
+        let upper = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let flags: Set<String> = ["H", "L", "HH", "LL", "↑", "↓", "*", "偏高", "偏低", "高", "低"]
+        return flags.contains(upper)
+    }
+
+    private static func isRightBarNoiseToken(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let noise: Set<String> = ["|", "||", "I", "l", "1", "0", "[]", "[|]", "□", "口", "日", "-", "—", "."]
+        return noise.contains(trimmed)
+    }
+
     private static func isPureNoiseFlagSymbol(_ text: String) -> Bool {
-        // 报告 2 最右侧低/正常/高爪印可能被 OCR 识别为单个无意义符号
-        let noise: Set<String> = ["*", "•", "·", "🐾", "|", "/"]
+        // 最右侧低/正常/高条形图或爪印可能被 OCR 识别为无意义符号
+        let noise: Set<String> = ["*", "•", "·", "🐾", "|", "||", "/", "[]", "[|]", "□", "口", "日", "—"]
         return noise.contains(text)
     }
 
@@ -1805,38 +2467,63 @@ enum MedicalReportOCR {
         var impressionLines: [String] = []
         var hintLines: [String] = []
 
+        let findingHeadings = ["腹部超声可见", "超声可见", "超声所见", "检查所见", "影像所见", "镜检可见", "镜检所见", "镜检结果", "显微镜检查", "显微镜所见"]
+        let impressionHeadings = ["检查印象", "超声提示", "影像提示", "诊断印象", "诊断结论", "诊断意见"]
+        let hintHeadings = ["临床诊断提示", "结果说明和临床意义", "临床意义", "结果说明"]
+
         for row in rows {
             let line = row.joinedText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
 
-            // 忽略页眉/页脚模板行
+            // 忽略页眉/页脚模板、品牌仪器签名及免责声明行
             if line.contains("此报告仅对此样本负责")
+                || line.contains("本检测结果仅对本样本负责")
+                || line.contains("此化验报告仅对当前样本负责")
                 || line.contains("该报告仅对此次结果负责")
                 || line.contains("报告为人工手动输入")
+                || line.contains("仅供临床医生参考")
+                || line.contains("DROPHIL")
+                || line.contains("EDAN")
+                || line.contains("让精准")
+                || line.contains("动物专用化学发光")
                 || (line.contains("编号:") && (line.contains("宠物名:") || line.contains("报告时间:")))
                 || line.range(of: #"^\d+/\d+$"#, options: .regularExpression) != nil {
-                continue
-            }
-
-            if line.contains("报告医生:") || line.contains("报告时间:") {
-                if currentSection == .findings || currentSection == .impressions {
+                if currentSection != .none {
                     currentSection = .none
                 }
                 continue
             }
 
-            if line.contains("腹部超声可见") || line.contains("超声可见") || line.contains("超声所见") || line.contains("检查所见") || line.contains("影像所见") || line.contains("镜检所见") {
+            if line.contains("报告医生:") || line.contains("报告时间:")
+                || line.contains("检验医生:") || line.contains("审核医生:")
+                || line.contains("检验医师:") || line.contains("审核医师:")
+                || line.contains("打印日期:") || line.contains("打印时间:")
+                || line.contains("采样时间:") || line.contains("地址:") || line.contains("电话:") {
+                if currentSection != .none {
+                    currentSection = .none
+                }
+                continue
+            }
+
+            if findingHeadings.contains(where: { line.contains($0) }) {
                 currentSection = .findings
-                let stripped = stripSectionHeading(line, headings: ["腹部超声可见", "超声可见", "超声所见", "检查所见", "影像所见", "镜检所见"])
+                let stripped = stripSectionHeading(line, headings: findingHeadings)
                 if !stripped.isEmpty {
                     findingsLines.append(stripped)
                 }
                 continue
             }
 
-            if line.contains("检查印象") || line.contains("超声提示") || line.contains("影像提示") || line.contains("诊断印象") || line.contains("诊断结论") || line.contains("诊断意见") {
+            // 独立镜检报告结论行（如 "皮肤刮片镜检: 偶见马拉色真菌..."）直接归入检查所见
+            if line.contains("皮肤刮片镜检:") || line.contains("耳道分泌物镜检:") || line.contains("粪便镜检:") || line.contains("细胞学镜检:") {
+                currentSection = .findings
+                findingsLines.append(line)
+                continue
+            }
+
+            if impressionHeadings.contains(where: { line.contains($0) }) {
                 currentSection = .impressions
-                let stripped = stripSectionHeading(line, headings: ["检查印象", "超声提示", "影像提示", "诊断印象", "诊断结论", "诊断意见"])
+                let stripped = stripSectionHeading(line, headings: impressionHeadings)
                 if !stripped.isEmpty {
                     impressionLines.append(stripped)
                 }
@@ -1845,12 +2532,17 @@ enum MedicalReportOCR {
 
             if line.contains("临床诊断提示") || line.contains("结果说明和临床意义") || line.hasPrefix("临床意义") || line.hasPrefix("结果说明") {
                 currentSection = .clinicalHints
-                let stripped = stripSectionHeading(line, headings: ["临床诊断提示", "结果说明和临床意义"])
+                let stripped = stripSectionHeading(line, headings: hintHeadings)
                 if !stripped.isEmpty {
                     hintLines.append(stripped)
-                } else if line.hasPrefix("临床意义") || line.hasPrefix("结果说明") {
-                    hintLines.append(line)
                 }
+                continue
+            }
+
+            // 血常规仪表格下方散点图旁自动提示词（如 "淋巴细胞增加"、"单核细胞增加"、"白细胞增加"）
+            if currentSection == .none && row.midY < 0.55
+                && line.range(of: #"^[\u{4e00}-\u{9fff}]{2,10}(?:增加|减少|增多|减低|升高|降低|聚集|核左移)$"#, options: .regularExpression) != nil {
+                hintLines.append(line)
                 continue
             }
 
@@ -1880,11 +2572,36 @@ enum MedicalReportOCR {
             .sorted { (Int($0.index) ?? Int.max) < (Int($1.index) ?? Int.max) }
             .map { $0.body }
 
-        let mergedHints = mergeNumberedItems(from: hintLines)
-            .sorted { (Int($0.index) ?? Int.max) < (Int($1.index) ?? Int.max) }
-            .map { item in
-                item.index.isEmpty ? item.body : "\(item.index). \(item.body)"
+        // 若 hintLines 含独立短提示（如血常规多行报警词或换算单位行），避免无序合并成同一句
+        let mergedHints: [String]
+        let allShortFlags = !hintLines.isEmpty && hintLines.allSatisfy {
+            $0.range(of: #"^[\u{4e00}-\u{9fff}]{2,10}(?:增加|减少|增多|减低|升高|降低|聚集|核左移)$"#, options: .regularExpression) != nil
+        }
+        if allShortFlags {
+            mergedHints = hintLines
+        } else {
+            var separatedHints: [String] = []
+            var paragraphLines: [String] = []
+            for h in hintLines {
+                if h.contains("换算单位:") {
+                    if !paragraphLines.isEmpty {
+                        separatedHints.append(contentsOf: mergeNumberedItems(from: paragraphLines).map {
+                            $0.index.isEmpty ? $0.body : "\($0.index). \($0.body)"
+                        })
+                        paragraphLines.removeAll()
+                    }
+                    separatedHints.append(h)
+                } else {
+                    paragraphLines.append(h)
+                }
             }
+            if !paragraphLines.isEmpty {
+                separatedHints.append(contentsOf: mergeNumberedItems(from: paragraphLines)
+                    .sorted { (Int($0.index) ?? Int.max) < (Int($1.index) ?? Int.max) }
+                    .map { $0.index.isEmpty ? $0.body : "\($0.index). \($0.body)" })
+            }
+            mergedHints = separatedHints
+        }
 
         return (mergedFindings, mergedImpressions, mergedHints)
     }
@@ -1978,9 +2695,15 @@ enum MedicalReportOCR {
             ("编弓", "编号"),
             ("白细跑", "白细胞"),
             ("红细跑", "红细胞"),
+            ("细跑", "细胞"),
             ("血小扳", "血小板"),
             ("蛋白原", "蛋白"),
             ("轻度炎定", "轻度炎症"),
+            ("酸减度", "酸碱度"),
+            ("碳酸氢很", "碳酸氢根"),
+            ("渗适压", "渗透压"),
+            ("皮质醉", "皮质醇"),
+            ("马位色", "马拉色"),
         ]
         for (old, new) in replacements {
             s = s.replacingOccurrences(of: old, with: new)
