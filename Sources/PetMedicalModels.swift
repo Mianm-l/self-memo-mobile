@@ -307,8 +307,8 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
             return nil
         }
 
-        // 去掉前置比较符 (<10, >150, ≤0.5) 与尾部高低标志 (↑, ↓, H, L, *)
-        var stripped = cleaned.replacingOccurrences(of: #"^[<>≤≥=]+"#, with: "", options: .regularExpression)
+        // 去掉前置比较符/箭头 (<10, >150, ≤0.5, ↑4.552) 与尾部高低标志 (↑, ↓, 」, H, L, *)
+        var stripped = cleaned.replacingOccurrences(of: #"^[<>≤≥=↑↓▲△▼▽]+"#, with: "", options: .regularExpression)
         stripped = stripped.replacingOccurrences(of: #"[↑↓」』\]】∨▼▽▲△HhLl\*]+$"#, with: "", options: .regularExpression)
         if let direct = Double(stripped) {
             return direct
@@ -1115,7 +1115,23 @@ enum LabIndicatorCatalog {
         "甘油三酯": "TG",
         "TT4": "TT4",
         "T4": "TT4",
+        "7T4": "TT4",
+        "T74": "TT4",
         "总甲状腺素": "TT4",
+        "犬总甲状腺素": "TT4",
+        "CANINE TT4": "TT4",
+        "CANINETT4": "TT4",
+        "CANINE T4": "TT4",
+        "CANINE 7T4": "TT4",
+        "CANINE7T4": "TT4",
+        "FT4": "FT4",
+        "FREE T4": "FT4",
+        "游离甲状腺素": "FT4",
+        "犬游离甲状腺素": "FT4",
+        "TSH": "TSH",
+        "CTSH": "TSH",
+        "促甲状腺激素": "TSH",
+        "犬促甲状腺激素": "TSH",
         "NT-PROBNP": "NT-proBNP",
         "UPC": "UPC"
     ]
@@ -1244,6 +1260,9 @@ enum LabIndicatorCatalog {
         case "ALB": return "白蛋白"
         case "GLOB": return "球蛋白"
         case "A/G": return "白球比"
+        case "TT4": return "犬总甲状腺素"
+        case "FT4": return "游离甲状腺素"
+        case "TSH": return "促甲状腺激素"
         default: return nil
         }
     }
@@ -1270,13 +1289,26 @@ enum LabIndicatorCatalog {
         if let exact = aliasMap[upperName] ?? aliasMap[compactName.uppercased()] {
             return exact
         }
-        // 按关键词长度降序匹配，防止 "红细胞" 抢先截胡 "平均红细胞体积" 或 "酸碱度" 抢先截胡 "温度纠正的酸碱度"
-        for entry in sortedAliasEntries
-            where cleanName.localizedCaseInsensitiveContains(entry.key)
-            || compactName.localizedCaseInsensitiveContains(entry.key) {
+        // 按关键词长度降序匹配，防止 "红细胞" 抢先截胡 "平均红细胞体积" 或 "T4" 误命中 "FT4"
+        for entry in sortedAliasEntries where matchesAliasEntry(entry.key, in: cleanName, compactText: compactName) {
             return entry.canonical
         }
         return cleanName
+    }
+
+    private static func matchesAliasEntry(_ key: String, in text: String, compactText: String) -> Bool {
+        let hasCJK = key.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        if hasCJK {
+            return text.localizedCaseInsensitiveContains(key)
+                || compactText.localizedCaseInsensitiveContains(key)
+        }
+        if compactText.caseInsensitiveCompare(key) == .orderedSame {
+            return true
+        }
+        let escaped = NSRegularExpression.escapedPattern(for: key)
+        let rightGuard = key.contains("+") ? "(?![A-Za-z0-9])" : "(?![A-Za-z0-9+])"
+        let pattern = "(?<![A-Za-z0-9])\(escaped)\(rightGuard)"
+        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// 清理重复拼接的 OCR 指标名（如「白细胞数 (WBC) 1.白细胞数 (WBC) ... 22.27」）并规范化缩写括号
