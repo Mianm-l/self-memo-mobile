@@ -6,6 +6,7 @@ struct PetFeedingView: View {
 
     @State private var showingPetManager = false
     @State private var showingBackupSheet = false
+    @State private var showingPDFExportSheet = false
     @State private var showingDatePicker = false
     @State private var directPetEditorTarget: PetEditorTarget?
     @State private var logSheetTarget: FeedingLogSheetTarget?
@@ -27,14 +28,32 @@ struct PetFeedingView: View {
             .navigationTitle("宠物进食")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingBackupSheet = true
+                    Menu {
+                        Button {
+                            showingPDFExportSheet = true
+                        } label: {
+                            Label("分宠导出喂食报告 PDF", systemImage: "doc.richtext")
+                        }
+                        .disabled(store.pets.isEmpty)
+
+                        Button {
+                            showingBackupSheet = true
+                        } label: {
+                            Label("全量 JSON 备份与恢复", systemImage: "arrow.up.arrow.down.circle")
+                        }
                     } label: {
-                        Label("备份", systemImage: "arrow.up.arrow.down.circle")
+                        Label("导出与备份", systemImage: "arrow.up.arrow.down.circle")
                     }
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    NavigationLink {
+                        FeedingSummaryView(store: store)
+                    } label: {
+                        Label("汇总", systemImage: "chart.bar.xaxis")
+                    }
+                    .disabled(store.pets.isEmpty)
+
                     Button {
                         showingPetManager = true
                     } label: {
@@ -53,6 +72,9 @@ struct PetFeedingView: View {
             }
             .sheet(isPresented: $showingBackupSheet) {
                 PetFeedingBackupSheet(store: store)
+            }
+            .sheet(isPresented: $showingPDFExportSheet) {
+                FeedingReportExportSheet(store: store, initialPetID: store.activePet?.id)
             }
             .sheet(item: $directPetEditorTarget) { target in
                 PetEditorSheet(store: store, target: target)
@@ -718,12 +740,21 @@ struct PetFeedingView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("\(pet.name) · 近 7 天热量趋势")
-                    .font(.caption.weight(.bold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(pet.name) · 近 7 天热量趋势")
+                        .font(.caption.weight(.bold))
+                    Text("目标 \(Int(target.rounded())) kcal")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
-                Text("目标 \(Int(target.rounded())) kcal")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                NavigationLink {
+                    FeedingSummaryView(store: store, initialGranularity: .week)
+                } label: {
+                    Text("日/周/月汇总 →")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Self.cobaltBlue)
+                }
             }
 
             HStack(alignment: .bottom, spacing: 6) {
