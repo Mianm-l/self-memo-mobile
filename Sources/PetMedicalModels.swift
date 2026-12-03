@@ -981,6 +981,12 @@ enum LabIndicatorCatalog {
         "嗜碱性粒细胞数目": "BAS#",
         "NEU%": "NEU%",
         "中性粒细胞百分比": "NEU%",
+        "NST/WBC": "NST/WBC",
+        "中性杆状核粒细胞百分比": "NST/WBC",
+        "NST/NEU": "NST/NEU",
+        "NSH/WBC": "NSH/WBC",
+        "中性多分叶核粒细胞百分比": "NSH/WBC",
+        "NSH/NEU": "NSH/NEU",
         "LYM%": "LYM%",
         "淋巴细胞百分比": "LYM%",
         "MON%": "MON%",
@@ -989,6 +995,8 @@ enum LabIndicatorCatalog {
         "嗜酸性粒细胞百分比": "EOS%",
         "BAS%": "BAS%",
         "嗜碱性粒细胞百分比": "BAS%",
+        "AWBC#": "AWBC#",
+        "未典型白细胞绝对值": "AWBC#",
         // 红细胞与血小板系
         "RBC": "RBC",
         "红细胞": "RBC",
@@ -1011,13 +1019,40 @@ enum LabIndicatorCatalog {
         "MCHC": "MCHC",
         "平均红细胞血红蛋白浓度": "MCHC",
         "RDW-SD": "RDW-SD",
+        "红细胞体积分布宽度(RDW-SD)": "RDW-SD",
         "红细胞分布宽度标准差": "RDW-SD",
         "RDW-CV": "RDW-CV",
         "红细胞分布宽度变异系数": "RDW-CV",
         "HDW-SD": "HDW-SD",
         "HDW-CV": "HDW-CV",
         "RET#": "RET#",
+        "网织红细胞绝对值": "RET#",
         "RET%": "RET%",
+        "网织红细胞百分比": "RET%",
+        "NRBC#": "NRBC#",
+        "有核红细胞绝对值": "NRBC#",
+        "NRBC/WBC": "NRBC/WBC",
+        "有核红细胞比率": "NRBC/WBC",
+        "ETG#": "ETG#",
+        "影红细胞绝对值": "ETG#",
+        "ETG%": "ETG%",
+        "影红细胞百分比": "ETG%",
+        "SPH#": "SPH#",
+        "球形红细胞绝对值": "SPH#",
+        "SPH%": "SPH%",
+        "球形红细胞百分比": "SPH%",
+        "ACA#": "ACA#",
+        "棘形红细胞绝对值": "ACA#",
+        "ACA%": "ACA%",
+        "棘形红细胞百分比": "ACA%",
+        "AGG#": "AGG#",
+        "凝集红细胞绝对值": "AGG#",
+        "AGG%": "AGG%",
+        "凝集红细胞百分比": "AGG%",
+        "HEB#": "HEB#",
+        "海因茨小体绝对值": "HEB#",
+        "HEB%": "HEB%",
+        "海因茨小体百分比": "HEB%",
         "EPLT": "EPLT",
         "总血小板数": "EPLT",
         "PLT": "PLT#",
@@ -1026,11 +1061,19 @@ enum LabIndicatorCatalog {
         "血小板数目": "PLT#",
         "APLT#": "APLT#",
         "凝集血小板绝对值": "APLT#",
+        "LPLT#": "LPLT#",
+        "大血小板绝对值": "LPLT#",
+        "LPLT%": "LPLT%",
+        "大血小板百分比": "LPLT%",
+        "LPLT/EPLT": "LPLT/EPLT",
+        "大血小板比率": "LPLT/EPLT",
         "PCT": "PCT",
         "血小板压积": "PCT",
         "MPV": "MPV",
         "平均血小板体积": "MPV",
         "PDW": "PDW",
+        "PDW-SD": "PDW-SD",
+        "PDW-CV": "PDW-CV",
         "血小板分布宽度": "PDW",
         // 血气与电解质
         "PH": "pH",
@@ -1075,12 +1118,24 @@ enum LabIndicatorCatalog {
         // 常见生化 / 肝肾
         "ALT": "ALT",
         "谷丙转氨酶": "ALT",
+        "丙氨酸氨基转移酶": "ALT",
         "AST": "AST",
         "谷草转氨酶": "AST",
+        "天门冬氨酸氨基转移酶": "AST",
+        "天冬氨酸氨基转移酶": "AST",
+        "AST/ALT": "AST/ALT",
+        "谷草谷丙比": "AST/ALT",
         "ALP": "ALP",
         "ALKP": "ALP",
         "碱性磷酸酶": "ALP",
         "GGT": "GGT",
+        "γ-谷氨酰基转移酶": "GGT",
+        "谷氨酰基转移酶": "GGT",
+        "r-谷氨酰基转移酶": "GGT",
+        "y-谷氨酰基转移酶": "GGT",
+        "谷氨酰转肽酶": "GGT",
+        "TBA": "TBA",
+        "总胆汁酸": "TBA",
         "TBIL": "TBIL",
         "总胆红素": "TBIL",
         "BUN": "BUN",
@@ -1089,6 +1144,10 @@ enum LabIndicatorCatalog {
         "CREA": "CREA",
         "CRE": "CREA",
         "肌酐": "CREA",
+        "BUN/CRE": "BUN/CRE",
+        "尿素氮/肌酐比": "BUN/CRE",
+        "CK": "CK",
+        "肌酸激酶": "CK",
         "SDMA": "SDMA",
         "对称二甲基精氨酸": "SDMA",
         "GLU": "GLU",
@@ -1099,12 +1158,18 @@ enum LabIndicatorCatalog {
         "ALB": "ALB",
         "白蛋白": "ALB",
         "GLOB": "GLOB",
+        "GLO": "GLOB",
         "球蛋白": "GLOB",
         "A/G": "A/G",
         "白球比": "A/G",
         "CA": "Ca",
+        "CA*P": "Ca*P",
+        "钙磷乘积": "Ca*P",
         "PHOS": "PHOS",
         "无机磷": "PHOS",
+        "TCO2": "tCO2",
+        "总二氧化碳": "tCO2",
+        "镁": "Mg",
         "AMY": "AMY",
         "淀粉酶": "AMY",
         "LIPA": "LIPA",
@@ -1176,6 +1241,8 @@ enum LabIndicatorCatalog {
         case "HCO3-STD": return "HCO3-std"
         case "BE(ECF)": return "BE(ecf)"
         case "CTCO2": return "ctCO2"
+        case "TCO2": return "tCO2"
+        case "CA*P": return "Ca*P"
         case "ANGAP": return "AnGap"
         case "MOSM": return "mOsm"
         case "NA+/K+": return "Na+/K+"
@@ -1203,29 +1270,62 @@ enum LabIndicatorCatalog {
         case "FPL": return "猫胰腺脂肪酶"
         case "CORTISOL": return "犬皮质醇"
         case "WBC": return "白细胞数目"
-        case "NEU#": return "中性粒细胞数目"
-        case "LYM#": return "淋巴细胞数目"
-        case "MON#": return "单核细胞数目"
-        case "EOS#": return "嗜酸性粒细胞数目"
-        case "BAS#": return "嗜碱性粒细胞数目"
+        case "NEU#": return "中性粒细胞绝对值"
+        case "NST#": return "中性杆状核粒细胞绝对值"
+        case "NSG#": return "中性分叶核粒细胞绝对值"
+        case "NSH#": return "中性多分叶核粒细胞绝对值"
+        case "LYM#": return "淋巴细胞绝对值"
+        case "SLYM#": return "小淋巴细胞绝对值"
+        case "LLYM#": return "大淋巴细胞绝对值"
+        case "MON#": return "单核细胞绝对值"
+        case "EOS#": return "嗜酸性粒细胞绝对值"
+        case "BAS#": return "嗜碱性粒细胞绝对值"
         case "NEU%": return "中性粒细胞百分比"
+        case "NST/WBC": return "中性杆状核粒细胞百分比"
+        case "NST/NEU": return "中性杆状核粒细胞百分比"
+        case "NSH/WBC": return "中性多分叶核粒细胞百分比"
+        case "NSH/NEU": return "中性多分叶核粒细胞百分比"
         case "LYM%": return "淋巴细胞百分比"
         case "MON%": return "单核细胞百分比"
         case "EOS%": return "嗜酸性粒细胞百分比"
         case "BAS%": return "嗜碱性粒细胞百分比"
+        case "AWBC#": return "未典型白细胞绝对值"
         case "RBC": return "红细胞数目"
-        case "HGB": return "血红蛋白"
+        case "HGB": return "血红蛋白浓度"
         case "THB(EST)": return "总血红蛋白(估计)"
-        case "HCT": return "红细胞比积"
+        case "HCT": return "红细胞压积"
         case "MCV": return "平均红细胞体积"
         case "MCH": return "平均红细胞血红蛋白含量"
         case "MCHC": return "平均红细胞血红蛋白浓度"
-        case "RDW-SD": return "红细胞分布宽度标准差"
-        case "RDW-CV": return "红细胞分布宽度变异系数"
-        case "PLT#": return "血小板数目"
+        case "RDW-SD": return "红细胞体积分布宽度"
+        case "RDW-CV": return "红细胞体积分布宽度"
+        case "HDW-SD": return "红细胞血红蛋白分布宽度"
+        case "HDW-CV": return "红细胞血红蛋白分布宽度"
+        case "RET#": return "网织红细胞绝对值"
+        case "RET%": return "网织红细胞百分比"
+        case "NRBC#": return "有核红细胞绝对值"
+        case "NRBC/WBC": return "有核红细胞比率"
+        case "ETG#": return "影红细胞绝对值"
+        case "ETG%": return "影红细胞百分比"
+        case "SPH#": return "球形红细胞绝对值"
+        case "SPH%": return "球形红细胞百分比"
+        case "ACA#": return "棘形红细胞绝对值"
+        case "ACA%": return "棘形红细胞百分比"
+        case "AGG#": return "凝集红细胞绝对值"
+        case "AGG%": return "凝集红细胞百分比"
+        case "HEB#": return "海因茨小体绝对值"
+        case "HEB%": return "海因茨小体百分比"
+        case "EPLT": return "总血小板数"
+        case "PLT#": return "血小板绝对值"
+        case "APLT#": return "凝集血小板绝对值"
+        case "LPLT#": return "大血小板绝对值"
+        case "LPLT%": return "大血小板百分比"
+        case "LPLT/EPLT": return "大血小板比率"
         case "PCT": return "血小板压积"
         case "MPV": return "平均血小板体积"
         case "PDW": return "血小板分布宽度"
+        case "PDW-SD": return "血小板体积分布宽度"
+        case "PDW-CV": return "血小板体积分布宽度"
         case "PH": return "酸碱度"
         case "PH(T)": return "温度纠正的酸碱度"
         case "PCO2": return "二氧化碳分压"
