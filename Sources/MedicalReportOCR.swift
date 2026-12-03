@@ -2398,7 +2398,12 @@ enum MedicalReportOCR {
             }
         }
 
-        // 若中文项目名与英文代号在词典中明显指向不同指标，以紧邻数值列的中文名为准纠偏；若代号为无意义单字母误识（如 "E"）而中文名明确可识别，则纠正代号并统一样式
+        // 若中文项目名与英文代号在词典中明显指向不同指标，以紧邻数值列的中文名为准纠偏；若中文被严重错识（未命中任何词典别名且含误识词，如 "酸风皮"/"宠主姓务"/"借计"）而代号明确可靠，则按词典恢复标准中文名
+        fixedName = fixedName
+            .replacingOccurrences(of: "（借计）", with: "(估计)")
+            .replacingOccurrences(of: "(借计)", with: "(估计)")
+            .replacingOccurrences(of: "借计", with: "估计")
+
         if !fixedName.isEmpty && !fixedCode.isEmpty {
             let nameCanon = LabIndicatorCatalog.canonicalCode(code: "", name: fixedName)
             let codeCanon = LabIndicatorCatalog.canonicalCode(code: fixedCode, name: "")
@@ -2410,11 +2415,19 @@ enum MedicalReportOCR {
                 fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: nameCanon)
             } else if codeKnown {
                 fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: codeCanon)
+                if !nameKnown,
+                   let stdChinese = LabIndicatorCatalog.preferredChineseName(forCanonical: codeCanon) {
+                    fixedName = stdChinese
+                }
             }
         } else if !fixedCode.isEmpty {
             let codeCanon = LabIndicatorCatalog.canonicalCode(code: fixedCode, name: "")
             if LabIndicatorCatalog.isKnownCanonicalCode(codeCanon) {
                 fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: codeCanon)
+                if fixedName.isEmpty,
+                   let stdChinese = LabIndicatorCatalog.preferredChineseName(forCanonical: codeCanon) {
+                    fixedName = stdChinese
+                }
             }
         }
 
@@ -2552,7 +2565,8 @@ enum MedicalReportOCR {
                            || (0x0061...0x007A).contains(scalar.value)
                    }
                }),
-               result.dropFirst().contains(where: { isResultValueToken($0.text) || parseUnitToken($0.text) != nil }) {
+               (result.dropFirst().contains(where: { isResultValueToken($0.text) || parseUnitToken($0.text) != nil })
+                || (i + 2 < input.count && parseUnitToken(input[i + 2].text) != nil)) {
                 let trailingOk = (i + 2 == input.count)
                     || (i + 2 < input.count && (parseUnitToken(input[i + 2].text) != nil || isRightBarNoiseToken(input[i + 2].text)))
                 let nearRefColumn = refX.map { cur.midX >= $0 - 0.14 } ?? true
@@ -2593,13 +2607,13 @@ enum MedicalReportOCR {
             }
         }
 
-        // 2. 在无空格粘连的列边界插入空格（如 "54.53%"、"5.347μg/dL"、"(NEU#)12.15"、"10^9/L4.3-16.5"）
+        // 2. 在无空格粘连的列边界插入空格（如 "54.53%"、"5.347μg/dL"、"(NEU#)12.15"、"10^9/L4.3-16.5"、"10.9」12.0-17.0"）
         let boundaryPatterns: [(String, String)] = [
             (#"([\)\）])(?=[<>≤≥]?-?\d)"#, "$1 "),
-            (#"([↑↓])(?=[<>≤≥]?-?\d)"#, "$1 "),
-            (#"(\d[↑↓]?)(%)"#, "$1 $2"),
+            (#"([↑↓」』\]】∨▼▽▲△])(?=[<>≤≥]?-?\d)"#, "$1 "),
+            (#"(\d[↑↓」』\]】∨▼▽▲△]?)(%)"#, "$1 $2"),
             (#"((?:10\^?\d+/[Ll]|mg/[Ll]|g/[Ll]|g/d[Ll]|mg/d[Ll]|μg/d[Ll]|ug/d[Ll]|ng/m[Ll]|pg/m[Ll]|mmol/[Ll]|umol/[Ll]|μmol/[Ll]|nmol/[Ll]|mOsm/[Ll]|mmHg|U/[Ll]|fL|pg|%))(?=[<>≤≥]?-?\d)"#, "$1 "),
-            (#"(\d[↑↓]?)(?=(?:10\^\d+/|mg/|g/|μg/|ug/|ng/|mmol/|umol/|μmol/|nmol/|mOsm/|mmHg|U/|fL|pg))"#, "$1 ")
+            (#"(\d[↑↓」』\]】∨▼▽▲△]?)(?=(?:10\^\d+/|mg/|g/|μg/|ug/|ng/|mmol/|umol/|μmol/|nmol/|mOsm/|mmHg|U/|fL|pg))"#, "$1 ")
         ]
         for (pat, tmpl) in boundaryPatterns {
             if let regex = try? NSRegularExpression(pattern: pat, options: .caseInsensitive) {
@@ -2695,7 +2709,7 @@ enum MedicalReportOCR {
         }
 
         // 形态 B: 已剥离序号后的多列拆分（如 ["pH", "酸碱度"] / ["tHb(est)", "总血红蛋白(估计)"] / ["WBC", "白细胞数目"]）
-        var cleanTokens = working.split(separator: " ").map(String.init)
+        var cleanTokens = working.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
         // 若代号与修饰后缀括号被空格拆开（如 ["cH+", "(T)", "温度纠正..."] / ["Ca++", "(7.4)", "..."]），先拼回完整代号
         if cleanTokens.count >= 2,
            cleanTokens[1].range(of: #"^[\(（][A-Za-z0-9.+#%-]{1,10}[\)）]$"#, options: .regularExpression) != nil {
@@ -2935,12 +2949,22 @@ enum MedicalReportOCR {
     private static func normalizeResultValueAndHint(_ text: String) -> (value: String, arrowHint: String) {
         var s = normalizeResultToken(text)
         var arrowHint = ""
-        if s.hasSuffix("↑") {
-            arrowHint = "↑"
-            s = String(s.dropLast())
-        } else if s.hasSuffix("↓") {
-            arrowHint = "↓"
-            s = String(s.dropLast())
+        let downMarkers: Set<Character> = ["↓", "」", "』", "]", "】", "∨", "▼", "▽"]
+        let upMarkers: Set<Character> = ["↑", "▲", "△", "^"]
+        let neutralTrailingNoise: Set<Character> = ["|", "!", "*", "•", "·"]
+        while let last = s.last {
+            if downMarkers.contains(last) {
+                if arrowHint.isEmpty { arrowHint = "↓" }
+                s.removeLast()
+            } else if upMarkers.contains(last) {
+                if arrowHint.isEmpty { arrowHint = "↑" }
+                s.removeLast()
+            } else if s.dropLast().last?.isNumber == true && (neutralTrailingNoise.contains(last) || last == "v" || last == "V") {
+                if (last == "v" || last == "V") && arrowHint.isEmpty { arrowHint = "↓" }
+                s.removeLast()
+            } else {
+                break
+            }
         }
         return (s, arrowHint)
     }
@@ -2955,7 +2979,7 @@ enum MedicalReportOCR {
 
     private static func isStandaloneFlagToken(_ text: String) -> Bool {
         let upper = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let flags: Set<String> = ["H", "L", "HH", "LL", "↑", "↓", "*", "偏高", "偏低", "高", "低"]
+        let flags: Set<String> = ["H", "L", "HH", "LL", "↑", "↓", "」", "』", "]", "】", "∨", "▼", "▽", "▲", "△", "*", "偏高", "偏低", "高", "低"]
         return flags.contains(upper)
     }
 

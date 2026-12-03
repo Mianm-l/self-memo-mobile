@@ -309,7 +309,7 @@ struct LabIndicatorItem: Identifiable, Codable, Equatable, Hashable {
 
         // 去掉前置比较符 (<10, >150, ≤0.5) 与尾部高低标志 (↑, ↓, H, L, *)
         var stripped = cleaned.replacingOccurrences(of: #"^[<>≤≥=]+"#, with: "", options: .regularExpression)
-        stripped = stripped.replacingOccurrences(of: #"[↑↓HhLl\*]+$"#, with: "", options: .regularExpression)
+        stripped = stripped.replacingOccurrences(of: #"[↑↓」』\]】∨▼▽▲△HhLl\*]+$"#, with: "", options: .regularExpression)
         if let direct = Double(stripped) {
             return direct
         }
@@ -1052,6 +1052,7 @@ enum LabIndicatorCatalog {
         "CA++": "Ca++",
         "CA++(7.4)": "Ca++(7.4)",
         "酸碱度7.4下的钙离子": "Ca++(7.4)",
+        "酸碱度7.4下钙离子": "Ca++(7.4)",
         "CL-": "Cl-",
         "HCO3-ACT": "HCO3-act",
         "实际碳酸氢根": "HCO3-act",
@@ -1177,6 +1178,76 @@ enum LabIndicatorCatalog {
         }
     }
 
+    static func preferredChineseName(forCanonical canonical: String) -> String? {
+        switch canonical.uppercased() {
+        case "CCRP": return "犬C反应蛋白"
+        case "FSAA": return "猫血清淀粉样蛋白"
+        case "SAA": return "血清淀粉样蛋白"
+        case "CPL": return "犬胰腺脂肪酶"
+        case "FPL": return "猫胰腺脂肪酶"
+        case "CORTISOL": return "犬皮质醇"
+        case "WBC": return "白细胞数目"
+        case "NEU#": return "中性粒细胞数目"
+        case "LYM#": return "淋巴细胞数目"
+        case "MON#": return "单核细胞数目"
+        case "EOS#": return "嗜酸性粒细胞数目"
+        case "BAS#": return "嗜碱性粒细胞数目"
+        case "NEU%": return "中性粒细胞百分比"
+        case "LYM%": return "淋巴细胞百分比"
+        case "MON%": return "单核细胞百分比"
+        case "EOS%": return "嗜酸性粒细胞百分比"
+        case "BAS%": return "嗜碱性粒细胞百分比"
+        case "RBC": return "红细胞数目"
+        case "HGB": return "血红蛋白"
+        case "THB(EST)": return "总血红蛋白(估计)"
+        case "HCT": return "红细胞比积"
+        case "MCV": return "平均红细胞体积"
+        case "MCH": return "平均红细胞血红蛋白含量"
+        case "MCHC": return "平均红细胞血红蛋白浓度"
+        case "RDW-SD": return "红细胞分布宽度标准差"
+        case "RDW-CV": return "红细胞分布宽度变异系数"
+        case "PLT#": return "血小板数目"
+        case "PCT": return "血小板压积"
+        case "MPV": return "平均血小板体积"
+        case "PDW": return "血小板分布宽度"
+        case "PH": return "酸碱度"
+        case "PH(T)": return "温度纠正的酸碱度"
+        case "PCO2": return "二氧化碳分压"
+        case "PCO2(T)": return "温度纠正的二氧化碳分压"
+        case "CH+": return "氢离子浓度"
+        case "CH+(T)": return "温度纠正的氢离子浓度"
+        case "LAC": return "乳酸"
+        case "NA+": return "钠"
+        case "K+": return "钾"
+        case "CA++": return "钙"
+        case "CA++(7.4)": return "酸碱度7.4下的钙离子"
+        case "CL-": return "氯"
+        case "HCO3-ACT": return "实际碳酸氢根"
+        case "HCO3-STD": return "标准碳酸氢根"
+        case "BE(ECF)": return "细胞外液剩余碱"
+        case "BE(B)": return "血液剩余碱"
+        case "BB(B)": return "血液缓冲碱"
+        case "CTCO2": return "总二氧化碳浓度"
+        case "ANGAP": return "阴离子间隙"
+        case "MOSM": return "渗透压"
+        case "NA+/K+": return "钠/钾比值"
+        case "GLU": return "葡萄糖"
+        case "ALT": return "谷丙转氨酶"
+        case "AST": return "谷草转氨酶"
+        case "ALP": return "碱性磷酸酶"
+        case "GGT": return "谷氨酰转肽酶"
+        case "TBIL": return "总胆红素"
+        case "BUN": return "尿素氮"
+        case "CREA": return "肌酐"
+        case "SDMA": return "对称二甲基精氨酸"
+        case "TP": return "总蛋白"
+        case "ALB": return "白蛋白"
+        case "GLOB": return "球蛋白"
+        case "A/G": return "白球比"
+        default: return nil
+        }
+    }
+
     static func canonicalCode(code: String, name: String) -> String {
         let cleanCode = code
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1277,8 +1348,28 @@ enum LabIndicatorCatalog {
             working = collapsed.joined(separator: " ")
         }
 
-        let base = working.isEmpty ? (cleanCode.isEmpty ? cleanCanonical : cleanCode) : working
+        var base = working.isEmpty ? (cleanCode.isEmpty ? cleanCanonical : cleanCode) : working
         let targetCode = cleanCode.isEmpty ? cleanCanonical : cleanCode
+        // 若名称首部意外残留了与缩写相同的英文代号前缀（如 "Na+ 钠" / "Ca++ (7.4) 酸碱度 7.4下钙离子" / "tHb (est) 总血红蛋白(估计)"），剥离后再规范渲染为「中文名 (CODE)」
+        if !targetCode.isEmpty {
+            let compactPrefix = targetCode
+                .replacingOccurrences(of: " ", with: "")
+                .replacingOccurrences(of: "（", with: "(")
+                .replacingOccurrences(of: "）", with: ")")
+            if let leadRegex = try? NSRegularExpression(pattern: #"^([A-Za-z][A-Za-z0-9#%+/.\-]{0,16}(?:\s*[\(（][A-Za-z0-9.+#%\-]{1,10}[\)）])?)\s+(.+)$"#),
+               let m = leadRegex.firstMatch(in: base, range: NSRange(location: 0, length: (base as NSString).length)),
+               let rLead = Range(m.range(at: 1), in: base),
+               let rTail = Range(m.range(at: 2), in: base) {
+                let leadCompact = String(base[rLead])
+                    .replacingOccurrences(of: " ", with: "")
+                    .replacingOccurrences(of: "（", with: "(")
+                    .replacingOccurrences(of: "）", with: ")")
+                let tail = String(base[rTail]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if leadCompact.caseInsensitiveCompare(compactPrefix) == .orderedSame && !tail.isEmpty {
+                    base = tail
+                }
+            }
+        }
         let compactBase = base
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "（", with: "(")
