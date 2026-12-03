@@ -18,6 +18,7 @@ struct PetManagerSheet: View {
     @ObservedObject var store: PetFeedingStore
     @State private var editorTarget: PetEditorTarget?
     @State private var showingBackupSheet = false
+    @State private var showingPDFExportSheet = false
 
     var body: some View {
         NavigationStack {
@@ -43,7 +44,15 @@ struct PetManagerSheet: View {
                     }
                 }
 
-                Section("数据备份") {
+                Section("数据备份与导出") {
+                    if !store.pets.isEmpty {
+                        Button {
+                            showingPDFExportSheet = true
+                        } label: {
+                            Label("分宠导出喂食报告 PDF", systemImage: "doc.text.fill")
+                        }
+                    }
+
                     Button {
                         showingBackupSheet = true
                     } label: {
@@ -70,6 +79,9 @@ struct PetManagerSheet: View {
             }
             .sheet(isPresented: $showingBackupSheet) {
                 PetFeedingBackupSheet(store: store)
+            }
+            .sheet(isPresented: $showingPDFExportSheet) {
+                FeedingReportExportSheet(store: store, initialPetID: store.activePet?.id)
             }
         }
     }

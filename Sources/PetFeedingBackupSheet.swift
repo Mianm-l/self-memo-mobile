@@ -31,6 +31,7 @@ struct PetFeedingBackupSheet: View {
 
     @State private var pendingPayload: PetFeedingBackupPayload?
     @State private var showingImportChoice = false
+    @State private var showingPDFExport = false
 
     @State private var statusMessage: String?
     @State private var statusIsError = false
@@ -106,6 +107,20 @@ struct PetFeedingBackupSheet: View {
                     Text("选择备份文件后会先解析预览条目数量，再由你选择「全量覆盖恢复」或「按 ID 合并补充」。")
                 }
 
+                if !store.pets.isEmpty {
+                    Section {
+                        Button {
+                            showingPDFExport = true
+                        } label: {
+                            Label("分宠导出喂食报告 PDF（支持时间区间）", systemImage: "doc.text.fill")
+                        }
+                    } header: {
+                        Text("分宠喂食报告")
+                    } footer: {
+                        Text("支持选择单只宠物或全部宠物逐只生成独立 A4 PDF 报告，默认导出全量时间，也可手动选择起止日期。")
+                    }
+                }
+
                 if let statusMessage {
                     Section("操作结果") {
                         Label(
@@ -148,6 +163,9 @@ struct PetFeedingBackupSheet: View {
                 allowsMultipleSelection: false
             ) { result in
                 handleImportSelection(result)
+            }
+            .sheet(isPresented: $showingPDFExport) {
+                FeedingReportExportSheet(store: store, initialPetID: store.activePet?.id)
             }
             .confirmationDialog(
                 "确认导入备份",
