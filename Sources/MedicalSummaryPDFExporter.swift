@@ -228,6 +228,8 @@ enum MedicalSummaryPDFExporter {
                 return LabTrendSeries(
                     id: series.id,
                     canonicalCode: series.canonicalCode,
+                    specimenKey: series.specimenKey,
+                    specimenLabel: series.specimenLabel,
                     displayName: series.displayName,
                     unit: pts.last?.unit ?? series.unit,
                     points: pts
@@ -699,7 +701,7 @@ enum MedicalSummaryPDFExporter {
 
             _ = drawText(
                 in: cursor.cg,
-                text: series.displayName,
+                text: series.formattedDisplayNameWithSpecimen,
                 font: nameFont,
                 color: inkDark,
                 x: colX1 + 8,
@@ -782,7 +784,7 @@ enum MedicalSummaryPDFExporter {
         let refStr = (latest?.referenceText.isEmpty == false) ? (latest?.referenceText ?? "—") : "—"
         let trendStr = trendDatesText(series)
 
-        let h1 = measureTextHeight(series.displayName, font: nameFont, width: colW1 - 12, lineSpacing: 1.6)
+        let h1 = measureTextHeight(series.formattedDisplayNameWithSpecimen, font: nameFont, width: colW1 - 12, lineSpacing: 1.6)
         let h2 = measureTextHeight(latestValStr, font: valFont, width: colW2 - 8, lineSpacing: 1.5)
         let h4 = measureTextHeight(refStr, font: cellFont, width: colW4 - 8, lineSpacing: 1.5)
         let h5 = measureTextHeight(trendStr, font: cellFont, width: colW5 - 12, lineSpacing: 1.6)

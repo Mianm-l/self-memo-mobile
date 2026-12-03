@@ -233,6 +233,7 @@ struct MedicalReportDetailView: View {
         let displayed = (showAbnormalOnly && abnormalCount > 0)
             ? report.abnormalLabItems
             : report.labItems
+        let reportSpecimen = PetMedicalStore.normalizedSpecimen(for: report)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -253,20 +254,51 @@ struct MedicalReportDetailView: View {
                 if idx > 0 {
                     Divider()
                 }
-                if let series = medicalStore.labTrendSeries(for: report.petID, canonicalKey: item.canonicalCode.isEmpty ? item.name : item.canonicalCode),
-                   item.numericValue != nil {
-                    NavigationLink {
-                        LabTrendSeriesDetailView(
-                            feedingStore: feedingStore,
-                            medicalStore: medicalStore,
-                            series: series
-                        )
-                    } label: {
-                        labIndicatorRow(item, showTrendHint: true)
+                let canonicalKey = PetMedicalStore.resolvedIndicatorCanonicalKey(for: item)
+                let isTracked = !canonicalKey.isEmpty && feedingStore.isTrackingIndicator(
+                    canonicalKey,
+                    specimenLabel: reportSpecimen.label,
+                    for: report.petID
+                )
+
+                HStack(alignment: .center, spacing: 8) {
+                    if let series = medicalStore.labTrendSeries(
+                        for: report.petID,
+                        canonicalKey: canonicalKey,
+                        specimenKey: reportSpecimen.key
+                    ),
+                       item.numericValue != nil {
+                        NavigationLink {
+                            LabTrendSeriesDetailView(
+                                feedingStore: feedingStore,
+                                medicalStore: medicalStore,
+                                petID: report.petID,
+                                series: series
+                            )
+                        } label: {
+                            labIndicatorRow(item, showTrendHint: true)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        labIndicatorRow(item, showTrendHint: false)
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    labIndicatorRow(item, showTrendHint: false)
+
+                    if !canonicalKey.isEmpty {
+                        Button {
+                            feedingStore.toggleTrackedIndicator(
+                                canonicalKey,
+                                specimenLabel: reportSpecimen.label,
+                                for: report.petID
+                            )
+                        } label: {
+                            Image(systemName: isTracked ? "star.fill" : "star")
+                                .font(.subheadline)
+                                .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.45))
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -1802,8 +1834,10 @@ struct PetHealthTagsEditorSheet: View {
 
     @State private var chronicConditions: [String] = []
     @State private var allergies: [String] = []
+    @State private var trackedIndicatorCodes: [String] = []
     @State private var newChronicText: String = ""
     @State private var newAllergyText: String = ""
+    @State private var newTrackedText: String = ""
 
     private var pet: PetProfile? {
         feedingStore.pets.first(where: { $0.id == petID })
@@ -1851,6 +1885,45 @@ struct PetHealthTagsEditorSheet: View {
                         .disabled(newAllergyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+
+                Section("关注检验指标（病史首页常驻追踪）") {
+                    ForEach(trackedIndicatorCodes, id: \.self) { code in
+                        let parsed = PetMedicalStore.parseTrackedIndicatorEntry(code)
+                        let info = PetMedicalStore.trackedDisplayTitle(forKey: parsed.canonicalKey)
+                        HStack {
+                            Text(info.title)
+                            Spacer()
+                            if let spec = parsed.specimenLabel {
+                                Text(spec)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Color(hex: "#0EA5E9"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                            } else if info.title != info.shortCode {
+                                Text(info.shortCode)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        trackedIndicatorCodes.remove(atOffsets: offsets)
+                    }
+
+                    HStack {
+                        TextField("输入代码或中文名，如：TT4 / CREA / 谷丙转氨酶", text: $newTrackedText)
+                        Button("关注") {
+                            let resolved = PetFeedingStore.normalizedTrackedIndicatorKey(newTrackedText)
+                            guard !resolved.isEmpty else { return }
+                            if !trackedIndicatorCodes.contains(where: { $0.caseInsensitiveCompare(resolved) == .orderedSame }) {
+                                trackedIndicatorCodes.append(resolved)
+                            }
+                            newTrackedText = ""
+                        }
+                        .disabled(newTrackedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
             }
             .navigationTitle("\(pet?.name ?? "宠物") · 健康标签")
             .navigationBarTitleDisplayMode(.inline)
@@ -1863,6 +1936,7 @@ struct PetHealthTagsEditorSheet: View {
                         if var updated = pet {
                             updated.chronicConditions = chronicConditions
                             updated.allergies = allergies
+                            updated.trackedIndicatorCodes = trackedIndicatorCodes
                             let prev = feedingStore.selectedPetID
                             feedingStore.savePet(updated)
                             if let prev { feedingStore.selectedPetID = prev }
@@ -1876,6 +1950,7 @@ struct PetHealthTagsEditorSheet: View {
                 if let pet {
                     chronicConditions = pet.chronicConditions
                     allergies = pet.allergies
+                    trackedIndicatorCodes = pet.trackedIndicatorCodes
                 }
             }
         }

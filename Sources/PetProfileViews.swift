@@ -375,7 +375,8 @@ struct PetEditorSheet: View {
             ageText: hasBirthDate ? "" : ageText.trimmingCharacters(in: .whitespacesAndNewlines),
             birthDate: hasBirthDate ? birthDate : nil,
             allergies: existingPet?.allergies ?? [],
-            chronicConditions: existingPet?.chronicConditions ?? []
+            chronicConditions: existingPet?.chronicConditions ?? [],
+            trackedIndicatorCodes: existingPet?.trackedIndicatorCodes ?? []
         )
         store.savePet(pet)
         dismiss()

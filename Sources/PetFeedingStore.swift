@@ -111,6 +111,23 @@ final class PetFeedingStore: ObservableObject {
         dayKeyFormatter.string(from: Calendar.current.startOfDay(for: date))
     }
 
+    static func date(fromDayKey key: String) -> Date? {
+        let parts = key.split(separator: "-")
+        guard parts.count == 3,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              let day = Int(parts[2]) else {
+            return nil
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        return calendar.date(from: comps)
+    }
+
     static func displayDateTitle(for date: Date) -> String {
         displayDateFormatter.string(from: date)
     }
@@ -158,6 +175,41 @@ final class PetFeedingStore: ObservableObject {
         entries(for: petID, on: date).filter { $0.mealSlot == mealSlot }
     }
 
+    func entries(for petID: UUID, from startDate: Date?, to endDate: Date?) -> [FeedingLogEntry] {
+        let startKey = startDate.map { Self.dayKey(for: $0) }
+        let endKey = endDate.map { Self.dayKey(for: $0) }
+        let lowerKey: String?
+        let upperKey: String?
+        if let startKey, let endKey {
+            lowerKey = Swift.min(startKey, endKey)
+            upperKey = Swift.max(startKey, endKey)
+        } else {
+            lowerKey = startKey
+            upperKey = endKey
+        }
+
+        return logs.filter { entry in
+            guard entry.petID == petID else { return false }
+            if let lowerKey, entry.dayKey < lowerKey { return false }
+            if let upperKey, entry.dayKey > upperKey { return false }
+            return true
+        }
+    }
+
+    func feedingDateBounds(for petID: UUID?) -> (earliest: Date, latest: Date)? {
+        let validPairs = logs
+            .filter { petID == nil || $0.petID == petID }
+            .compactMap { entry -> (key: String, date: Date)? in
+                guard let date = Self.date(fromDayKey: entry.dayKey) else { return nil }
+                return (entry.dayKey, date)
+            }
+        guard let earliest = validPairs.min(by: { $0.key < $1.key })?.date,
+              let latest = validPairs.max(by: { $0.key < $1.key })?.date else {
+            return nil
+        }
+        return (earliest: earliest, latest: latest)
+    }
+
     func summary(for petID: UUID, on date: Date) -> DailyFeedingSummary {
         Self.summary(in: logs, for: petID, on: date)
     }
@@ -167,6 +219,10 @@ final class PetFeedingStore: ObservableObject {
         let dayEntries = logs
             .filter { $0.petID == petID && $0.dayKey == key }
             .sorted { $0.createdAt < $1.createdAt }
+        return summarize(dayEntries)
+    }
+
+    static func summarize(_ dayEntries: [FeedingLogEntry]) -> DailyFeedingSummary {
         var totalKcal = 0.0
         var totalGrams = 0.0
         var proteinG = 0.0
@@ -267,6 +323,12 @@ final class PetFeedingStore: ObservableObject {
             pets.append(cleaned)
         }
         selectedPetID = cleaned.id
+        save()
+    }
+
+    func updateTrackedIndicators(for petID: UUID, transform: (inout [String]) -> Void) {
+        guard let idx = pets.firstIndex(where: { $0.id == petID }) else { return }
+        transform(&pets[idx].trackedIndicatorCodes)
         save()
     }
 

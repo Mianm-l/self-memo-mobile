@@ -33,6 +33,7 @@ struct PetMedicalView: View {
     @State private var visitEditorTarget: MedicalVisitEditorTarget? = nil
     @State private var directPetEditorTarget: PetEditorTarget? = nil
     @State private var editingHealthTagsPetID: UUID? = nil
+    @State private var managingTrackedIndicatorsPetID: UUID? = nil
     @State private var trendDashboardPetID: UUID? = nil
     @State private var pdfExportPetID: UUID? = nil
     @State private var viewingVisitAttachments: MedicalVisit? = nil
@@ -186,6 +187,16 @@ struct PetMedicalView: View {
                 set: { editingHealthTagsPetID = $0?.id }
             )) { item in
                 PetHealthTagsEditorSheet(feedingStore: feedingStore, petID: item.id)
+            }
+            .sheet(item: Binding(
+                get: { managingTrackedIndicatorsPetID.map { IdentifiableUUID(id: $0) } },
+                set: { managingTrackedIndicatorsPetID = $0?.id }
+            )) { item in
+                TrackedIndicatorsManagerSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    petID: item.id
+                )
             }
             .sheet(item: Binding(
                 get: { trendDashboardPetID.map { IdentifiableUUID(id: $0) } },
@@ -373,6 +384,7 @@ struct PetMedicalView: View {
     // MARK: - Health Hero Card
 
     private func healthHeroCard(for pet: PetProfile) -> some View {
+        let trackedSnapshots = medicalStore.trackedIndicatorSnapshots(for: pet)
         let abnormalHighlights = medicalStore.recentHighlightedIndicators(for: pet.id, limit: 6)
         let activeMeds = medicalStore.activeMedications(for: pet.id)
         let upcomingReminders = medicalStore.upcomingRemindersSummary(for: pet.id)
@@ -425,6 +437,87 @@ struct PetMedicalView: View {
                 }
             }
 
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                            .foregroundStyle(Self.amberOrange)
+                        Text("我的关注指标")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        managingTrackedIndicatorsPetID = pet.id
+                    } label: {
+                        Text(trackedSnapshots.isEmpty ? "+ 添加关注" : "管理 (\(trackedSnapshots.count))")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Self.cobaltBlue)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if trackedSnapshots.isEmpty {
+                    Button {
+                        managingTrackedIndicatorsPetID = pet.id
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(Self.cobaltBlue)
+                            Text("添加常驻关注指标（如 TT4、CREA、ALT 等，正常或异常都持续追踪）")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(trackedSnapshots) { snapshot in
+                                if let series = snapshot.series {
+                                    NavigationLink {
+                                        LabTrendSeriesDetailView(
+                                            feedingStore: feedingStore,
+                                            medicalStore: medicalStore,
+                                            petID: pet.id,
+                                            series: series
+                                        )
+                                    } label: {
+                                        trackedIndicatorCard(snapshot)
+                                    }
+                                    .buttonStyle(.plain)
+                                } else if let reportID = snapshot.latestReportID {
+                                    NavigationLink {
+                                        MedicalReportDetailView(
+                                            feedingStore: feedingStore,
+                                            medicalStore: medicalStore,
+                                            reportID: reportID
+                                        )
+                                    } label: {
+                                        trackedIndicatorCard(snapshot)
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    Button {
+                                        managingTrackedIndicatorsPetID = pet.id
+                                    } label: {
+                                        trackedIndicatorCard(snapshot)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if !abnormalHighlights.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("近期异常关注指标")
@@ -433,6 +526,7 @@ struct PetMedicalView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(abnormalHighlights, id: \.item.id) { entry in
+                                let spec = PetMedicalStore.normalizedSpecimen(for: entry.report)
                                 NavigationLink {
                                     MedicalReportDetailView(
                                         feedingStore: feedingStore,
@@ -443,6 +537,11 @@ struct PetMedicalView: View {
                                     HStack(spacing: 4) {
                                         Text(entry.item.shortKey)
                                             .font(.caption2.weight(.bold))
+                                        if spec.key != "unspecified" {
+                                            Text(spec.label)
+                                                .font(.system(size: 9, weight: .medium))
+                                                .opacity(0.8)
+                                        }
                                         Text(entry.item.valueText)
                                             .font(.caption2.weight(.semibold).monospacedDigit())
                                         Text(entry.item.flag == .low ? "↓" : "↑")
@@ -1156,4 +1255,318 @@ struct PetMedicalView: View {
 
 private struct IdentifiableUUID: Identifiable {
     let id: UUID
+}
+
+extension PetMedicalView {
+    private func trackedIndicatorCard(_ snapshot: PetMedicalStore.TrackedIndicatorSnapshot) -> some View {
+        let accent = snapshot.flag?.color ?? Self.cobaltBlue
+        let valText = snapshot.latestValueText ?? "待录入"
+        let hasValue = snapshot.latestValueText != nil
+
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(snapshot.shortCode)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let spec = snapshot.specimenLabel, !spec.isEmpty {
+                    Text(spec)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#0EA5E9"))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if let flag = snapshot.flag {
+                    Text(flag.shortBadge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(flag.color)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(flag.color.opacity(0.14), in: Capsule())
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(valText)
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(hasValue ? (snapshot.flag?.isAbnormal == true ? accent : .primary) : .secondary)
+                    .lineLimit(1)
+                if hasValue && !snapshot.unit.isEmpty {
+                    Text(snapshot.unit)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(spacing: 4) {
+                if let date = snapshot.latestDate {
+                    Text(PetMedicalStore.formatShortDate(date))
+                } else {
+                    Text("尚无报告")
+                }
+                if let delta = snapshot.deltaText {
+                    Text("· \(delta)")
+                        .foregroundStyle(Self.cobaltBlue)
+                        .lineLimit(1)
+                }
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(minWidth: 112, alignment: .leading)
+        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(accent.opacity(0.22), lineWidth: 1)
+        )
+    }
+}
+
+/// 宠物「关注指标」管理弹窗：支持按历史报告勾选、常用指标一键添加及自定义录入
+struct TrackedIndicatorsManagerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var feedingStore: PetFeedingStore
+    @ObservedObject var medicalStore: PetMedicalStore
+    let petID: UUID
+
+    @State private var queryText: String = ""
+
+    private static let commonPresets: [String] = [
+        "TT4", "cCRP", "fSAA", "CREA", "BUN", "SDMA",
+        "ALT", "AST", "ALP", "TBIL", "ALB", "TP",
+        "GLU", "WBC", "HCT", "PLT#", "C/B", "UPC"
+    ]
+
+    private var pet: PetProfile? {
+        feedingStore.pets.first(where: { $0.id == petID })
+    }
+
+    private var trackedSnapshots: [PetMedicalStore.TrackedIndicatorSnapshot] {
+        guard let pet else { return [] }
+        return medicalStore.trackedIndicatorSnapshots(for: pet)
+    }
+
+    private var availableOptions: [PetMedicalStore.IndicatorCatalogOption] {
+        let all = medicalStore.availableIndicatorOptions(for: petID)
+        let q = queryText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return all }
+        return all.filter {
+            $0.displayTitle.lowercased().contains(q)
+                || $0.canonicalKey.lowercased().contains(q)
+                || $0.shortCode.lowercased().contains(q)
+                || $0.specimenLabel.lowercased().contains(q)
+        }
+    }
+
+    private var filteredPresets: [(key: String, shortCode: String, title: String)] {
+        let q = queryText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let mapped = Self.commonPresets.map { key -> (key: String, shortCode: String, title: String) in
+            let info = PetMedicalStore.trackedDisplayTitle(forKey: key)
+            return (key: key, shortCode: info.shortCode, title: info.title)
+        }
+        guard !q.isEmpty else { return mapped }
+        return mapped.filter {
+            $0.key.lowercased().contains(q)
+                || $0.shortCode.lowercased().contains(q)
+                || $0.title.lowercased().contains(q)
+        }
+    }
+
+    private var normalizedCustomCandidate: String {
+        PetFeedingStore.normalizedTrackedIndicatorKey(queryText)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索或输入指标代号/中文名，如 TT4 / 肌酐", text: $queryText)
+                        if !queryText.isEmpty {
+                            Button {
+                                queryText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if !normalizedCustomCandidate.isEmpty {
+                        let candidateInfo = PetMedicalStore.trackedDisplayTitle(forKey: normalizedCustomCandidate)
+                        let alreadyTracked = feedingStore.isTrackingIndicator(normalizedCustomCandidate, for: petID)
+                        Button {
+                            feedingStore.addTrackedIndicator(normalizedCustomCandidate, for: petID)
+                            queryText = ""
+                        } label: {
+                            Label(
+                                alreadyTracked
+                                    ? "「\(candidateInfo.title)」已在关注列表中"
+                                    : "添加关注「\(candidateInfo.title)」",
+                                systemImage: alreadyTracked ? "checkmark.circle.fill" : "plus.circle.fill"
+                            )
+                            .foregroundStyle(alreadyTracked ? Color.secondary : Color(hex: "#2563EB"))
+                        }
+                        .disabled(alreadyTracked)
+                    }
+                } header: {
+                    Text("搜索或手动添加")
+                } footer: {
+                    Text("支持直接输入缩写（如 TT4、CREA、AST/ALT）或中文名（如 谷丙转氨酶、总胆汁酸），即使暂无报告也可预先关注。")
+                }
+
+                Section("已关注指标（\(trackedSnapshots.count)）") {
+                    if trackedSnapshots.isEmpty {
+                        Text("暂未关注任何指标，可在下方一键添加")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(trackedSnapshots) { snapshot in
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(snapshot.displayTitle)
+                                            .font(.subheadline.weight(.medium))
+                                        if let spec = snapshot.specimenLabel, !spec.isEmpty {
+                                            Text(spec)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color(hex: "#0EA5E9"))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 1)
+                                                .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                        }
+                                    }
+                                    if let val = snapshot.latestValueText {
+                                        let unitPart = snapshot.unit.isEmpty ? "" : " \(snapshot.unit)"
+                                        let datePart = snapshot.latestDate.map { " · \(PetMedicalStore.formatShortDate($0))" } ?? ""
+                                        let valColor: Color = (snapshot.flag?.isAbnormal == true ? snapshot.flag?.color : nil) ?? .secondary
+                                        Text("最新：\(val)\(unitPart)\(datePart)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(valColor)
+                                    } else {
+                                        Text("尚无化验数据，后续扫入报告后自动同步")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button {
+                                    feedingStore.removeTrackedIndicator(
+                                        snapshot.canonicalKey,
+                                        specimenLabel: snapshot.specimenLabel,
+                                        for: petID
+                                    )
+                                } label: {
+                                    Image(systemName: "star.fill")
+                                        .foregroundStyle(Color(hex: "#F59E0B"))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                let snap = trackedSnapshots[idx]
+                                feedingStore.removeTrackedIndicator(
+                                    snap.canonicalKey,
+                                    specimenLabel: snap.specimenLabel,
+                                    for: petID
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if !availableOptions.isEmpty {
+                    Section("本宠历史报告指标（按标本区分，共 \(availableOptions.count)）") {
+                        ForEach(availableOptions) { option in
+                            let tracked = feedingStore.isTrackingIndicator(
+                                option.canonicalKey,
+                                specimenLabel: option.specimenLabel,
+                                for: petID
+                            )
+                            Button {
+                                feedingStore.toggleTrackedIndicator(
+                                    option.canonicalKey,
+                                    specimenLabel: option.specimenLabel,
+                                    for: petID
+                                )
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(option.displayTitle)
+                                                .font(.subheadline)
+                                                .foregroundStyle(.primary)
+                                            Text(option.specimenLabel)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color(hex: "#0EA5E9"))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 1)
+                                                .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                        }
+                                        HStack(spacing: 6) {
+                                            if let val = option.latestValueText {
+                                                Text(option.unit.isEmpty ? val : "\(val) \(option.unit)")
+                                                    .foregroundStyle(option.flag?.isAbnormal == true ? option.flag!.color : .secondary)
+                                            }
+                                            Text("· \(option.recordCount) 次记录")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .font(.caption.monospacedDigit())
+                                    }
+                                    Spacer()
+                                    Image(systemName: tracked ? "star.fill" : "star")
+                                        .foregroundStyle(tracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.55))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Section("常见重点关注推荐") {
+                    ForEach(filteredPresets, id: \.key) { preset in
+                        let tracked = feedingStore.isTrackingIndicator(preset.key, for: petID)
+                        Button {
+                            feedingStore.toggleTrackedIndicator(preset.key, for: petID)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(preset.title)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.primary)
+                                    Text(preset.shortCode)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: tracked ? "star.fill" : "star")
+                                    .foregroundStyle(tracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.55))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("\(pet?.name ?? "宠物") · 关注指标")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+    }
 }

@@ -7,6 +7,8 @@ struct LabTrendPoint: Identifiable, Hashable {
     let reportID: UUID
     let reportTitle: String
     let hospitalName: String
+    let sampleType: String
+    let specimenLabel: String
     let date: Date
     let value: Double
     let valueText: String
@@ -18,13 +20,19 @@ struct LabTrendPoint: Identifiable, Hashable {
     let conclusion: String
 }
 
-/// 按规范化指标代号聚合后的历史趋势序列
+/// 按「规范化指标代号 × 采样标本」聚合后的历史趋势序列（不同标本不混合展示）
 struct LabTrendSeries: Identifiable {
-    let id: String // canonicalKey
+    let id: String // canonicalKey::specimenKey
     let canonicalCode: String
+    let specimenKey: String
+    let specimenLabel: String
     let displayName: String
     let unit: String
     let points: [LabTrendPoint] // 按时间升序排列
+
+    var formattedDisplayNameWithSpecimen: String {
+        specimenLabel.isEmpty ? displayName : "\(displayName)（\(specimenLabel)）"
+    }
 
     var latestPoint: LabTrendPoint? { points.last }
     var previousPoint: LabTrendPoint? {
@@ -59,6 +67,7 @@ struct LabTrendSeries: Identifiable {
 }
 
 enum LabTrendFilter: String, CaseIterable, Identifiable {
+    case tracked
     case multiPoint
     case abnormal
     case all
@@ -67,30 +76,35 @@ enum LabTrendFilter: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .multiPoint: return "多次可对比"
-        case .abnormal: return "异常关注"
-        case .all: return "全部指标"
+        case .tracked: return "已关注"
+        case .multiPoint: return "多次对比"
+        case .abnormal: return "异常项"
+        case .all: return "全部"
         }
     }
 }
 
 extension PetMedicalStore {
-    /// 聚合指定宠物所有报告中带数值的检验指标，按规范化代号分组并按时间升序排列
+    /// 聚合指定宠物所有报告中带数值的检验指标，按「规范化代号 × 采样标本」独立分组，避免全血/血清/尿液/粪便等不同标本混在一起
     func labTrendSeries(for petID: UUID) -> [LabTrendSeries] {
         let petReports = reports(for: petID).sorted { $0.reportDate < $1.reportDate }
-        var buckets: [String: (name: String, code: String, unit: String, points: [LabTrendPoint])] = [:]
+        var buckets: [String: (name: String, code: String, specimen: SpecimenDescriptor, unit: String, points: [LabTrendPoint])] = [:]
 
         for report in petReports {
+            let specimen = Self.normalizedSpecimen(for: report)
             for item in report.labItems {
                 guard let numeric = item.numericValue else { continue }
-                let key = item.canonicalCode.isEmpty ? item.name : item.canonicalCode
+                let key = Self.resolvedIndicatorCanonicalKey(for: item)
                 guard !key.isEmpty else { continue }
 
+                let bucketKey = "\(key.lowercased())::\(specimen.key)"
                 let point = LabTrendPoint(
                     id: item.id,
                     reportID: report.id,
                     reportTitle: report.title,
                     hospitalName: report.hospitalName,
+                    sampleType: report.sampleType,
+                    specimenLabel: specimen.label,
                     date: report.reportDate,
                     value: numeric,
                     valueText: item.valueText,
@@ -102,7 +116,7 @@ extension PetMedicalStore {
                     conclusion: item.conclusion
                 )
 
-                if var existing = buckets[key] {
+                if var existing = buckets[bucketKey] {
                     existing.points.append(point)
                     if existing.name.isEmpty && !item.name.isEmpty {
                         existing.name = item.name
@@ -110,11 +124,12 @@ extension PetMedicalStore {
                     if existing.unit.isEmpty && !item.unit.isEmpty {
                         existing.unit = item.unit
                     }
-                    buckets[key] = existing
+                    buckets[bucketKey] = existing
                 } else {
-                    buckets[key] = (
+                    buckets[bucketKey] = (
                         name: item.name.isEmpty ? key : item.name,
                         code: key,
+                        specimen: specimen,
                         unit: item.unit,
                         points: [point]
                     )
@@ -122,17 +137,19 @@ extension PetMedicalStore {
             }
         }
 
-        return buckets.map { key, value in
+        return buckets.map { bucketKey, value in
             let sortedPoints = value.points.sorted { $0.date < $1.date }
             let displayName = LabIndicatorCatalog.sanitizedDisplayTitle(
                 name: value.name,
                 code: value.code,
-                canonicalCode: key,
+                canonicalCode: value.code,
                 valueText: sortedPoints.last?.valueText ?? ""
             )
             return LabTrendSeries(
-                id: key,
+                id: bucketKey,
                 canonicalCode: value.code,
+                specimenKey: value.specimen.key,
+                specimenLabel: value.specimen.label,
                 displayName: displayName,
                 unit: sortedPoints.last?.unit ?? value.unit,
                 points: sortedPoints
@@ -147,14 +164,35 @@ extension PetMedicalStore {
             if lhs.points.count != rhs.points.count {
                 return lhs.points.count > rhs.points.count
             }
-            return lhs.displayName < rhs.displayName
+            if lhs.displayName != rhs.displayName {
+                return lhs.displayName < rhs.displayName
+            }
+            return lhs.specimenLabel < rhs.specimenLabel
         }
     }
 
-    func labTrendSeries(for petID: UUID, canonicalKey: String) -> LabTrendSeries? {
-        labTrendSeries(for: petID).first {
+    func labTrendSeries(for petID: UUID, canonicalKey: String, specimenKey: String? = nil) -> LabTrendSeries? {
+        let normalizedKey = PetFeedingStore.normalizedTrackedIndicatorKey(canonicalKey)
+        let candidates = labTrendSeries(for: petID)
+        if let specimenKey {
+            if let exact = candidates.first(where: { series in
+                series.specimenKey == specimenKey && (
+                    series.id.caseInsensitiveCompare(canonicalKey) == .orderedSame
+                        || series.canonicalCode.caseInsensitiveCompare(canonicalKey) == .orderedSame
+                        || (!normalizedKey.isEmpty && series.canonicalCode.caseInsensitiveCompare(normalizedKey) == .orderedSame)
+                )
+            }) {
+                return exact
+            }
+            return nil
+        }
+        return candidates.first {
             $0.id.caseInsensitiveCompare(canonicalKey) == .orderedSame
                 || $0.canonicalCode.caseInsensitiveCompare(canonicalKey) == .orderedSame
+                || (!normalizedKey.isEmpty && (
+                    $0.id.caseInsensitiveCompare(normalizedKey) == .orderedSame
+                        || $0.canonicalCode.caseInsensitiveCompare(normalizedKey) == .orderedSame
+                ))
         }
     }
 }
@@ -168,6 +206,7 @@ struct LabTrendDashboardView: View {
     var initialSeriesID: String? = nil
 
     @State private var filter: LabTrendFilter = .all
+    @State private var selectedSpecimenKey: String? = nil
     @State private var searchText: String = ""
     @State private var selectedSeriesID: String? = nil
 
@@ -179,11 +218,37 @@ struct LabTrendDashboardView: View {
         medicalStore.labTrendSeries(for: petID)
     }
 
+    private var availableSpecimens: [(key: String, label: String, count: Int)] {
+        var counts: [String: (label: String, count: Int)] = [:]
+        var order: [String] = []
+        for s in allSeries {
+            if counts[s.specimenKey] == nil {
+                order.append(s.specimenKey)
+                counts[s.specimenKey] = (label: s.specimenLabel, count: 1)
+            } else {
+                counts[s.specimenKey]?.count += 1
+            }
+        }
+        return order.compactMap { key in
+            guard let info = counts[key] else { return nil }
+            return (key: key, label: info.label, count: info.count)
+        }
+    }
+
     private var filteredSeries: [LabTrendSeries] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return allSeries.filter { series in
+            if let selectedSpecimenKey, series.specimenKey != selectedSpecimenKey {
+                return false
+            }
             let passFilter: Bool
             switch filter {
+            case .tracked:
+                passFilter = feedingStore.isTrackingIndicator(
+                    series.canonicalCode,
+                    specimenLabel: series.specimenLabel,
+                    for: petID
+                )
             case .multiPoint:
                 passFilter = series.hasMultiplePoints
             case .abnormal:
@@ -195,6 +260,7 @@ struct LabTrendDashboardView: View {
             guard !query.isEmpty else { return true }
             return series.displayName.lowercased().contains(query)
                 || series.canonicalCode.lowercased().contains(query)
+                || series.specimenLabel.lowercased().contains(query)
         }
     }
 
@@ -216,23 +282,14 @@ struct LabTrendDashboardView: View {
 
                             if filteredSeries.isEmpty {
                                 ContentUnavailableView(
-                                    "当前筛选条件下暂无指标",
-                                    systemImage: "line.3.horizontal.decrease.circle",
-                                    description: Text("切换上方「全部指标」或清空搜索词查看")
+                                    filter == .tracked ? "暂无已关注的数值指标" : "当前筛选条件下暂无指标",
+                                    systemImage: filter == .tracked ? "star" : "line.3.horizontal.decrease.circle",
+                                    description: Text(filter == .tracked ? "点指标卡片右上角 ☆ 或在病史首页「管理关注指标」添加" : "切换上方「全部」或清空搜索词查看")
                                 )
                                 .padding(.top, 24)
                             } else {
                                 ForEach(filteredSeries) { series in
-                                    NavigationLink {
-                                        LabTrendSeriesDetailView(
-                                            feedingStore: feedingStore,
-                                            medicalStore: medicalStore,
-                                            series: series
-                                        )
-                                    } label: {
-                                        trendOverviewCard(series)
-                                    }
-                                    .buttonStyle(.plain)
+                                    trendOverviewCard(series)
                                 }
                             }
                         }
@@ -253,6 +310,10 @@ struct LabTrendDashboardView: View {
                 if let initialSeriesID {
                     selectedSeriesID = initialSeriesID
                     filter = .all
+                } else if allSeries.contains(where: {
+                    feedingStore.isTrackingIndicator($0.canonicalCode, specimenLabel: $0.specimenLabel, for: petID)
+                }) && !allSeries.contains(where: \.hasMultiplePoints) {
+                    filter = .tracked
                 } else if allSeries.contains(where: \.hasMultiplePoints) {
                     filter = .multiPoint
                 } else if allSeries.contains(where: \.hasAbnormalLatest) {
@@ -262,10 +323,14 @@ struct LabTrendDashboardView: View {
                 }
             }
             .navigationDestination(item: $selectedSeriesID) { seriesID in
-                if let matched = allSeries.first(where: { $0.id == seriesID }) {
+                if let matched = allSeries.first(where: {
+                    $0.id.caseInsensitiveCompare(seriesID) == .orderedSame
+                        || $0.canonicalCode.caseInsensitiveCompare(seriesID) == .orderedSame
+                }) {
                     LabTrendSeriesDetailView(
                         feedingStore: feedingStore,
                         medicalStore: medicalStore,
+                        petID: petID,
                         series: matched
                     )
                 } else {
@@ -304,33 +369,88 @@ struct LabTrendDashboardView: View {
                 }
             }
             .pickerStyle(.segmented)
+
+            if availableSpecimens.count >= 2 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        specimenFilterCapsule(title: "全部标本 (\(allSeries.count))", specimenKey: nil)
+                        ForEach(availableSpecimens, id: \.key) { spec in
+                            specimenFilterCapsule(title: "\(spec.label) (\(spec.count))", specimenKey: spec.key)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func specimenFilterCapsule(title: String, specimenKey: String?) -> some View {
+        let isSelected = selectedSpecimenKey == specimenKey
+        return Button {
+            selectedSpecimenKey = specimenKey
+        } label: {
+            Text(title)
+                .font(.caption.weight(isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    isSelected ? Color(hex: "#2563EB") : Color(uiColor: .secondarySystemGroupedBackground),
+                    in: Capsule()
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func trendOverviewCard(_ series: LabTrendSeries) -> some View {
         let latest = series.latestPoint
+        let isTracked = feedingStore.isTrackingIndicator(
+            series.canonicalCode,
+            specimenLabel: series.specimenLabel,
+            for: petID
+        )
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(series.displayName)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.primary)
-                    HStack(spacing: 6) {
-                        Text("共 \(series.points.count) 次记录")
-                        if let latest {
-                            Text("· 最近 \(PetMedicalStore.formatShortDate(latest.date))")
+                NavigationLink {
+                    LabTrendSeriesDetailView(
+                        feedingStore: feedingStore,
+                        medicalStore: medicalStore,
+                        petID: petID,
+                        series: series
+                    )
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(series.displayName)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if !series.specimenLabel.isEmpty {
+                                Text(series.specimenLabel)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Color(hex: "#0EA5E9"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                            }
                         }
-                        if let delta = series.deltaText {
-                            Text("· \(delta)")
-                                .foregroundStyle(Color(hex: "#2563EB"))
+                        HStack(spacing: 6) {
+                            Text("共 \(series.points.count) 次记录")
+                            if let latest {
+                                Text("· 最近 \(PetMedicalStore.formatShortDate(latest.date))")
+                            }
+                            if let delta = series.deltaText {
+                                Text("· \(delta)")
+                                    .foregroundStyle(Color(hex: "#2563EB"))
+                            }
                         }
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-
-                Spacer()
+                .buttonStyle(.plain)
 
                 if let latest {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -345,10 +465,34 @@ struct LabTrendDashboardView: View {
                             .background(latest.flag.color.opacity(0.14), in: Capsule())
                     }
                 }
+
+                Button {
+                    feedingStore.toggleTrackedIndicator(
+                        series.canonicalCode,
+                        specimenLabel: series.specimenLabel,
+                        for: petID
+                    )
+                } label: {
+                    Image(systemName: isTracked ? "star.fill" : "star")
+                        .font(.subheadline)
+                        .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.6))
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
             }
 
-            LabTrendChartView(series: series, compact: true)
-                .frame(height: 120)
+            NavigationLink {
+                LabTrendSeriesDetailView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    petID: petID,
+                    series: series
+                )
+            } label: {
+                LabTrendChartView(series: series, compact: true)
+                    .frame(height: 120)
+            }
+            .buttonStyle(.plain)
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -359,7 +503,16 @@ struct LabTrendDashboardView: View {
 struct LabTrendSeriesDetailView: View {
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
+    let petID: UUID
     let series: LabTrendSeries
+
+    private var isTracked: Bool {
+        feedingStore.isTrackingIndicator(
+            series.canonicalCode,
+            specimenLabel: series.specimenLabel,
+            for: petID
+        )
+    }
 
     var body: some View {
         ScrollView {
@@ -367,8 +520,18 @@ struct LabTrendSeriesDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(series.displayName)
-                                .font(.headline)
+                            HStack(spacing: 6) {
+                                Text(series.displayName)
+                                    .font(.headline)
+                                if !series.specimenLabel.isEmpty {
+                                    Text(series.specimenLabel)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Color(hex: "#0EA5E9"))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                }
+                            }
                             if let latest = series.latestPoint, !latest.referenceText.isEmpty {
                                 Text("参考范围：\(latest.referenceText) \(series.unit)")
                                     .font(.caption.monospacedDigit())
@@ -413,7 +576,7 @@ struct LabTrendSeriesDetailView: View {
                                     Text(PetMedicalStore.formatDateTime(point.date))
                                         .font(.caption.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(.primary)
-                                    Text([point.hospitalName, point.reportTitle].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    Text([point.hospitalName, point.reportTitle, point.specimenLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -448,8 +611,25 @@ struct LabTrendSeriesDetailView: View {
             .padding(.vertical, 10)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(series.canonicalCode)
+        .navigationTitle(series.specimenLabel.isEmpty ? series.canonicalCode : "\(series.canonicalCode) · \(series.specimenLabel)")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    feedingStore.toggleTrackedIndicator(
+                        series.canonicalCode,
+                        specimenLabel: series.specimenLabel,
+                        for: petID
+                    )
+                } label: {
+                    Label(
+                        isTracked ? "已关注" : "关注",
+                        systemImage: isTracked ? "star.fill" : "star"
+                    )
+                    .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.accentColor)
+                }
+            }
+        }
     }
 }
 

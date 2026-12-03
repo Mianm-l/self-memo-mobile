@@ -35,6 +35,7 @@ struct PetMedicalProfilePatch: Codable {
     var birthDate: Date?
     var allergies: [String]
     var chronicConditions: [String]
+    var trackedIndicatorCodes: [String]? = nil
 }
 
 enum PetMedicalBackupError: LocalizedError {
@@ -840,14 +841,386 @@ final class PetMedicalStore: ObservableObject {
         return result
     }
 
+    struct SpecimenDescriptor: Equatable, Hashable {
+        let key: String
+        let label: String
+    }
+
+    static func normalizedSpecimen(
+        sampleType: String,
+        category: MedicalReportCategory = .other,
+        title: String = "",
+        items: [LabIndicatorItem] = []
+    ) -> SpecimenDescriptor {
+        var cleaned = sampleType
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+            .replacingOccurrences(of: #"\s*\(\s*(?:1x|\d+:\d+|稀释|原液)\s*\)"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = cleaned.lowercased()
+
+        if !lower.isEmpty {
+            if lower.contains("动脉血") || lower.contains("arterial") {
+                return SpecimenDescriptor(key: "arterial_blood", label: "动脉血")
+            }
+            if lower.contains("静脉血") || lower.contains("venous") {
+                return SpecimenDescriptor(key: "venous_blood", label: "静脉血")
+            }
+            if lower.contains("血浆") || lower.contains("plasma") {
+                return SpecimenDescriptor(key: "plasma", label: "血浆")
+            }
+            if lower.contains("血清") || lower.contains("serum") {
+                return SpecimenDescriptor(key: "serum", label: "血清")
+            }
+            if lower.contains("全血") || lower.contains("edta") || lower.contains("抗凝血") || lower.contains("末梢血") || lower.contains("血液") || lower == "血" {
+                return SpecimenDescriptor(key: "whole_blood", label: "全血")
+            }
+            if lower.contains("胸水") || lower.contains("胸腔积液") {
+                return SpecimenDescriptor(key: "pleural_fluid", label: "胸水")
+            }
+            if lower.contains("腹水") || lower.contains("腹腔积液") {
+                return SpecimenDescriptor(key: "ascitic_fluid", label: "腹水")
+            }
+            if lower.contains("积液") || lower.contains("穿刺液") || lower.contains("脑脊液") || lower.contains("关节液") || lower.contains("体液") {
+                return SpecimenDescriptor(key: "body_fluid", label: "体液/穿刺液")
+            }
+            if lower.contains("粪") || lower.contains("大便") || lower.contains("稀便") || (lower.contains("便") && !lower.contains("尿")) || lower.contains("肛拭子") {
+                return SpecimenDescriptor(key: "feces", label: "粪便")
+            }
+            if lower.contains("尿") {
+                return SpecimenDescriptor(key: "urine", label: "尿液")
+            }
+            if lower.contains("血气") {
+                return SpecimenDescriptor(key: "blood_gas", label: "血气样本")
+            }
+            if lower.contains("耳") || lower.contains("眼") || lower.contains("鼻") || lower.contains("皮肤") || lower.contains("拭子") || lower.contains("分泌物") || lower.contains("组织") {
+                return SpecimenDescriptor(key: "swab_tissue", label: "分泌物/拭子")
+            }
+            if lower.contains("未标明") || lower.contains("未知") {
+                return SpecimenDescriptor(key: "unspecified", label: "未标明标本")
+            }
+            return SpecimenDescriptor(key: "custom_\(lower)", label: cleaned)
+        }
+
+        // 未填写样本类型时，仅在报告特征非常明确时安全推断，防止不同标本混用
+        let titleLower = title.lowercased()
+        let unitBlob = items.map(\.unit).joined(separator: " ").lowercased()
+        if titleLower.contains("粪") || titleLower.contains("便检") || unitBlob.contains("个/ug") || unitBlob.contains("/lpf") {
+            return SpecimenDescriptor(key: "feces", label: "粪便")
+        }
+        if titleLower.contains("尿") || titleLower.contains("尿沉渣") {
+            return SpecimenDescriptor(key: "urine", label: "尿液")
+        }
+        if category == .bloodMorphology || titleLower.contains("血常规") || titleLower.contains("血液形态学") {
+            return SpecimenDescriptor(key: "whole_blood", label: "全血")
+        }
+        return SpecimenDescriptor(key: "unspecified", label: "未标明标本")
+    }
+
+    static func normalizedSpecimen(for report: MedicalReport) -> SpecimenDescriptor {
+        normalizedSpecimen(
+            sampleType: report.sampleType,
+            category: report.category,
+            title: report.title,
+            items: report.labItems
+        )
+    }
+
+    static func parseTrackedIndicatorEntry(_ raw: String) -> (canonicalKey: String, specimenLabel: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ("", nil) }
+        if let sep = trimmed.range(of: "::") {
+            let keyPart = String(trimmed[..<sep.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let specPart = String(trimmed[sep.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanKey = PetFeedingStore.normalizedTrackedIndicatorKey(keyPart)
+            let normSpec = specPart.isEmpty ? nil : normalizedSpecimen(sampleType: specPart).label
+            return (cleanKey, normSpec)
+        }
+        return (PetFeedingStore.normalizedTrackedIndicatorKey(trimmed), nil)
+    }
+
+    static func formatTrackedIndicatorEntry(canonicalKey: String, specimenLabel: String?) -> String {
+        let cleanKey = PetFeedingStore.normalizedTrackedIndicatorKey(canonicalKey)
+        guard !cleanKey.isEmpty else { return "" }
+        guard let specRaw = specimenLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !specRaw.isEmpty else {
+            return cleanKey
+        }
+        let spec = normalizedSpecimen(sampleType: specRaw)
+        return "\(cleanKey)::\(spec.label)"
+    }
+
+    struct TrackedIndicatorSnapshot: Identifiable {
+        let id: String
+        let rawEntry: String
+        let canonicalKey: String
+        let specimenKey: String
+        let specimenLabel: String?
+        let displayTitle: String
+        let shortCode: String
+        let latestValueText: String?
+        let unit: String
+        let referenceText: String
+        let flag: IndicatorFlag?
+        let latestDate: Date?
+        let pointCount: Int
+        let deltaText: String?
+        let latestReportID: UUID?
+        let series: LabTrendSeries?
+    }
+
+    struct IndicatorCatalogOption: Identifiable {
+        let id: String
+        let canonicalKey: String
+        let specimenKey: String
+        let specimenLabel: String
+        let shortCode: String
+        let displayTitle: String
+        let latestValueText: String?
+        let unit: String
+        let flag: IndicatorFlag?
+        let latestDate: Date?
+        let recordCount: Int
+    }
+
+    static func resolvedIndicatorCanonicalKey(for item: LabIndicatorItem) -> String {
+        let dynamic = LabIndicatorCatalog.canonicalCode(code: item.code, name: item.name)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !dynamic.isEmpty {
+            return dynamic
+        }
+        let stored = item.canonicalCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !stored.isEmpty {
+            return stored
+        }
+        return item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func trackedDisplayTitle(forKey rawKey: String) -> (shortCode: String, title: String) {
+        let parsed = parseTrackedIndicatorEntry(rawKey)
+        let key = parsed.canonicalKey
+        guard !key.isEmpty else { return (rawKey, rawKey) }
+        let displayCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: key)
+        if let cn = LabIndicatorCatalog.preferredChineseName(forCanonical: key) {
+            if !displayCode.isEmpty && !cn.localizedCaseInsensitiveContains(displayCode) {
+                return (displayCode, "\(cn) (\(displayCode))")
+            }
+            return (displayCode.isEmpty ? key : displayCode, cn)
+        }
+        return (displayCode.isEmpty ? key : displayCode, displayCode.isEmpty ? key : displayCode)
+    }
+
+    /// 根据宠物保存的「关注指标」生成最新快照（按采样标本隔离展示，不混合不同标本的数值）
+    func trackedIndicatorSnapshots(for pet: PetProfile) -> [TrackedIndicatorSnapshot] {
+        guard !pet.trackedIndicatorCodes.isEmpty else { return [] }
+        let petReports = reports(for: pet.id) // 已按 reportDate 降序
+        let allSeries = labTrendSeries(for: pet.id)
+
+        var seenIds = Set<String>()
+        var results: [TrackedIndicatorSnapshot] = []
+
+        for rawEntry in pet.trackedIndicatorCodes {
+            let parsed = Self.parseTrackedIndicatorEntry(rawEntry)
+            let key = parsed.canonicalKey
+            guard !key.isEmpty else { continue }
+            let targetSpec = parsed.specimenLabel.map { Self.normalizedSpecimen(sampleType: $0) }
+
+            // 找出匹配的 (report, item, specimen) 与对应的 trendSeries
+            struct SpecBucket {
+                let spec: SpecimenDescriptor
+                var latestReportItem: (report: MedicalReport, item: LabIndicatorItem)?
+                var count: Int = 0
+                var series: LabTrendSeries?
+            }
+            var specBuckets: [String: SpecBucket] = [:]
+            var specOrder: [String] = []
+
+            for report in petReports {
+                let repSpec = Self.normalizedSpecimen(for: report)
+                if let targetSpec, repSpec.key != targetSpec.key {
+                    continue
+                }
+                for item in report.labItems {
+                    let itemKey = Self.resolvedIndicatorCanonicalKey(for: item)
+                    let matches = itemKey.caseInsensitiveCompare(key) == .orderedSame
+                        || item.code.caseInsensitiveCompare(key) == .orderedSame
+                        || item.name.caseInsensitiveCompare(key) == .orderedSame
+                    guard matches else { continue }
+
+                    if specBuckets[repSpec.key] == nil {
+                        specOrder.append(repSpec.key)
+                        specBuckets[repSpec.key] = SpecBucket(
+                            spec: repSpec,
+                            latestReportItem: (report, item),
+                            count: 1,
+                            series: allSeries.first {
+                                ($0.canonicalCode.caseInsensitiveCompare(key) == .orderedSame
+                                    || $0.id.lowercased().hasPrefix("\(key.lowercased())::"))
+                                    && $0.specimenKey == repSpec.key
+                            }
+                        )
+                    } else {
+                        specBuckets[repSpec.key]?.count += 1
+                    }
+                }
+            }
+
+            if specOrder.isEmpty {
+                let specKey = targetSpec?.key ?? "any"
+                let uniqueId = "\(key.lowercased())::\(specKey)"
+                guard seenIds.insert(uniqueId).inserted else { continue }
+                let catalogInfo = Self.trackedDisplayTitle(forKey: key)
+                results.append(TrackedIndicatorSnapshot(
+                    id: uniqueId,
+                    rawEntry: rawEntry,
+                    canonicalKey: key,
+                    specimenKey: specKey,
+                    specimenLabel: targetSpec?.label,
+                    displayTitle: catalogInfo.title,
+                    shortCode: catalogInfo.shortCode,
+                    latestValueText: nil,
+                    unit: "",
+                    referenceText: "",
+                    flag: nil,
+                    latestDate: nil,
+                    pointCount: 0,
+                    deltaText: nil,
+                    latestReportID: nil,
+                    series: nil
+                ))
+            } else {
+                for specKey in specOrder {
+                    guard let bucket = specBuckets[specKey] else { continue }
+                    let uniqueId = "\(key.lowercased())::\(specKey)"
+                    guard seenIds.insert(uniqueId).inserted else { continue }
+
+                    let catalogInfo = Self.trackedDisplayTitle(forKey: key)
+                    let shortCode: String
+                    let displayTitle: String
+                    if let item = bucket.latestReportItem?.item {
+                        shortCode = item.shortKey.isEmpty ? catalogInfo.shortCode : item.shortKey
+                        displayTitle = item.displayTitle
+                    } else if let s = bucket.series {
+                        shortCode = s.canonicalCode
+                        displayTitle = s.displayName
+                    } else {
+                        shortCode = catalogInfo.shortCode
+                        displayTitle = catalogInfo.title
+                    }
+
+                    let latestPoint = bucket.series?.latestPoint
+                    let latestValueText = bucket.latestReportItem?.item.valueText ?? latestPoint?.valueText
+                    let unit = bucket.latestReportItem?.item.unit ?? latestPoint?.unit ?? bucket.series?.unit ?? ""
+                    let referenceText = bucket.latestReportItem?.item.referenceText ?? latestPoint?.referenceText ?? ""
+                    let flag = bucket.latestReportItem?.item.flag ?? latestPoint?.flag
+                    let latestDate = bucket.latestReportItem?.report.reportDate ?? latestPoint?.date
+                    let pointCount = Swift.max(bucket.series?.points.count ?? 0, bucket.count)
+                    let latestReportID = bucket.latestReportItem?.report.id ?? latestPoint?.reportID
+
+                    results.append(TrackedIndicatorSnapshot(
+                        id: uniqueId,
+                        rawEntry: rawEntry,
+                        canonicalKey: key,
+                        specimenKey: specKey,
+                        specimenLabel: bucket.spec.label,
+                        displayTitle: displayTitle,
+                        shortCode: shortCode,
+                        latestValueText: latestValueText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : latestValueText,
+                        unit: unit,
+                        referenceText: referenceText,
+                        flag: flag,
+                        latestDate: latestDate,
+                        pointCount: pointCount,
+                        deltaText: bucket.series?.deltaText,
+                        latestReportID: latestReportID,
+                        series: bucket.series
+                    ))
+                }
+            }
+        }
+        return results
+    }
+
+    /// 汇总该宠物历史报告里出现过的所有「指标 × 采样标本」组合
+    func availableIndicatorOptions(for petID: UUID) -> [IndicatorCatalogOption] {
+        let petReports = reports(for: petID)
+        struct Bucket {
+            let key: String
+            let specimen: SpecimenDescriptor
+            let latestItem: LabIndicatorItem
+            let latestDate: Date
+            var count: Int
+        }
+        var buckets: [String: Bucket] = [:]
+
+        for report in petReports {
+            let repSpec = Self.normalizedSpecimen(for: report)
+            for item in report.labItems {
+                let key = Self.resolvedIndicatorCanonicalKey(for: item)
+                guard !key.isEmpty else { continue }
+                let norm = PetFeedingStore.normalizedTrackedIndicatorKey(key)
+                guard !norm.isEmpty else { continue }
+                let bucketKey = "\(norm.lowercased())::\(repSpec.key)"
+                if var existing = buckets[bucketKey] {
+                    existing.count += 1
+                    buckets[bucketKey] = existing
+                } else {
+                    buckets[bucketKey] = Bucket(
+                        key: norm,
+                        specimen: repSpec,
+                        latestItem: item,
+                        latestDate: report.reportDate,
+                        count: 1
+                    )
+                }
+            }
+        }
+
+        return buckets.values.map { bucket in
+            let fallback = Self.trackedDisplayTitle(forKey: bucket.key)
+            let shortCode = bucket.latestItem.shortKey.isEmpty ? fallback.shortCode : bucket.latestItem.shortKey
+            let valClean = bucket.latestItem.valueText.trimmingCharacters(in: .whitespacesAndNewlines)
+            return IndicatorCatalogOption(
+                id: "\(bucket.key.lowercased())::\(bucket.specimen.key)",
+                canonicalKey: bucket.key,
+                specimenKey: bucket.specimen.key,
+                specimenLabel: bucket.specimen.label,
+                shortCode: shortCode,
+                displayTitle: bucket.latestItem.displayTitle,
+                latestValueText: valClean.isEmpty ? nil : valClean,
+                unit: bucket.latestItem.unit,
+                flag: bucket.latestItem.flag,
+                latestDate: bucket.latestDate,
+                recordCount: bucket.count
+            )
+        }.sorted { lhs, rhs in
+            let lhsAbn = lhs.flag?.isAbnormal == true
+            let rhsAbn = rhs.flag?.isAbnormal == true
+            if lhsAbn != rhsAbn {
+                return lhsAbn && !rhsAbn
+            }
+            if lhs.recordCount != rhs.recordCount {
+                return lhs.recordCount > rhs.recordCount
+            }
+            if lhs.displayTitle != rhs.displayTitle {
+                return lhs.displayTitle < rhs.displayTitle
+            }
+            return lhs.specimenLabel < rhs.specimenLabel
+        }
+    }
+
     /// 最近一次带异常指标或关键结果的检测摘要（供宠物健康摘要卡展示）
     func recentHighlightedIndicators(for petID: UUID, limit: Int = 6) -> [(report: MedicalReport, item: LabIndicatorItem)] {
         var collected: [(report: MedicalReport, item: LabIndicatorItem)] = []
         var seenCodes = Set<String>()
         for report in reports(for: petID) {
+            let spec = Self.normalizedSpecimen(for: report)
             for item in report.abnormalLabItems {
-                let key = item.canonicalCode.isEmpty ? item.name : item.canonicalCode
-                if seenCodes.insert(key).inserted {
+                let key = Self.resolvedIndicatorCanonicalKey(for: item)
+                let dedupKey = "\(key.lowercased())::\(spec.key)"
+                if seenCodes.insert(dedupKey).inserted {
                     collected.append((report, item))
                     if collected.count >= limit {
                         return collected
@@ -1253,7 +1626,8 @@ final class PetMedicalStore: ObservableObject {
                 ageText: $0.ageText,
                 birthDate: $0.birthDate,
                 allergies: $0.allergies,
-                chronicConditions: $0.chronicConditions
+                chronicConditions: $0.chronicConditions,
+                trackedIndicatorCodes: $0.trackedIndicatorCodes
             )
         }
         let payload = PetMedicalBackupPayload(
@@ -1326,6 +1700,18 @@ final class PetMedicalStore: ObservableObject {
                     if let birth = patch.birthDate { updated.birthDate = birth }
                     updated.allergies = Array(Set(updated.allergies + patch.allergies)).sorted()
                     updated.chronicConditions = Array(Set(updated.chronicConditions + patch.chronicConditions)).sorted()
+                    if let restoredTracked = patch.trackedIndicatorCodes, !restoredTracked.isEmpty {
+                        var merged = updated.trackedIndicatorCodes
+                        var seenLower = Set(merged.map { $0.lowercased() })
+                        for code in restoredTracked {
+                            let clean = PetFeedingStore.normalizedTrackedIndicatorKey(code)
+                            guard !clean.isEmpty else { continue }
+                            if seenLower.insert(clean.lowercased()).inserted {
+                                merged.append(clean)
+                            }
+                        }
+                        updated.trackedIndicatorCodes = merged
+                    }
                     feedingStore.savePet(updated)
                 }
             }
@@ -1368,5 +1754,129 @@ final class PetMedicalStore: ObservableObject {
         let payload = StoragePayload(visits: visits, reports: reports)
         guard let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+}
+
+// MARK: - PetFeedingStore + Tracked Medical Indicators (App Target Only)
+
+extension PetFeedingStore {
+    static func normalizedTrackedIndicatorKey(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let sep = trimmed.range(of: "::") {
+            let keyPart = String(trimmed[..<sep.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let specPart = String(trimmed[sep.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let base = normalizedTrackedIndicatorKey(keyPart)
+            guard !base.isEmpty else { return "" }
+            if specPart.isEmpty { return base }
+            let specLabel = PetMedicalStore.normalizedSpecimen(sampleType: specPart).label
+            return "\(base)::\(specLabel)"
+        }
+        let hasCJK = trimmed.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        let resolved = hasCJK
+            ? LabIndicatorCatalog.canonicalCode(code: "", name: trimmed)
+            : LabIndicatorCatalog.canonicalCode(code: trimmed, name: trimmed)
+        let candidate = resolved.isEmpty ? trimmed : resolved
+        return candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func trackedIndicatorCodes(for petID: UUID) -> [String] {
+        pets.first(where: { $0.id == petID })?.trackedIndicatorCodes ?? []
+    }
+
+    func isTrackingIndicator(_ key: String, specimenLabel: String? = nil, for petID: UUID) -> Bool {
+        let baseKey = PetMedicalStore.parseTrackedIndicatorEntry(key).canonicalKey
+        guard !baseKey.isEmpty else { return false }
+        let targetSpecKey = specimenLabel.map { PetMedicalStore.normalizedSpecimen(sampleType: $0).key }
+
+        return trackedIndicatorCodes(for: petID).contains { entry in
+            let parsed = PetMedicalStore.parseTrackedIndicatorEntry(entry)
+            guard parsed.canonicalKey.caseInsensitiveCompare(baseKey) == .orderedSame else {
+                return false
+            }
+            if let targetSpecKey, let entrySpec = parsed.specimenLabel {
+                return PetMedicalStore.normalizedSpecimen(sampleType: entrySpec).key == targetSpecKey
+            }
+            return true
+        }
+    }
+
+    func addTrackedIndicator(_ key: String, specimenLabel: String? = nil, for petID: UUID) {
+        let parsedInput = PetMedicalStore.parseTrackedIndicatorEntry(key)
+        let resolvedSpec = specimenLabel ?? parsedInput.specimenLabel
+        let formatted = PetMedicalStore.formatTrackedIndicatorEntry(
+            canonicalKey: parsedInput.canonicalKey,
+            specimenLabel: resolvedSpec
+        )
+        guard !formatted.isEmpty else { return }
+        let parsedFormatted = PetMedicalStore.parseTrackedIndicatorEntry(formatted)
+
+        updateTrackedIndicators(for: petID) { codes in
+            let alreadyExists = codes.contains { entry in
+                let parsedEntry = PetMedicalStore.parseTrackedIndicatorEntry(entry)
+                guard parsedEntry.canonicalKey.caseInsensitiveCompare(parsedFormatted.canonicalKey) == .orderedSame else {
+                    return false
+                }
+                let entrySpecKey = parsedEntry.specimenLabel.map { PetMedicalStore.normalizedSpecimen(sampleType: $0).key }
+                let targetSpecKey = parsedFormatted.specimenLabel.map { PetMedicalStore.normalizedSpecimen(sampleType: $0).key }
+                return entrySpecKey == targetSpecKey
+            }
+            if !alreadyExists {
+                codes.append(formatted)
+            }
+        }
+    }
+
+    func removeTrackedIndicator(_ key: String, specimenLabel: String? = nil, for petID: UUID) {
+        let parsedInput = PetMedicalStore.parseTrackedIndicatorEntry(key)
+        let baseKey = parsedInput.canonicalKey
+        guard !baseKey.isEmpty else { return }
+        let resolvedSpec = specimenLabel ?? parsedInput.specimenLabel
+        let targetSpecKey = resolvedSpec.map { PetMedicalStore.normalizedSpecimen(sampleType: $0).key }
+        let rawTrimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        updateTrackedIndicators(for: petID) { codes in
+            codes.removeAll { entry in
+                if entry.caseInsensitiveCompare(rawTrimmed) == .orderedSame && specimenLabel == nil {
+                    return true
+                }
+                let parsedEntry = PetMedicalStore.parseTrackedIndicatorEntry(entry)
+                guard parsedEntry.canonicalKey.caseInsensitiveCompare(baseKey) == .orderedSame else {
+                    return false
+                }
+                guard let targetSpecKey else {
+                    return true
+                }
+                if let entrySpec = parsedEntry.specimenLabel {
+                    return PetMedicalStore.normalizedSpecimen(sampleType: entrySpec).key == targetSpecKey
+                }
+                // 通配条目也一并移除，确保点 ☆ 取消关注能生效
+                return true
+            }
+        }
+    }
+
+    func toggleTrackedIndicator(_ key: String, specimenLabel: String? = nil, for petID: UUID) {
+        if isTrackingIndicator(key, specimenLabel: specimenLabel, for: petID) {
+            removeTrackedIndicator(key, specimenLabel: specimenLabel, for: petID)
+        } else {
+            addTrackedIndicator(key, specimenLabel: specimenLabel, for: petID)
+        }
+    }
+
+    func setTrackedIndicators(_ keys: [String], for petID: UUID) {
+        var seen = Set<String>()
+        var deduped: [String] = []
+        for raw in keys {
+            let clean = Self.normalizedTrackedIndicatorKey(raw)
+            guard !clean.isEmpty else { continue }
+            let lower = clean.lowercased()
+            if seen.insert(lower).inserted {
+                deduped.append(clean)
+            }
+        }
+        updateTrackedIndicators(for: petID) { codes in
+            codes = deduped
+        }
     }
 }

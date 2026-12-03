@@ -122,6 +122,7 @@ struct PetProfile: Identifiable, Codable, Equatable {
     var birthDate: Date?
     var allergies: [String]
     var chronicConditions: [String]
+    var trackedIndicatorCodes: [String]
 
     init(
         id: UUID = UUID(),
@@ -135,7 +136,8 @@ struct PetProfile: Identifiable, Codable, Equatable {
         ageText: String = "",
         birthDate: Date? = nil,
         allergies: [String] = [],
-        chronicConditions: [String] = []
+        chronicConditions: [String] = [],
+        trackedIndicatorCodes: [String] = []
     ) {
         let resolvedFactor = merFactor ?? species.defaultMERFactor
         self.id = id
@@ -150,6 +152,7 @@ struct PetProfile: Identifiable, Codable, Equatable {
         self.birthDate = birthDate
         self.allergies = allergies
         self.chronicConditions = chronicConditions
+        self.trackedIndicatorCodes = trackedIndicatorCodes
     }
 
     init(from decoder: Decoder) throws {
@@ -166,6 +169,7 @@ struct PetProfile: Identifiable, Codable, Equatable {
         birthDate = try container.decodeIfPresent(Date.self, forKey: .birthDate)
         allergies = try container.decodeIfPresent([String].self, forKey: .allergies) ?? []
         chronicConditions = try container.decodeIfPresent([String].self, forKey: .chronicConditions) ?? []
+        trackedIndicatorCodes = try container.decodeIfPresent([String].self, forKey: .trackedIndicatorCodes) ?? []
     }
 
     /// 计算用于界面展示的年龄文本（优先按出生日期实时计算，其次回退手动年龄描述）
@@ -223,6 +227,15 @@ enum MealSlot: String, Codable, CaseIterable, Identifiable {
 
     static var mainMeals: [MealSlot] {
         [.breakfast, .lunch, .dinner]
+    }
+
+    var sortOrder: Int {
+        switch self {
+        case .breakfast: return 0
+        case .lunch: return 1
+        case .dinner: return 2
+        case .snack: return 3
+        }
     }
 }
 
