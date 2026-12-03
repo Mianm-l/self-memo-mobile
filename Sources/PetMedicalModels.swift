@@ -997,7 +997,9 @@ enum LabIndicatorCatalog {
         "HGB": "HGB",
         "血红蛋白": "HGB",
         "血红蛋白浓度": "HGB",
+        "THB": "tHb(est)",
         "THB(EST)": "tHb(est)",
+        "总血红蛋白": "tHb(est)",
         "总血红蛋白(估计)": "tHb(est)",
         "HCT": "HCT",
         "红细胞压积": "HCT",
@@ -1049,6 +1051,7 @@ enum LabIndicatorCatalog {
         "K+": "K+",
         "CA++": "Ca++",
         "CA++(7.4)": "Ca++(7.4)",
+        "酸碱度7.4下的钙离子": "Ca++(7.4)",
         "CL-": "Cl-",
         "HCO3-ACT": "HCO3-act",
         "实际碳酸氢根": "HCO3-act",
@@ -1179,6 +1182,8 @@ enum LabIndicatorCatalog {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .uppercased()
             .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
         if !cleanCode.isEmpty {
             if let mapped = aliasMap[cleanCode] {
                 return mapped
@@ -1186,12 +1191,18 @@ enum LabIndicatorCatalog {
             return code.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let compactName = cleanName
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
         let upperName = cleanName.uppercased()
-        if let exact = aliasMap[upperName] {
+        if let exact = aliasMap[upperName] ?? aliasMap[compactName.uppercased()] {
             return exact
         }
         // 按关键词长度降序匹配，防止 "红细胞" 抢先截胡 "平均红细胞体积" 或 "酸碱度" 抢先截胡 "温度纠正的酸碱度"
-        for entry in sortedAliasEntries where cleanName.localizedCaseInsensitiveContains(entry.key) {
+        for entry in sortedAliasEntries
+            where cleanName.localizedCaseInsensitiveContains(entry.key)
+            || compactName.localizedCaseInsensitiveContains(entry.key) {
             return entry.canonical
         }
         return cleanName
@@ -1268,7 +1279,17 @@ enum LabIndicatorCatalog {
 
         let base = working.isEmpty ? (cleanCode.isEmpty ? cleanCanonical : cleanCode) : working
         let targetCode = cleanCode.isEmpty ? cleanCanonical : cleanCode
-        if !targetCode.isEmpty && !base.localizedCaseInsensitiveContains(targetCode) {
+        let compactBase = base
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+        let compactTarget = targetCode
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+        if !targetCode.isEmpty
+            && !base.localizedCaseInsensitiveContains(targetCode)
+            && !compactBase.localizedCaseInsensitiveContains(compactTarget) {
             return "\(base) (\(targetCode))"
         }
         return base

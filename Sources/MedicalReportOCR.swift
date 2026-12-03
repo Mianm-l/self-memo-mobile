@@ -887,6 +887,12 @@ enum MedicalReportOCR {
         }) {
             return true
         }
+        // 最外侧纸边误入的单个键盘字母键（如左侧键盘 "E"）
+        if (box.box.maxX < 0.055 || box.box.minX > 0.935),
+           trimmed.count == 1,
+           trimmed.range(of: #"^[A-Za-z]$"#, options: .regularExpression) != nil {
+            return true
+        }
         return false
     }
 
@@ -918,7 +924,29 @@ enum MedicalReportOCR {
         let heights = boxes.map { $0.box.height }.sorted()
         let medianHeight = heights[heights.count / 2]
 
-        // 1. 优先用宽文本框自身四边形基线斜率估计真实纸张倾角，再结合小跨度相邻框对 RANSAC 投票，防止高密度多行表格产生跨行斜率混叠
+        // 0. 利用同列上下相邻框实测行距 (rowPitch)，防止高密度 24 行血气等表格在相邻行之间产生斜率混叠
+        var verticalGaps: [CGFloat] = []
+        for i in boxes.indices {
+            let a = boxes[i]
+            guard a.box.height <= medianHeight * 2.2, a.box.width <= 0.35 else { continue }
+            for j in (i + 1)..<boxes.count {
+                let b = boxes[j]
+                guard b.box.height <= medianHeight * 2.2, b.box.width <= 0.35 else { continue }
+                let dy = abs(a.midY - b.midY)
+                guard dy >= Swift.max(0.006, medianHeight * 0.90), dy <= 0.045 else { continue }
+                let interW = Swift.min(a.box.maxX, b.box.maxX) - Swift.max(a.box.minX, b.box.minX)
+                let minW = Swift.max(0.001, Swift.min(a.box.width, b.box.width))
+                if interW / minW >= 0.40 {
+                    verticalGaps.append(dy)
+                }
+            }
+        }
+        verticalGaps.sort()
+        let denseTableRowPitch: CGFloat? = verticalGaps.count >= 8
+            ? verticalGaps[verticalGaps.count / 8]
+            : nil
+
+        // 1. 优先用宽文本框自身四边形基线斜率估计真实纸张倾角，再仅用短跨度相邻列框对 (dx <= 0.25) 投票，物理隔绝跨行混叠
         let maxSmallHeight = Swift.max(0.045, medianHeight * 2.5)
         var quadVotes: [(midY: CGFloat, slope: CGFloat, weight: CGFloat)] = []
         for b in boxes where b.box.width >= 0.09 && b.box.height <= maxSmallHeight {
@@ -929,7 +957,7 @@ enum MedicalReportOCR {
 
         let quadWeightTotal = quadVotes.map(\.weight).reduce(0, +)
         var globalQuadSlope: CGFloat? = nil
-        if quadWeightTotal >= 0.35 {
+        if quadWeightTotal >= 0.30 {
             var bestC: CGFloat = 0
             var bestS: CGFloat = -1
             for step in -28...28 {
@@ -955,7 +983,8 @@ enum MedicalReportOCR {
         }
 
         var allVotes = quadVotes
-        let maxPairDy = Swift.min(0.024, Swift.max(0.013, medianHeight * 1.85))
+        let pitchCapDy = denseTableRowPitch.map { $0 * 0.65 } ?? 0.018
+        let maxPairDy = Swift.min(pitchCapDy, Swift.min(0.018, Swift.max(0.009, medianHeight * 1.45)))
         let ySortedSmall = boxes
             .filter { $0.box.height <= maxSmallHeight && $0.box.width <= 0.35 }
             .sorted { $0.midY < $1.midY }
@@ -968,16 +997,16 @@ enum MedicalReportOCR {
                 let (left, right) = a.midX <= b.midX ? (a, b) : (b, a)
                 let gapX = right.box.minX - left.box.maxX
                 let dx = right.midX - left.midX
-                guard gapX >= 0.02, dx >= 0.08, dx <= 0.48 else { continue }
+                guard gapX >= 0.015, dx >= 0.05, dx <= 0.25 else { continue }
                 let hRatio = Swift.max(left.box.height, right.box.height)
                     / Swift.max(0.001, Swift.min(left.box.height, right.box.height))
                 guard hRatio <= 2.2 else { continue }
                 let slope = (right.midY - left.midY) / dx
-                guard abs(slope) <= 0.075 else { continue }
-                if let gSlope = globalQuadSlope, abs(slope - gSlope) > 0.018 {
+                guard abs(slope) <= 0.065 else { continue }
+                if let gSlope = globalQuadSlope, abs(slope - gSlope) > 0.015 {
                     continue
                 }
-                allVotes.append((midY: (left.midY + right.midY) * 0.5, slope: slope, weight: Swift.min(0.35, dx)))
+                allVotes.append((midY: (left.midY + right.midY) * 0.5, slope: slope, weight: Swift.min(0.30, dx)))
             }
         }
 
@@ -989,11 +1018,11 @@ enum MedicalReportOCR {
                 let votes = localVotes.isEmpty ? allVotes : localVotes
                 var bestCenter: CGFloat = globalQuadSlope ?? 0
                 var bestScore: CGFloat = -1
-                for step in -25...25 {
+                for step in -22...22 {
                     let c = CGFloat(step) * 0.003
-                    if let gSlope = globalQuadSlope, abs(c - gSlope) > 0.025 { continue }
-                    // 对零斜率给予轻微先验，防止紧排多行表格的斜率混叠压过水平主峰
-                    var score: CGFloat = (c == 0 ? 0.12 : 0)
+                    if let gSlope = globalQuadSlope, abs(c - gSlope) > 0.014 { continue }
+                    // 对零斜率给予轻微先验，防止密排表格出现假正/负斜率峰
+                    var score: CGFloat = (c == 0 ? 0.10 : 0)
                     for v in votes where abs(v.slope - c) <= 0.006 {
                         score += v.weight
                     }
@@ -1009,6 +1038,11 @@ enum MedicalReportOCR {
                     totalWeight += v.weight
                 }
                 bandSlopes[bandIdx] = totalWeight > 0 ? weightedSum / totalWeight : bestCenter
+            }
+            // 平滑相邻纵带斜率，消除 0.60 等带界处的突变断层
+            let rawBands = bandSlopes
+            for idx in 1..<(bandSlopes.count - 1) {
+                bandSlopes[idx] = 0.25 * rawBands[idx - 1] + 0.50 * rawBands[idx] + 0.25 * rawBands[idx + 1]
             }
         }
 
@@ -1028,24 +1062,27 @@ enum MedicalReportOCR {
 
         let tolerance = Swift.max(0.0045, Swift.min(0.016, medianHeight * 0.62))
 
-        // 2. 向最近 3 个行簇匹配最贴合的斜率投影行，避免边缘孤立列把下一行拉偏
+        // 2. 向最近 4 个行簇匹配最贴合的斜率投影行，并同时校验簇均值与 X 最近邻，兼顾微弯曲纸张与边缘列收敛
         var clusters: [[TextBox]] = []
         for box in sortedByY {
             var bestClusterIdx: Int? = nil
             var bestDy = CGFloat.greatestFiniteMagnitude
-            let startIdx = Swift.max(0, clusters.count - 3)
+            let startIdx = Swift.max(0, clusters.count - 4)
             if startIdx < clusters.count {
                 for cIdx in stride(from: clusters.count - 1, through: startIdx, by: -1) {
                     let candCluster = clusters[cIdx]
-                    guard let anchor = candCluster.first else { continue }
+                    guard let anchor = candCluster.first,
+                          let nearest = candCluster.min(by: { abs($0.midX - box.midX) < abs($1.midX - box.midX) }) else {
+                        continue
+                    }
                     let slope = slopeAt(anchor.midY)
                     let expectedFromCluster = candCluster
                         .map { $0.midY + slope * (box.midX - $0.midX) }
                         .reduce(0, +) / CGFloat(candCluster.count)
-                    let expectedFromAnchor = anchor.midY + slope * (box.midX - anchor.midX)
+                    let expectedFromNearest = nearest.midY + slope * (box.midX - nearest.midX)
                     let dyCluster = abs(expectedFromCluster - box.midY)
-                    let dyAnchor = abs(expectedFromAnchor - box.midY)
-                    guard dyCluster <= tolerance && dyAnchor <= tolerance * 1.25 else { continue }
+                    let dyNearest = abs(expectedFromNearest - box.midY)
+                    guard dyCluster <= tolerance && dyNearest <= tolerance * 1.15 else { continue }
                     let verticallyStackedSameColumn = candCluster.contains { existing in
                         let interW = Swift.min(existing.box.maxX, box.box.maxX) - Swift.max(existing.box.minX, box.box.minX)
                         let minW = Swift.max(0.001, Swift.min(existing.box.width, box.box.width))
@@ -2361,15 +2398,17 @@ enum MedicalReportOCR {
             }
         }
 
-        // 若中文项目名与英文代号在词典中明显指向不同指标，以紧邻数值列的中文名为准纠偏；同时规范已知代号的大小写（如 CCRP -> cCRP、CH+(T) -> cH+(T)）
+        // 若中文项目名与英文代号在词典中明显指向不同指标，以紧邻数值列的中文名为准纠偏；若代号为无意义单字母误识（如 "E"）而中文名明确可识别，则纠正代号并统一样式
         if !fixedName.isEmpty && !fixedCode.isEmpty {
             let nameCanon = LabIndicatorCatalog.canonicalCode(code: "", name: fixedName)
             let codeCanon = LabIndicatorCatalog.canonicalCode(code: fixedCode, name: "")
-            if LabIndicatorCatalog.isKnownCanonicalCode(nameCanon),
-               LabIndicatorCatalog.isKnownCanonicalCode(codeCanon),
-               nameCanon.caseInsensitiveCompare(codeCanon) != .orderedSame {
+            let nameKnown = LabIndicatorCatalog.isKnownCanonicalCode(nameCanon)
+            let codeKnown = LabIndicatorCatalog.isKnownCanonicalCode(codeCanon)
+            if nameKnown && codeKnown && nameCanon.caseInsensitiveCompare(codeCanon) != .orderedSame {
                 fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: nameCanon)
-            } else if LabIndicatorCatalog.isKnownCanonicalCode(codeCanon) {
+            } else if nameKnown && !codeKnown && fixedCode.count <= 2 {
+                fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: nameCanon)
+            } else if codeKnown {
                 fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: codeCanon)
             }
         } else if !fixedCode.isEmpty {
@@ -2625,14 +2664,24 @@ enum MedicalReportOCR {
             return (indexPrefix, extracted.code, extracted.name)
         }
 
-        // 形态 A: "白细胞数(WBC)" 或 "中性杆状核粒细胞百分比(NST/WBC)"（括号内仅英文/数字符号，防止匹配中文"(估计)"）
-        if let parenRegex = try? NSRegularExpression(pattern: #"^(.+?)\s*[\(（]\s*([A-Za-z][A-Za-z0-9#%+/.-]{0,16})\s*[\)）]\s*$"#),
+        // 形态 A: "白细胞数(WBC)" 或 "中性杆状核粒细胞百分比(NST/WBC)"（先识别仅由空格拆开的复合代号如 "cH+ (T)" / "tHb (est)" / "Ca++ (7.4)"，再拆中文名+括号代号）
+        if let parenRegex = try? NSRegularExpression(pattern: #"^(.+?)\s*[\(（]\s*([A-Za-z0-9#%+/.-]{1,16})\s*[\)）]\s*$"#),
            let match = parenRegex.firstMatch(in: working, range: NSRange(working.startIndex..., in: working)),
            let rName = Range(match.range(at: 1), in: working),
            let rCode = Range(match.range(at: 2), in: working) {
             let name = String(working[rName]).trimmingCharacters(in: .whitespacesAndNewlines)
             let code = String(working[rCode]).trimmingCharacters(in: .whitespacesAndNewlines)
-            return (indexPrefix, code, name)
+            if countCJKCharacters(in: name) == 0 {
+                let mergedCompound = "\(name)(\(code))"
+                let canon = LabIndicatorCatalog.canonicalCode(code: mergedCompound, name: "")
+                if LabIndicatorCatalog.isKnownCanonicalCode(canon) && isLikelyIndicatorCode(mergedCompound) {
+                    let display = LabIndicatorCatalog.preferredDisplayCode(forCanonical: canon)
+                    return (indexPrefix, display, display)
+                }
+            }
+            if code.first?.isLetter == true {
+                return (indexPrefix, code, name)
+            }
         }
 
         // 形态 A2: 偶发末尾右括号被裁掉，如 "中性多分叶核粒细胞百分比(NSH/WBC"
@@ -2669,6 +2718,23 @@ enum MedicalReportOCR {
                     cleanTokens = Array(cleanTokens.dropLast(2)) + [candidateCode]
                 }
             }
+        }
+        // 清理首尾误识出的未知单字母杂质（如左/右边缘键帽或竖线误识 "E Glu 葡萄糖"），防止抢占真实代号
+        while cleanTokens.count >= 2,
+              let first = cleanTokens.first,
+              first.count == 1,
+              first.first?.isLetter == true,
+              !LabIndicatorCatalog.isKnownCanonicalCode(LabIndicatorCatalog.canonicalCode(code: first, name: "")),
+              cleanTokens.dropFirst().contains(where: { countCJKCharacters(in: $0) > 0 || $0.count >= 2 }) {
+            cleanTokens.removeFirst()
+        }
+        while cleanTokens.count >= 2,
+              let last = cleanTokens.last,
+              last.count == 1,
+              last.first?.isLetter == true,
+              !LabIndicatorCatalog.isKnownCanonicalCode(LabIndicatorCatalog.canonicalCode(code: last, name: "")),
+              cleanTokens.dropLast().contains(where: { countCJKCharacters(in: $0) > 0 || $0.count >= 2 }) {
+            cleanTokens.removeLast()
         }
         if cleanTokens.count >= 2 {
             let first = cleanTokens[0]
