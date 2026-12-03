@@ -300,9 +300,9 @@ enum MedicalReportOCR {
         let w = CGFloat(cg.width)
         let h = CGFloat(cg.height)
         let longest = Swift.max(w, h)
-        guard longest >= 100, longest < 2200 else { return image }
+        guard longest >= 100, longest < 2800 else { return image }
 
-        let scale = Swift.min(2.2, 2400.0 / longest)
+        let scale = Swift.min(2.6, 2900.0 / longest)
         guard scale > 1.08, let lanczos = CIFilter(name: "CILanczosScaleTransform") else {
             return image
         }
@@ -718,7 +718,7 @@ enum MedicalReportOCR {
         if candQuality != existQuality {
             return candQuality > existQuality
         }
-        if abs(candidate.confidence - existing.confidence) >= 0.05 {
+        if abs(candidate.confidence - existing.confidence) >= 0.02 {
             return candidate.confidence > existing.confidence
         }
         if candidate.isStrip != existing.isStrip {
@@ -831,7 +831,7 @@ enum MedicalReportOCR {
         draft.category = inferCategory(title: draft.title, fullText: fullNormalized)
 
         // 3. 解析定量检验表格（适用于血常规、免疫快检、生化、血气、尿检等任何表格）
-        draft.labItems = parseLabTables(from: allPageRows)
+        draft.labItems = parseLabTables(from: allPageRows, pageImages: pages.map(\.renderedImage))
 
         // 4. 解析叙事类段落：检查所见（超声/DR等）、检查印象/诊断结论、临床诊断提示/临床意义
         let narrative = parseNarrativeSections(from: allRows)
@@ -887,72 +887,121 @@ enum MedicalReportOCR {
     private static func clusterIntoVisualRows(_ boxes: [TextBox], pageIndex: Int) -> [VisualRow] {
         guard !boxes.isEmpty else { return [] }
 
-        // 从较宽文本框的左右端中点估算纸张局部基线斜率 (dy/dx)，兼容轻微歪斜与折痕弯曲
-        let slopeSamples: [(y: CGFloat, slope: CGFloat, weight: CGFloat)] = boxes.compactMap { b in
-            guard b.box.width >= 0.08 else { return nil }
-            let slope = (b.rightMidY - b.leftMidY) / b.box.width
-            guard abs(slope) <= 0.25 else { return nil }
-            return (b.midY, slope, b.box.width)
-        }
-        let globalSlope: CGFloat = {
-            guard !slopeSamples.isEmpty else { return 0 }
-            let sorted = slopeSamples.map(\.slope).sorted()
-            return sorted[sorted.count / 2]
-        }()
+        let heights = boxes.map { $0.box.height }.sorted()
+        let medianHeight = heights[heights.count / 2]
 
-        func localSlope(at y: CGFloat) -> CGFloat {
-            guard !slopeSamples.isEmpty else { return 0 }
-            let nearby = slopeSamples.filter {
-                abs($0.y - y) <= 0.16 && abs($0.slope - globalSlope) <= 0.06
+        // 1. 通过跨列相邻框对的斜率投票 (RANSAC) + 宽框基线斜率，精准估算每个纵带的纸张真实倾斜度
+        var allVotes: [(midY: CGFloat, slope: CGFloat, weight: CGFloat)] = boxes.compactMap { b in
+            guard b.box.width >= 0.14 else { return nil }
+            let slope = (b.rightMidY - b.leftMidY) / b.box.width
+            guard abs(slope) <= 0.15 else { return nil }
+            return (b.midY, slope, b.box.width * 1.2)
+        }
+
+        let maxSmallHeight = Swift.max(0.045, medianHeight * 2.5)
+        let ySortedSmall = boxes
+            .filter { $0.box.height <= maxSmallHeight && $0.box.width <= 0.35 }
+            .sorted { $0.midY < $1.midY }
+
+        for i in ySortedSmall.indices {
+            let a = ySortedSmall[i]
+            for j in (i + 1)..<ySortedSmall.count {
+                let b = ySortedSmall[j]
+                if b.midY - a.midY > 0.045 { break }
+                let (left, right) = a.midX <= b.midX ? (a, b) : (b, a)
+                let gapX = right.box.minX - left.box.maxX
+                let dx = right.midX - left.midX
+                guard gapX >= 0.025, dx >= 0.12 else { continue }
+                let hRatio = Swift.max(left.box.height, right.box.height)
+                    / Swift.max(0.001, Swift.min(left.box.height, right.box.height))
+                guard hRatio <= 2.2 else { continue }
+                let slope = (right.midY - left.midY) / dx
+                guard abs(slope) <= 0.12 else { continue }
+                allVotes.append((midY: (left.midY + right.midY) * 0.5, slope: slope, weight: Swift.min(0.5, dx)))
             }
-            guard !nearby.isEmpty else { return globalSlope }
-            var weightedSum: CGFloat = 0
-            var totalWeight: CGFloat = 0
-            for s in nearby {
-                weightedSum += s.slope * s.weight
-                totalWeight += s.weight
+        }
+
+        var bandSlopes = [CGFloat](repeating: 0, count: 10)
+        if !allVotes.isEmpty {
+            for bandIdx in 0..<10 {
+                let bandCenterY = (CGFloat(bandIdx) + 0.5) * 0.1
+                let localVotes = allVotes.filter { abs($0.midY - bandCenterY) <= 0.18 }
+                let votes = localVotes.isEmpty ? allVotes : localVotes
+                var bestCenter: CGFloat = 0
+                var bestScore: CGFloat = -1
+                for step in -40...40 {
+                    let c = CGFloat(step) * 0.003
+                    var score: CGFloat = 0
+                    for v in votes where abs(v.slope - c) <= 0.006 {
+                        score += v.weight
+                    }
+                    if score > bestScore {
+                        bestScore = score
+                        bestCenter = c
+                    }
+                }
+                var weightedSum: CGFloat = 0
+                var totalWeight: CGFloat = 0
+                for v in votes where abs(v.slope - bestCenter) <= 0.007 {
+                    weightedSum += v.slope * v.weight
+                    totalWeight += v.weight
+                }
+                bandSlopes[bandIdx] = totalWeight > 0 ? weightedSum / totalWeight : bestCenter
             }
-            return totalWeight > 0 ? weightedSum / totalWeight : globalSlope
+        }
+
+        func slopeAt(_ y: CGFloat) -> CGFloat {
+            let idx = Swift.max(0, Swift.min(9, Int((y * 10.0).rounded(.down))))
+            return bandSlopes[idx]
         }
 
         let sortedByY = boxes.sorted { lhs, rhs in
-            let lY = lhs.midY - localSlope(at: lhs.midY) * (lhs.midX - 0.5)
-            let rY = rhs.midY - localSlope(at: rhs.midY) * (rhs.midX - 0.5)
+            let lY = lhs.midY - slopeAt(lhs.midY) * (lhs.midX - 0.5)
+            let rY = rhs.midY - slopeAt(rhs.midY) * (rhs.midX - 0.5)
             if abs(lY - rY) > 0.0015 {
                 return lY > rY
             }
             return lhs.box.minX < rhs.box.minX
         }
 
-        let heights = boxes.map { $0.box.height }.sorted()
-        let medianHeight = heights[heights.count / 2]
-        let tolerance = Swift.max(0.0045, Swift.min(0.016, medianHeight * 0.58))
+        let tolerance = Swift.max(0.0045, Swift.min(0.016, medianHeight * 0.62))
 
+        // 2. 向最近 3 个行簇匹配最贴合的斜率投影行，避免边缘孤立列把下一行拉偏
         var clusters: [[TextBox]] = []
         for box in sortedByY {
-            if var lastCluster = clusters.last,
-               let anchor = lastCluster.first {
-                let slope = localSlope(at: anchor.midY)
-                let expectedFromCluster = lastCluster
-                    .map { $0.midY + slope * (box.midX - $0.midX) }
-                    .reduce(0, +) / CGFloat(lastCluster.count)
-                let expectedFromAnchor = anchor.midY + slope * (box.midX - anchor.midX)
-                let withinYBand = abs(expectedFromCluster - box.midY) <= tolerance
-                    && abs(expectedFromAnchor - box.midY) <= tolerance * 1.25
-                let verticallyStackedSameColumn = lastCluster.contains { existing in
-                    let interW = Swift.min(existing.box.maxX, box.box.maxX) - Swift.max(existing.box.minX, box.box.minX)
-                    let minW = Swift.max(0.001, Swift.min(existing.box.width, box.box.width))
-                    let minH = Swift.max(0.001, Swift.min(existing.box.height, box.box.height))
-                    let expectedAtBoxX = existing.midY + slope * (box.midX - existing.midX)
-                    return (interW / minW) >= 0.35 && abs(expectedAtBoxX - box.midY) > minH * 0.35
-                }
-                if withinYBand && !verticallyStackedSameColumn {
-                    lastCluster.append(box)
-                    clusters[clusters.count - 1] = lastCluster
-                    continue
+            var bestClusterIdx: Int? = nil
+            var bestDy = CGFloat.greatestFiniteMagnitude
+            let startIdx = Swift.max(0, clusters.count - 3)
+            if startIdx < clusters.count {
+                for cIdx in stride(from: clusters.count - 1, through: startIdx, by: -1) {
+                    let candCluster = clusters[cIdx]
+                    guard let anchor = candCluster.first else { continue }
+                    let slope = slopeAt(anchor.midY)
+                    let expectedFromCluster = candCluster
+                        .map { $0.midY + slope * (box.midX - $0.midX) }
+                        .reduce(0, +) / CGFloat(candCluster.count)
+                    let expectedFromAnchor = anchor.midY + slope * (box.midX - anchor.midX)
+                    let dyCluster = abs(expectedFromCluster - box.midY)
+                    let dyAnchor = abs(expectedFromAnchor - box.midY)
+                    guard dyCluster <= tolerance && dyAnchor <= tolerance * 1.25 else { continue }
+                    let verticallyStackedSameColumn = candCluster.contains { existing in
+                        let interW = Swift.min(existing.box.maxX, box.box.maxX) - Swift.max(existing.box.minX, box.box.minX)
+                        let minW = Swift.max(0.001, Swift.min(existing.box.width, box.box.width))
+                        let minH = Swift.max(0.001, Swift.min(existing.box.height, box.box.height))
+                        let expectedAtBoxX = existing.midY + slope * (box.midX - existing.midX)
+                        return (interW / minW) >= 0.35 && abs(expectedAtBoxX - box.midY) > minH * 0.35
+                    }
+                    if !verticallyStackedSameColumn && dyCluster < bestDy {
+                        bestDy = dyCluster
+                        bestClusterIdx = cIdx
+                    }
                 }
             }
-            clusters.append([box])
+            if let targetIdx = bestClusterIdx {
+                clusters[targetIdx].append(box)
+            } else {
+                clusters.append([box])
+            }
         }
 
         return clusters.map { group in
@@ -1639,19 +1688,21 @@ enum MedicalReportOCR {
     }
 
     private struct ParsedRowWithPositions {
-        let item: LabIndicatorItem
+        var item: LabIndicatorItem
         let resultMidX: CGFloat?
         let unitMidX: CGFloat?
         let refMidX: CGFloat?
+        let valueBox: CGRect?
+        let valueConfidence: Float
     }
 
-    private static func parseLabTables(from pageRowsList: [[VisualRow]]) -> [LabIndicatorItem] {
+    private static func parseLabTables(from pageRowsList: [[VisualRow]], pageImages: [UIImage?] = []) -> [LabIndicatorItem] {
         var collected: [LabIndicatorItem] = []
         var seenKeys = Set<String>()
 
-        for pageRows in pageRowsList {
+        for (pageIdx, pageRows) in pageRowsList.enumerated() {
             let pass1 = parseLabTablePage(pageRows, overrideColumns: nil)
-            var finalItems = pass1.items
+            var finalParsed = pass1.parsedRows
 
             // 若表头缺失或部分列（如 "结果"）被漏识，从已锚定参考/单位的行中反推各列中位数 X 坐标再二遍纠偏
             let needsRefinement = pass1.headerColumns.resultX == nil || pass1.headerColumns.refX == nil || pass1.headerColumns.unitX == nil
@@ -1669,12 +1720,31 @@ enum MedicalReportOCR {
                     refined.refX = medRef
                 }
                 let pass2 = parseLabTablePage(pageRows, overrideColumns: refined)
-                if pass2.items.count >= pass1.items.count {
-                    finalItems = pass2.items
+                if pass2.parsedRows.count >= pass1.parsedRows.count {
+                    finalParsed = pass2.parsedRows
                 }
             }
 
-            for item in finalItems {
+            let pageImage = pageIdx < pageImages.count ? pageImages[pageIdx] : nil
+            for var parsed in finalParsed {
+                if let pageImage,
+                   let vBox = parsed.valueBox,
+                   parsed.valueConfidence < 0.88,
+                   parsed.item.numericValue != nil,
+                   let rescued = rescueLowConfidenceNumericValue(
+                    in: pageImage,
+                    box: vBox,
+                    originalText: parsed.item.valueText,
+                    originalConfidence: parsed.valueConfidence
+                   ) {
+                    parsed.item.valueText = rescued
+                    if parsed.item.refMin != nil || parsed.item.refMax != nil {
+                        parsed.item.recalculateFlag()
+                    } else {
+                        parsed.item.numericValue = LabIndicatorItem.parseNumericValue(rescued)
+                    }
+                }
+                let item = parsed.item
                 let prefixPart = item.indexPrefix.isEmpty ? "" : "\(item.indexPrefix)|"
                 let dedupKey = "\(prefixPart)\(item.code.lowercased())|\(item.name)|\(item.valueText)"
                 if seenKeys.insert(dedupKey).inserted {
@@ -1683,6 +1753,73 @@ enum MedicalReportOCR {
             }
         }
         return collected
+    }
+
+    private static func rescueLowConfidenceNumericValue(
+        in image: UIImage,
+        box: CGRect,
+        originalText: String,
+        originalConfidence: Float
+    ) -> String? {
+        guard let cg = normalizedCGImage(from: image) else { return nil }
+        let w = CGFloat(cg.width)
+        let h = CGFloat(cg.height)
+        guard w >= 100, h >= 100 else { return nil }
+
+        let minX = Swift.max(0.0, box.minX - 0.008)
+        let maxX = Swift.min(1.0, box.maxX + 0.008)
+        let minY = Swift.max(0.0, box.minY - 0.006)
+        let maxY = Swift.min(1.0, box.maxY + 0.006)
+        let pixelRect = CGRect(
+            x: minX * w,
+            y: (1.0 - maxY) * h,
+            width: (maxX - minX) * w,
+            height: (maxY - minY) * h
+        ).integral
+        guard pixelRect.width >= 8, pixelRect.height >= 6,
+              let cropped = cg.cropping(to: pixelRect) else {
+            return nil
+        }
+
+        var ci = CIImage(cgImage: cropped)
+        if let lanczos = CIFilter(name: "CILanczosScaleTransform") {
+            lanczos.setValue(ci, forKey: kCIInputImageKey)
+            lanczos.setValue(3.0, forKey: kCIInputScaleKey)
+            lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
+            if let out = lanczos.outputImage { ci = out }
+        }
+        if let contrast = CIFilter(name: "CIColorControls") {
+            contrast.setValue(ci, forKey: kCIInputImageKey)
+            contrast.setValue(1.30, forKey: kCIInputContrastKey)
+            contrast.setValue(0.0, forKey: kCIInputBrightnessKey)
+            contrast.setValue(1.0, forKey: kCIInputSaturationKey)
+            if let out = contrast.outputImage { ci = out }
+        }
+        guard let upCG = sharedCIContext.createCGImage(ci, from: ci.extent) else { return nil }
+
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        request.minimumTextHeight = 0.15
+        let handler = VNImageRequestHandler(cgImage: upCG, orientation: .up, options: [:])
+        try? handler.perform([request])
+
+        guard let top = request.results?.first?.topCandidates(1).first,
+              top.confidence > originalConfidence + 0.03 else {
+            return nil
+        }
+        let candidates = normalizeOCRText(top.string)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .map { normalizeResultValueAndHint($0).value }
+            .filter { isResultValueToken($0) && LabIndicatorItem.parseNumericValue($0) != nil }
+        guard let cleaned = candidates.first else {
+            return nil
+        }
+        if originalText.contains(".") && !cleaned.contains(".") {
+            return nil
+        }
+        return cleaned
     }
 
     private static func medianCGFloat(_ values: [CGFloat]) -> CGFloat? {
@@ -1694,8 +1831,8 @@ enum MedicalReportOCR {
     private static func parseLabTablePage(
         _ pageRows: [VisualRow],
         overrideColumns: TableColumns?
-    ) -> (items: [LabIndicatorItem], headerColumns: TableColumns, resultXSamples: [CGFloat], unitXSamples: [CGFloat], refXSamples: [CGFloat]) {
-        var collected: [LabIndicatorItem] = []
+    ) -> (parsedRows: [ParsedRowWithPositions], headerColumns: TableColumns, resultXSamples: [CGFloat], unitXSamples: [CGFloat], refXSamples: [CGFloat]) {
+        var collected: [ParsedRowWithPositions] = []
         var seenKeys = Set<String>()
         var columns = overrideColumns ?? TableColumns()
         var headerColumns = TableColumns()
@@ -1774,12 +1911,12 @@ enum MedicalReportOCR {
                row.boxes.allSatisfy({ $0.box.maxX < (columns.resultX ?? 0.48) }) {
                 let cleanSub = rowText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if cleanSub.count >= 2 && cleanSub.count <= 32 && cleanSub.rangeOfCharacter(from: .letters) != nil {
-                    var lastItem = collected[collected.count - 1]
-                    if lastItem.code.isEmpty {
-                        let resolvedCode = LabIndicatorCatalog.canonicalCode(code: cleanSub, name: lastItem.name)
-                        lastItem.code = resolvedCode.isEmpty ? cleanSub : resolvedCode
-                        lastItem.canonicalCode = LabIndicatorCatalog.canonicalCode(code: lastItem.code, name: lastItem.name)
-                        collected[collected.count - 1] = lastItem
+                    var lastParsed = collected[collected.count - 1]
+                    if lastParsed.item.code.isEmpty {
+                        let resolvedCode = LabIndicatorCatalog.canonicalCode(code: cleanSub, name: lastParsed.item.name)
+                        lastParsed.item.code = resolvedCode.isEmpty ? cleanSub : resolvedCode
+                        lastParsed.item.canonicalCode = LabIndicatorCatalog.canonicalCode(code: lastParsed.item.code, name: lastParsed.item.name)
+                        collected[collected.count - 1] = lastParsed
                     }
                     continue
                 }
@@ -1789,7 +1926,7 @@ enum MedicalReportOCR {
                 let prefixPart = parsed.item.indexPrefix.isEmpty ? "" : "\(parsed.item.indexPrefix)|"
                 let dedupKey = "\(prefixPart)\(parsed.item.code.lowercased())|\(parsed.item.name)|\(parsed.item.valueText)"
                 if seenKeys.insert(dedupKey).inserted {
-                    collected.append(parsed.item)
+                    collected.append(parsed)
                     lastItemRowY = row.midY
                     if let rx = parsed.resultMidX, (parsed.unitMidX != nil || parsed.refMidX != nil) {
                         resultXSamples.append(rx)
@@ -1897,23 +2034,32 @@ enum MedicalReportOCR {
             return nil
         }
 
-        // 将行内每个框拆分出干净 token（保留 box 的 midX 用于列判定）
-        var tokens: [(text: String, midX: CGFloat)] = []
+        // 将行内每个框拆分出干净 token（保留 box 的 midX、矩形坐标与置信度用于列判定和低置信度重识）
+        var rawTokens: [(text: String, midX: CGFloat, box: CGRect, confidence: Float)] = []
         for box in row.boxes {
             let clean = box.normalized.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !clean.isEmpty else { continue }
             let subParts = splitMergedTableCell(clean)
             if subParts.count == 1 {
-                tokens.append((subParts[0], box.midX))
+                rawTokens.append((subParts[0], box.midX, box.box, box.confidence))
             } else {
                 let step = box.box.width / CGFloat(subParts.count)
                 for (i, part) in subParts.enumerated() {
-                    let approxX = box.box.minX + step * (CGFloat(i) + 0.5)
-                    tokens.append((part, approxX))
+                    let subMinX = box.box.minX + step * CGFloat(i)
+                    let subRect = CGRect(x: subMinX, y: box.box.minY, width: step, height: box.box.height)
+                    rawTokens.append((part, subRect.midX, subRect, box.confidence))
                 }
             }
         }
-        tokens = coalesceRowTokens(tokens, refX: columns.refX)
+        let coalesced = coalesceRowTokens(rawTokens.map { ($0.text, $0.midX) }, refX: columns.refX)
+        // 为合并后 token 匹配最近原框（用于低置信度数值二次放大重识）
+        let tokens: [(text: String, midX: CGFloat, box: CGRect?, confidence: Float)] = coalesced.map { item in
+            if let matched = rawTokens.min(by: { abs($0.midX - item.midX) < abs($1.midX - item.midX) }),
+               abs(matched.midX - item.midX) <= 0.08 {
+                return (item.text, item.midX, matched.box, matched.confidence)
+            }
+            return (item.text, item.midX, nil, 1.0)
+        }
         guard tokens.count >= 2 else { return nil }
 
         // 1. 提取参考范围 token（从右往左找最匹配的区间，避免把项目序号 "1-2" 误当成参考范围）
@@ -2087,7 +2233,9 @@ enum MedicalReportOCR {
             item: item,
             resultMidX: valueIndex.map { tokens[$0].midX },
             unitMidX: unitIndex.map { tokens[$0].midX },
-            refMidX: refIndex.map { tokens[$0].midX }
+            refMidX: refIndex.map { tokens[$0].midX },
+            valueBox: valueIndex.flatMap { tokens[$0].box },
+            valueConfidence: valueIndex.map { tokens[$0].confidence } ?? 1.0
         )
     }
 
@@ -2129,6 +2277,18 @@ enum MedicalReportOCR {
                 fixedName = std
             }
         }
+
+        // 若中文项目名与英文代号在词典中明显指向不同指标（如跨行飘移导致 "中性粒细胞数目" 配到 "WBC"），以紧邻数值列的中文名为准纠偏代号
+        if !fixedName.isEmpty && !fixedCode.isEmpty {
+            let nameCanon = LabIndicatorCatalog.canonicalCode(code: "", name: fixedName)
+            let codeCanon = LabIndicatorCatalog.canonicalCode(code: fixedCode, name: "")
+            if LabIndicatorCatalog.isKnownCanonicalCode(nameCanon),
+               LabIndicatorCatalog.isKnownCanonicalCode(codeCanon),
+               nameCanon.caseInsensitiveCompare(codeCanon) != .orderedSame {
+                fixedCode = LabIndicatorCatalog.preferredDisplayCode(forCanonical: nameCanon)
+            }
+        }
+
         return (fixedCode, fixedName)
     }
 

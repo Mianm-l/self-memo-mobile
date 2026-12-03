@@ -1116,6 +1116,39 @@ enum LabIndicatorCatalog {
         "UPC": "UPC"
     ]
 
+    private static let sortedAliasEntries: [(key: String, canonical: String)] = {
+        aliasMap
+            .map { (key: $0.key, canonical: $0.value) }
+            .sorted { $0.key.count > $1.key.count }
+    }()
+
+    private static let knownCanonicalCodesLower: Set<String> = {
+        Set(aliasMap.values.map { $0.lowercased() })
+    }()
+
+    static func isKnownCanonicalCode(_ canonical: String) -> Bool {
+        let trimmed = canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return false }
+        return knownCanonicalCodesLower.contains(trimmed)
+    }
+
+    static func preferredDisplayCode(forCanonical canonical: String) -> String {
+        switch canonical.uppercased() {
+        case "NEU#": return "Neu#"
+        case "LYM#": return "Lym#"
+        case "MON#": return "Mon#"
+        case "EOS#": return "Eos#"
+        case "BAS#": return "Bas#"
+        case "NEU%": return "Neu%"
+        case "LYM%": return "Lym%"
+        case "MON%": return "Mon%"
+        case "EOS%": return "Eos%"
+        case "BAS%": return "Bas%"
+        case "PLT#": return "PLT"
+        default: return canonical
+        }
+    }
+
     static func canonicalCode(code: String, name: String) -> String {
         let cleanCode = code
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1128,8 +1161,13 @@ enum LabIndicatorCatalog {
             return code.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        for (key, canonical) in aliasMap where cleanName.localizedCaseInsensitiveContains(key) {
-            return canonical
+        let upperName = cleanName.uppercased()
+        if let exact = aliasMap[upperName] {
+            return exact
+        }
+        // 按关键词长度降序匹配，防止 "红细胞" 抢先截胡 "平均红细胞体积" 或 "酸碱度" 抢先截胡 "温度纠正的酸碱度"
+        for entry in sortedAliasEntries where cleanName.localizedCaseInsensitiveContains(entry.key) {
+            return entry.canonical
         }
         return cleanName
     }
