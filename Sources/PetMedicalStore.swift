@@ -51,6 +51,24 @@ enum PetMedicalBackupError: LocalizedError {
 /// 本地持久化存储：管理多宠就诊/用药/疫苗病历、检测报告及附件文件
 final class PetMedicalStore: ObservableObject {
 
+    struct ReportMergeStats: Equatable {
+        var preservedItemCount: Int = 0
+        var filledFieldCount: Int = 0
+        var addedItemCount: Int = 0
+        var addedFindingCount: Int = 0
+        var updatedHeaderFieldCount: Int = 0
+
+        var hasNewContributions: Bool {
+            filledFieldCount > 0 || addedItemCount > 0 || addedFindingCount > 0 || updatedHeaderFieldCount > 0
+        }
+    }
+
+    struct ReportMergeCandidate {
+        var report: MedicalReport
+        var matchReason: String
+        var stats: ReportMergeStats
+    }
+
     private struct StoragePayload: Codable {
         var visits: [MedicalVisit]
         var reports: [MedicalReport]
@@ -214,6 +232,614 @@ final class PetMedicalStore: ObservableObject {
         return nil
     }
 
+    // MARK: - Duplicate Report Detection & Non-Destructive Gap-Fill Merge
+
+    /// 判断两份检测报告是否属于「同一张报告单 / 同项检查同一时间」，并预览合并统计
+    func matchingReportForAutoMerge(
+        for candidate: MedicalReport,
+        preferredVisitID: UUID? = nil
+    ) -> ReportMergeCandidate? {
+        guard Self.hasSubstantiveContentForDuplicateCheck(candidate) else { return nil }
+
+        let samePetReports = reports.filter { $0.petID == candidate.petID && $0.id != candidate.id }
+        guard !samePetReports.isEmpty else { return nil }
+
+        let cal = Calendar.current
+        let candNum = Self.normalizedReportNumberParts(candidate.reportNumber)
+        let candHosp = Self.normalizeHospitalName(candidate.hospitalName)
+        let candMidnight = Self.isMidnightClock(candidate.reportDate)
+
+        var bestMatch: (candidate: ReportMergeCandidate, score: Double)? = nil
+
+        for existing in samePetReports {
+            let exNum = Self.normalizedReportNumberParts(existing.reportNumber)
+            let numMatch = !candNum.base.isEmpty
+                && !exNum.base.isEmpty
+                && candNum.base.count >= 5
+                && exNum.base.count >= 5
+                && (candNum.full == exNum.full || candNum.base == exNum.base)
+
+            let exHosp = Self.normalizeHospitalName(existing.hospitalName)
+            let sameHospitalOrUnknown = candHosp.isEmpty || exHosp.isEmpty
+                || candHosp == exHosp || candHosp.contains(exHosp) || exHosp.contains(candHosp)
+            guard sameHospitalOrUnknown || numMatch else { continue }
+
+            let compat = Self.examCompatibility(between: existing, and: candidate)
+            guard compat.compatible else { continue }
+
+            let sameDay = cal.isDate(existing.reportDate, inSameDayAs: candidate.reportDate)
+            let timeDiff = abs(existing.reportDate.timeIntervalSince(candidate.reportDate))
+            let exMidnight = Self.isMidnightClock(existing.reportDate)
+            let daysApart = abs(cal.dateComponents([.day], from: cal.startOfDay(for: existing.reportDate), to: cal.startOfDay(for: candidate.reportDate)).day ?? 999)
+
+            var matchReason: String? = nil
+            var score: Double = 0
+
+            if numMatch && (sameDay || daysApart <= 3 || compat.overlapRatio >= 0.45) {
+                matchReason = "同报告单号 \(existing.reportNumber.isEmpty ? candidate.reportNumber : existing.reportNumber)"
+                score = 100.0 + compat.overlapRatio * 20.0
+            } else if sameDay && timeDiff <= 5 * 60 && (compat.overlapRatio >= 0.35 || compat.specificTitleMatch || compat.findingsMatch) {
+                matchReason = "同项检查 · 同一时间"
+                score = 80.0 + compat.overlapRatio * 20.0 + (compat.specificTitleMatch ? 10.0 : 0.0)
+            } else if sameDay && (exMidnight || candMidnight) && (compat.overlapRatio >= 0.45 || (compat.specificTitleMatch && (existing.category == candidate.category || compat.findingsMatch))) {
+                matchReason = "同项检查 · 同日报告"
+                score = 65.0 + compat.overlapRatio * 20.0
+            }
+
+            guard let reason = matchReason else { continue }
+            if let preferredVisitID, existing.visitID == preferredVisitID {
+                score += 8.0
+            }
+            if !existing.labItems.isEmpty || !existing.findings.isEmpty {
+                score += 2.0
+            }
+
+            if bestMatch == nil || score > bestMatch!.score {
+                let stats = Self.mergedReport(existing: existing, incoming: candidate).stats
+                bestMatch = (ReportMergeCandidate(report: existing, matchReason: reason, stats: stats), score)
+            }
+        }
+
+        return bestMatch?.candidate
+    }
+
+    /// 合并同一报告：严格保留已有报告中的非空数值/内容（含用户手动修改结果），仅从新扫结果补全空缺字段与新增缺失指标
+    static func mergedReport(
+        existing: MedicalReport,
+        incoming: MedicalReport,
+        appendedAttachments: [MedicalAttachment] = []
+    ) -> (report: MedicalReport, stats: ReportMergeStats) {
+        var merged = existing
+        var stats = ReportMergeStats()
+
+        // 1. 表头元信息：已有非空保持不动，仅补全空缺项
+        let existingTitleInfo = normalizedExamTitleCore(existing.title)
+        let incomingTitleInfo = normalizedExamTitleCore(incoming.title)
+        if (existing.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || existingTitleInfo.isGeneric)
+            && !incoming.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !incomingTitleInfo.isGeneric {
+            merged.title = incoming.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            stats.updatedHeaderFieldCount += 1
+        }
+        if merged.category == .other && incoming.category != .other {
+            merged.category = incoming.category
+            stats.updatedHeaderFieldCount += 1
+        }
+        if merged.reportNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.reportNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.reportNumber = incoming.reportNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            stats.updatedHeaderFieldCount += 1
+        }
+        if merged.hospitalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.hospitalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.hospitalName = incoming.hospitalName.trimmingCharacters(in: .whitespacesAndNewlines)
+            stats.updatedHeaderFieldCount += 1
+        }
+        if merged.doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.doctorName = incoming.doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
+            stats.updatedHeaderFieldCount += 1
+        }
+        if merged.sampleType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.sampleType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.sampleType = incoming.sampleType.trimmingCharacters(in: .whitespacesAndNewlines)
+            stats.updatedHeaderFieldCount += 1
+        }
+        if merged.detectedPetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.detectedPetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.detectedPetName = incoming.detectedPetName
+        }
+        if merged.detectedPetInfo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.detectedPetInfo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.detectedPetInfo = incoming.detectedPetInfo
+        }
+        if Calendar.current.isDate(existing.reportDate, inSameDayAs: incoming.reportDate),
+           isMidnightClock(existing.reportDate),
+           !isMidnightClock(incoming.reportDate) {
+            merged.reportDate = incoming.reportDate
+            stats.updatedHeaderFieldCount += 1
+        }
+
+        // 2. 检验指标：匹配并保留已有非空数值，仅补全空缺字段，并在合适位置插入新增指标
+        let labOutcome = mergeLabItems(existing: existing.labItems, incoming: incoming.labItems)
+        merged.labItems = labOutcome.items
+        stats.preservedItemCount = labOutcome.preservedItemCount
+        stats.filledFieldCount = labOutcome.filledFieldCount
+        stats.addedItemCount = labOutcome.addedItemCount
+
+        // 3. 影像/文本所见与临床印象：保留原有并补充缺失条目
+        let findingOutcome = mergeFindings(existing: existing.findings, incoming: incoming.findings)
+        merged.findings = findingOutcome.items
+        stats.addedFindingCount = findingOutcome.addedCount
+
+        merged.impressions = appendUniqueTextEntries(existing: existing.impressions, incoming: incoming.impressions)
+        merged.clinicalHints = appendUniqueTextEntries(existing: existing.clinicalHints, incoming: incoming.clinicalHints)
+
+        let incomingNote = incoming.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !incomingNote.isEmpty {
+            if merged.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                merged.note = incomingNote
+            } else if !merged.note.contains(incomingNote) {
+                merged.note = "\(merged.note)\n\(incomingNote)"
+            }
+        }
+
+        let incomingRaw = incoming.rawOCRText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !incomingRaw.isEmpty {
+            if merged.rawOCRText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                merged.rawOCRText = incomingRaw
+            } else if !merged.rawOCRText.contains(incomingRaw) {
+                merged.rawOCRText = "\(merged.rawOCRText)\n\n--- 补充扫描原文 ---\n\(incomingRaw)"
+            }
+        }
+
+        if !appendedAttachments.isEmpty {
+            let existingIDs = Set(merged.attachments.map(\.id))
+            for att in appendedAttachments where !existingIDs.contains(att.id) {
+                merged.attachments.append(att)
+            }
+        }
+
+        return (merged, stats)
+    }
+
+    private static func hasSubstantiveContentForDuplicateCheck(_ report: MedicalReport) -> Bool {
+        if !report.labItems.isEmpty || !report.findings.isEmpty || !report.impressions.isEmpty {
+            return true
+        }
+        if normalizedReportNumberParts(report.reportNumber).base.count >= 5 {
+            return true
+        }
+        let titleInfo = normalizedExamTitleCore(report.title)
+        return !titleInfo.core.isEmpty && !titleInfo.isGeneric
+    }
+
+    private static func isMidnightClock(_ date: Date) -> Bool {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (comps.hour ?? 0) == 0 && (comps.minute ?? 0) == 0
+    }
+
+    private static func normalizedReportNumberParts(_ raw: String) -> (full: String, base: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !trimmed.isEmpty else { return ("", "") }
+        let stripSeparators: (String) -> String = { text in
+            String(text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        }
+        let full = stripSeparators(trimmed)
+        let base: String
+        if let parenIdx = trimmed.firstIndex(where: { $0 == "(" || $0 == "（" }) {
+            let prefix = stripSeparators(String(trimmed[..<parenIdx]))
+            base = prefix.count >= 5 ? prefix : full
+        } else {
+            base = full
+        }
+        return (full, base)
+    }
+
+    private static func normalizedExamTitleCore(_ raw: String) -> (norm: String, core: String, isGeneric: Bool) {
+        let norm = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+            .replacingOccurrences(of: #"[·•・\s]+"#, with: "", options: .regularExpression)
+        guard !norm.isEmpty else { return ("", "", true) }
+
+        var core = norm
+        let genericSuffixes = [
+            "检测报告单", "检验报告单", "检查报告单", "分析报告单",
+            "检测报告", "检验报告", "检查报告", "分析报告",
+            "报告单", "检验单", "检查单", "化验单", "报告"
+        ]
+        for suffix in genericSuffixes where core.hasSuffix(suffix) && core.count > suffix.count {
+            core = String(core.dropLast(suffix.count))
+            break
+        }
+
+        let genericCores: Set<String> = [
+            "", "检测", "检验", "检查", "化验", "分析",
+            "其他", "其他检测", "免疫/炎症快检", "免疫炎症快检",
+            "荧光免疫", "荧光免疫分析", "荧光免疫定量分析", "荧光免疫定量",
+            "血常规/形态学", "生化/血气", "尿检/便检", "超声影像", "dr/ct影像"
+        ]
+        let isGeneric = genericCores.contains(norm) || genericCores.contains(core)
+        return (norm, core, isGeneric)
+    }
+
+    private static func normalizedIndicatorName(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: #"[\s\(\)（）·•・\.\-_]+"#, with: "", options: .regularExpression)
+    }
+
+    private static func effectiveCanonicalKey(for item: LabIndicatorItem) -> String? {
+        let noiseNames: Set<String> = [
+            "检测项目", "检验项目", "项目名称", "检测项目(中/英文)", "中/英文", "参数指标", "橙蜂项目"
+        ]
+        let cleanName = item.name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+        let cleanCode = item.code.trimmingCharacters(in: .whitespacesAndNewlines)
+        if noiseNames.contains(cleanName) && cleanCode.isEmpty {
+            return nil
+        }
+
+        let catalogCanon = LabIndicatorCatalog.canonicalCode(code: cleanCode, name: cleanName)
+        let candidate = catalogCanon.isEmpty ? item.canonicalCode : catalogCanon
+        var normalized = candidate
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+        let legacyCodeAliases: [String: String] = [
+            "GLO": "GLOB",
+            "NEUN": "NEU#",
+            "NST約": "NST#",
+            "NSTN": "NST#",
+            "NSG8": "NSG#",
+            "NSGN": "NSG#",
+            "NSHI": "NSH#",
+            "NSH1": "NSH#",
+            "SLYMN": "SLYM#",
+            "LLYMN": "LLYM#",
+            "AWBC8": "AWBC#"
+        ]
+        if let mapped = legacyCodeAliases[normalized] {
+            normalized = mapped
+        }
+        if !normalized.isEmpty {
+            return normalized
+        }
+        let fallback = normalizedIndicatorName(cleanName)
+        return fallback.isEmpty ? nil : fallback
+    }
+
+    private static func examCompatibility(
+        between lhs: MedicalReport,
+        and rhs: MedicalReport
+    ) -> (compatible: Bool, overlapRatio: Double, specificTitleMatch: Bool, findingsMatch: Bool) {
+        let catCompatible = (lhs.category == rhs.category) || lhs.category == .other || rhs.category == .other
+        guard catCompatible else {
+            return (false, 0, false, false)
+        }
+
+        let titleL = normalizedExamTitleCore(lhs.title)
+        let titleR = normalizedExamTitleCore(rhs.title)
+        let titleOverlap = !titleL.core.isEmpty && !titleR.core.isEmpty
+            && (titleL.core == titleR.core
+                || (Swift.min(titleL.core.count, titleR.core.count) >= 4
+                    && (titleL.core.contains(titleR.core) || titleR.core.contains(titleL.core)))
+                || (Swift.min(titleL.core.count, titleR.core.count) >= 4
+                    && (titleL.norm.contains(titleR.core) || titleR.norm.contains(titleL.core))))
+        let specificTitleMatch = titleOverlap && !titleL.isGeneric && !titleR.isGeneric
+
+        let keysL = Set(lhs.labItems.compactMap { effectiveCanonicalKey(for: $0) })
+        let keysR = Set(rhs.labItems.compactMap { effectiveCanonicalKey(for: $0) })
+
+        var overlapRatio = 0.0
+        if !keysL.isEmpty && !keysR.isEmpty {
+            let intersection = keysL.intersection(keysR)
+            let minCount = Swift.min(keysL.count, keysR.count)
+            overlapRatio = Double(intersection.count) / Double(Swift.max(1, minCount))
+
+            // 同一诊所同日常见多项不同单项快检（如 TT4 vs cCRP 同叫"荧光免疫分析报告"）：若指标完全零重叠且非明确分页同标题大表，则不强行合并
+            if intersection.isEmpty && !specificTitleMatch {
+                return (false, 0, false, false)
+            }
+            if intersection.isEmpty && Swift.min(keysL.count, keysR.count) <= 2 && titleL.isGeneric && titleR.isGeneric {
+                return (false, 0, false, false)
+            }
+        }
+
+        let organsL = Set(lhs.findings.map(\.organOrRegion).filter { !$0.isEmpty })
+        let organsR = Set(rhs.findings.map(\.organOrRegion).filter { !$0.isEmpty })
+        let findingsMatch: Bool
+        if !lhs.findings.isEmpty && !rhs.findings.isEmpty {
+            let organOverlap = !organsL.isEmpty && !organsR.isEmpty && !organsL.intersection(organsR).isEmpty
+            findingsMatch = titleOverlap || organOverlap
+        } else if (lhs.category.isImagingCategory || rhs.category.isImagingCategory) && (!lhs.findings.isEmpty || !rhs.findings.isEmpty) {
+            findingsMatch = titleOverlap || specificTitleMatch
+        } else {
+            findingsMatch = false
+        }
+
+        return (true, overlapRatio, specificTitleMatch, findingsMatch)
+    }
+
+    private static func mergeLabItems(
+        existing: [LabIndicatorItem],
+        incoming: [LabIndicatorItem]
+    ) -> (items: [LabIndicatorItem], preservedItemCount: Int, filledFieldCount: Int, addedItemCount: Int) {
+        if existing.isEmpty {
+            return (incoming, 0, 0, incoming.count)
+        }
+        if incoming.isEmpty {
+            return (existing, existing.count, 0, 0)
+        }
+
+        var usedExisting = Set<Int>()
+        var incomingToExisting: [Int: Int] = [:]
+        var existingToIncoming: [Int: Int] = [:]
+
+        for (inIdx, inItem) in incoming.enumerated() {
+            if let exIdx = itemMatchCandidateIndex(inItem, in: existing, usedIndices: usedExisting) {
+                usedExisting.insert(exIdx)
+                incomingToExisting[inIdx] = exIdx
+                existingToIncoming[exIdx] = inIdx
+            }
+        }
+
+        var preservedCount = 0
+        var totalFilledFields = 0
+        var mergedExistingByIndex: [Int: LabIndicatorItem] = [:]
+
+        for (exIdx, exItem) in existing.enumerated() {
+            if let inIdx = existingToIncoming[exIdx] {
+                let outcome = mergeSingleLabItem(existing: exItem, incoming: incoming[inIdx])
+                mergedExistingByIndex[exIdx] = outcome.item
+                totalFilledFields += outcome.filledCount
+                if !exItem.valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    preservedCount += 1
+                }
+            } else {
+                mergedExistingByIndex[exIdx] = exItem
+                if !exItem.valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    preservedCount += 1
+                }
+            }
+        }
+
+        // 若新扫比旧扫更完整且有重合锚点（例如原先33项漏成1项，重扫出33项），按新表自然行序插入缺漏项并保留所有原有项
+        if incoming.count > existing.count && !incomingToExisting.isEmpty {
+            var leadingUnmatched: [LabIndicatorItem] = []
+            var trailingAfterMatch: [Int: [LabIndicatorItem]] = [:]
+            var lastMatchedExIdx: Int? = nil
+
+            for exIdx in existing.indices {
+                guard let mergedItem = mergedExistingByIndex[exIdx] else { continue }
+                if existingToIncoming[exIdx] != nil {
+                    lastMatchedExIdx = exIdx
+                } else if let anchor = lastMatchedExIdx {
+                    trailingAfterMatch[anchor, default: []].append(mergedItem)
+                } else {
+                    leadingUnmatched.append(mergedItem)
+                }
+            }
+
+            var ordered: [LabIndicatorItem] = leadingUnmatched
+            var addedCount = 0
+            for inIdx in incoming.indices {
+                if let exIdx = incomingToExisting[inIdx],
+                   let mergedItem = mergedExistingByIndex[exIdx] {
+                    ordered.append(mergedItem)
+                    if let tail = trailingAfterMatch[exIdx] {
+                        ordered.append(contentsOf: tail)
+                    }
+                } else {
+                    ordered.append(incoming[inIdx])
+                    addedCount += 1
+                }
+            }
+            return (ordered, preservedCount, totalFilledFields, addedCount)
+        } else {
+            var ordered = existing.indices.compactMap { mergedExistingByIndex[$0] }
+            var addedCount = 0
+            for (inIdx, inItem) in incoming.enumerated() where incomingToExisting[inIdx] == nil {
+                ordered.append(inItem)
+                addedCount += 1
+            }
+            return (ordered, preservedCount, totalFilledFields, addedCount)
+        }
+    }
+
+    private static func itemMatchCandidateIndex(
+        _ incoming: LabIndicatorItem,
+        in existing: [LabIndicatorItem],
+        usedIndices: Set<Int>
+    ) -> Int? {
+        let inPrefix = normalizedIndexPrefix(incoming.indexPrefix)
+        let inKey = effectiveCanonicalKey(for: incoming)
+        let inName = normalizedIndicatorName(incoming.name)
+
+        // 1. 同编号前缀 + 同规范键或同名
+        if !inPrefix.isEmpty {
+            for (idx, ex) in existing.enumerated() where !usedIndices.contains(idx) {
+                let exPrefix = normalizedIndexPrefix(ex.indexPrefix)
+                guard !exPrefix.isEmpty && exPrefix == inPrefix else { continue }
+                let exKey = effectiveCanonicalKey(for: ex)
+                let exName = normalizedIndicatorName(ex.name)
+                if (inKey != nil && exKey == inKey) || (!inName.isEmpty && exName == inName) {
+                    return idx
+                }
+            }
+        }
+
+        // 2. 同规范缩写键（若双方都有明确且冲突的分组序号如 1-2 vs 4-2，则不错误合并）
+        if let inKey {
+            for (idx, ex) in existing.enumerated() where !usedIndices.contains(idx) {
+                guard effectiveCanonicalKey(for: ex) == inKey else { continue }
+                let exPrefix = normalizedIndexPrefix(ex.indexPrefix)
+                if !inPrefix.isEmpty && !exPrefix.isEmpty && inPrefix != exPrefix {
+                    let inGroup = inPrefix.split(separator: "-").first
+                    let exGroup = exPrefix.split(separator: "-").first
+                    if inGroup != exGroup {
+                        continue
+                    }
+                }
+                return idx
+            }
+        }
+
+        // 3. 名称兜底匹配
+        if !inName.isEmpty {
+            for (idx, ex) in existing.enumerated() where !usedIndices.contains(idx) {
+                if normalizedIndicatorName(ex.name) == inName {
+                    return idx
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private static func normalizedIndexPrefix(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".、 "))
+            .replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "－", with: "-")
+    }
+
+    private static func mergeSingleLabItem(
+        existing: LabIndicatorItem,
+        incoming: LabIndicatorItem
+    ) -> (item: LabIndicatorItem, filledCount: Int) {
+        var merged = existing
+        var filledCount = 0
+
+        if merged.indexPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.indexPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.indexPrefix = incoming.indexPrefix
+            filledCount += 1
+        }
+        if merged.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.code = incoming.code
+            filledCount += 1
+        }
+        if merged.canonicalCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let resolvedCanon = incoming.canonicalCode.isEmpty
+                ? LabIndicatorCatalog.canonicalCode(code: merged.code, name: merged.name)
+                : incoming.canonicalCode
+            if !resolvedCanon.isEmpty {
+                merged.canonicalCode = resolvedCanon
+            }
+        }
+        if merged.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.name = incoming.name
+            filledCount += 1
+        }
+        if merged.sectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.sectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.sectionName = incoming.sectionName
+            filledCount += 1
+        }
+
+        // 严格保留已有检测值（包含用户手动修改过的结果）；仅在原值为空时补全
+        var shouldReevaluateFlag = false
+        if merged.valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.valueText = incoming.valueText
+            merged.numericValue = incoming.numericValue ?? LabIndicatorItem.parseNumericValue(incoming.valueText)
+            filledCount += 1
+            shouldReevaluateFlag = true
+        }
+        if merged.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.unit = incoming.unit
+            filledCount += 1
+        }
+        if merged.referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.referenceText = incoming.referenceText
+            let parsedRange = LabIndicatorItem.parseReferenceRange(incoming.referenceText)
+            merged.refMin = incoming.refMin ?? parsedRange.min
+            merged.refMax = incoming.refMax ?? parsedRange.max
+            filledCount += 1
+            shouldReevaluateFlag = true
+        }
+        if merged.conclusion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !incoming.conclusion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.conclusion = incoming.conclusion
+            filledCount += 1
+            shouldReevaluateFlag = true
+        }
+
+        if shouldReevaluateFlag {
+            merged.recalculateFlag(keepingManualReviewOverride: true)
+        }
+        return (merged, filledCount)
+    }
+
+    private static func mergeFindings(
+        existing: [ReportFindingItem],
+        incoming: [ReportFindingItem]
+    ) -> (items: [ReportFindingItem], addedCount: Int) {
+        if existing.isEmpty {
+            return (incoming, incoming.count)
+        }
+        var result = existing
+        var added = 0
+        for item in incoming {
+            let normIdx = normalizedIndexPrefix(item.indexNumber)
+            let normContent = normalizedIndicatorName(item.content)
+            if let matchIdx = result.firstIndex(where: { ex in
+                let exIdx = normalizedIndexPrefix(ex.indexNumber)
+                let exContent = normalizedIndicatorName(ex.content)
+                if !normContent.isEmpty && !exContent.isEmpty && (exContent == normContent || exContent.contains(normContent) || normContent.contains(exContent)) {
+                    return true
+                }
+                if !normIdx.isEmpty && exIdx == normIdx && (ex.organOrRegion == item.organOrRegion || ex.organOrRegion.isEmpty || item.organOrRegion.isEmpty) {
+                    return true
+                }
+                return false
+            }) {
+                if result[matchIdx].indexNumber.isEmpty && !item.indexNumber.isEmpty {
+                    result[matchIdx].indexNumber = item.indexNumber
+                }
+                if result[matchIdx].organOrRegion.isEmpty && !item.organOrRegion.isEmpty {
+                    result[matchIdx].organOrRegion = item.organOrRegion
+                }
+                if result[matchIdx].measurements.isEmpty && !item.measurements.isEmpty {
+                    result[matchIdx].measurements = item.measurements
+                }
+            } else {
+                result.append(item)
+                added += 1
+            }
+        }
+        return (result, added)
+    }
+
+    private static func appendUniqueTextEntries(existing: [String], incoming: [String]) -> [String] {
+        var result = existing
+        var seenNorm = existing.map { normalizedIndicatorName($0) }
+        for text in incoming {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let norm = normalizedIndicatorName(trimmed)
+            guard !norm.isEmpty else { continue }
+            let alreadyCovered = seenNorm.contains { $0 == norm || $0.contains(norm) || norm.contains($0) }
+            if !alreadyCovered {
+                result.append(trimmed)
+                seenNorm.append(norm)
+            }
+        }
+        return result
+    }
+
     /// 最近一次带异常指标或关键结果的检测摘要（供宠物健康摘要卡展示）
     func recentHighlightedIndicators(for petID: UUID, limit: Int = 6) -> [(report: MedicalReport, item: LabIndicatorItem)] {
         var collected: [(report: MedicalReport, item: LabIndicatorItem)] = []
@@ -326,6 +952,15 @@ final class PetMedicalStore: ObservableObject {
             visits[vIdx].updatedAt = Date()
         } else if let currentVisitID = resolvedReport.visitID,
                   let vIdx = visits.firstIndex(where: { $0.id == currentVisitID }) {
+            if visits[vIdx].hospitalName.isEmpty && !resolvedReport.hospitalName.isEmpty {
+                visits[vIdx].hospitalName = resolvedReport.hospitalName
+            }
+            if visits[vIdx].doctorName.isEmpty && !resolvedReport.doctorName.isEmpty {
+                visits[vIdx].doctorName = resolvedReport.doctorName
+            }
+            if visits[vIdx].diagnosis.isEmpty && !resolvedReport.impressions.isEmpty {
+                visits[vIdx].diagnosis = resolvedReport.impressions.joined(separator: "；")
+            }
             visits[vIdx].updatedAt = Date()
         } else if autoMergeSameDayHospital,
                   let existing = matchingVisitForAutoMerge(
@@ -429,29 +1064,66 @@ final class PetMedicalStore: ObservableObject {
         return UIImage(contentsOfFile: url.path)
     }
 
-    func saveImageAttachments(_ images: [UIImage], ownerID: UUID) -> [MedicalAttachment] {
+    func saveImageAttachments(
+        _ images: [UIImage],
+        ownerID: UUID,
+        existingAttachments: [MedicalAttachment] = []
+    ) -> [MedicalAttachment] {
         guard let base = Self.attachmentsBaseDirectory() else { return [] }
         let ownerDir = base.appendingPathComponent(ownerID.uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: ownerDir, withIntermediateDirectories: true)
 
+        var existingDatas: [Data] = existingAttachments.compactMap { att in
+            guard att.kind == .image else { return nil }
+            let url = ownerDir.appendingPathComponent(att.fileName)
+            return try? Data(contentsOf: url)
+        }
+
         var saved: [MedicalAttachment] = []
-        for (index, img) in images.enumerated() {
+        let startOrdinal = existingAttachments.count
+        for img in images {
+            let resized = Self.downsampledImageForStorage(img, maxDimension: 2200)
+            guard let data = resized.jpegData(compressionQuality: 0.82) else { continue }
+            if existingDatas.contains(data) {
+                continue
+            }
             let attachmentID = UUID()
             let fileName = "\(attachmentID.uuidString).jpg"
             let fileURL = ownerDir.appendingPathComponent(fileName)
-            let resized = Self.downsampledImageForStorage(img, maxDimension: 2200)
-            if let data = resized.jpegData(compressionQuality: 0.82) {
-                try? data.write(to: fileURL, options: .atomic)
-                saved.append(MedicalAttachment(
-                    id: attachmentID,
-                    fileName: fileName,
-                    kind: .image,
-                    pageCount: 1,
-                    caption: "第 \(index + 1) 页"
-                ))
-            }
+            try? data.write(to: fileURL, options: .atomic)
+            existingDatas.append(data)
+            saved.append(MedicalAttachment(
+                id: attachmentID,
+                fileName: fileName,
+                kind: .image,
+                pageCount: 1,
+                caption: "第 \(startOrdinal + saved.count + 1) 页"
+            ))
         }
         return saved
+    }
+
+    func containsIdenticalPDF(_ sourceURL: URL, in existingAttachments: [MedicalAttachment], ownerID: UUID) -> Bool {
+        let pdfAttachments = existingAttachments.filter { $0.kind == .pdf }
+        guard !pdfAttachments.isEmpty,
+              let base = Self.attachmentsBaseDirectory() else {
+            return false
+        }
+        let ownerDir = base.appendingPathComponent(ownerID.uuidString, isDirectory: true)
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { sourceURL.stopAccessingSecurityScopedResource() }
+        }
+        guard let data = try? Data(contentsOf: sourceURL), !data.isEmpty else {
+            return false
+        }
+        for att in pdfAttachments {
+            let url = ownerDir.appendingPathComponent(att.fileName)
+            if let existingData = try? Data(contentsOf: url), existingData == data {
+                return true
+            }
+        }
+        return false
     }
 
     func savePDFAttachment(from sourceURL: URL, ownerID: UUID, pageCount: Int) -> MedicalAttachment? {

@@ -69,6 +69,7 @@ struct ReportScannerSheet: View {
     @State private var existingAttachments: [MedicalAttachment] = []
 
     @State private var autoMergeSameDayHospital: Bool = true
+    @State private var mergeIntoExistingReport: Bool = true
     @State private var labFilterAbnormalOnly: Bool = false
 
     private enum CameraCoverKind: String, Identifiable {
@@ -101,6 +102,34 @@ struct ReportScannerSheet: View {
 
     private var selectedPet: PetProfile? {
         feedingStore.pets.first(where: { $0.id == selectedPetID }) ?? feedingStore.activePet
+    }
+
+    private var draftForMergeMatching: MedicalReport? {
+        guard !isEditingExisting, let petID = selectedPet?.id else { return nil }
+        return MedicalReport(
+            petID: petID,
+            visitID: target.visitID,
+            category: category,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? category.label : title,
+            reportNumber: reportNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+            hospitalName: hospitalName.trimmingCharacters(in: .whitespacesAndNewlines),
+            doctorName: doctorName.trimmingCharacters(in: .whitespacesAndNewlines),
+            sampleType: sampleType.trimmingCharacters(in: .whitespacesAndNewlines),
+            reportDate: reportDate,
+            detectedPetName: detectedPetName,
+            detectedPetInfo: detectedPetInfo,
+            labItems: labItems,
+            findings: findings,
+            impressions: impressions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
+            clinicalHints: clinicalHints.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
+            rawOCRText: rawOCRText,
+            note: note.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+    }
+
+    private var candidateMergeReport: PetMedicalStore.ReportMergeCandidate? {
+        guard let candidate = draftForMergeMatching else { return nil }
+        return medicalStore.matchingReportForAutoMerge(for: candidate, preferredVisitID: target.visitID)
     }
 
     private var candidateMergeVisit: MedicalVisit? {
@@ -165,7 +194,7 @@ struct ReportScannerSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
+                    Button(mergeIntoExistingReport && candidateMergeReport != nil ? "合并保存" : "保存") {
                         saveReport()
                     }
                     .fontWeight(.semibold)
@@ -433,15 +462,35 @@ struct ReportScannerSheet: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if !isEditingExisting && target.visitID == nil {
-                    Toggle("同日同医院自动归并到同一就诊卡片", isOn: $autoMergeSameDayHospital)
-                    if let mergeTarget = candidateMergeVisit {
-                        Label(
-                            "将归并入：\(PetMedicalStore.formatDate(mergeTarget.visitDate)) · \(mergeTarget.hospitalName.isEmpty ? mergeTarget.title : mergeTarget.hospitalName)",
-                            systemImage: "arrow.triangle.merge"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(Color(hex: "#2563EB"))
+                if !isEditingExisting {
+                    if let mergeCandidate = candidateMergeReport {
+                        Toggle("重复报告合并（保留已填，只补空缺）", isOn: $mergeIntoExistingReport)
+                        if mergeIntoExistingReport {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(
+                                    "匹配《\(mergeCandidate.report.title)》· \(PetMedicalStore.formatDateTime(mergeCandidate.report.reportDate))",
+                                    systemImage: "doc.on.doc.fill"
+                                )
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color(hex: "#2563EB"))
+
+                                Text("命中规则：\(mergeCandidate.matchReason) · \(Self.mergePreviewDetailText(mergeCandidate.stats))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    if target.visitID == nil && (!mergeIntoExistingReport || candidateMergeReport == nil) {
+                        Toggle("同日同医院自动归并到同一就诊卡片", isOn: $autoMergeSameDayHospital)
+                        if let mergeTarget = candidateMergeVisit {
+                            Label(
+                                "将归并入：\(PetMedicalStore.formatDate(mergeTarget.visitDate)) · \(mergeTarget.hospitalName.isEmpty ? mergeTarget.title : mergeTarget.hospitalName)",
+                                systemImage: "arrow.triangle.merge"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(Color(hex: "#2563EB"))
+                        }
                     }
                 }
             }
@@ -833,10 +882,33 @@ struct ReportScannerSheet: View {
         if summaryParts.isEmpty {
             statusMessage = "已完成文字扫描，但未提取出结构化表格或所见条目，可点「查看 OCR 原文」或手动补充。"
             statusIsError = false
+        } else if let mergeCandidate = candidateMergeReport, mergeIntoExistingReport {
+            statusMessage = "已识别「\(title)」：\(summaryParts.joined(separator: "、"))；检测到已有同项/同时间报告（\(mergeCandidate.matchReason)），\(Self.mergePreviewDetailText(mergeCandidate.stats))。"
+            statusIsError = false
         } else {
             statusMessage = "已识别「\(title)」：\(summaryParts.joined(separator: "、"))，请核对后保存。"
             statusIsError = false
         }
+    }
+
+    private static func mergePreviewDetailText(_ stats: PetMedicalStore.ReportMergeStats) -> String {
+        var parts: [String] = []
+        if stats.preservedItemCount > 0 {
+            parts.append("保留原有 \(stats.preservedItemCount) 项结果")
+        }
+        if stats.filledFieldCount > 0 {
+            parts.append("补全 \(stats.filledFieldCount) 处空缺字段")
+        }
+        if stats.addedItemCount > 0 {
+            parts.append("新增 \(stats.addedItemCount) 项缺失指标")
+        }
+        if stats.addedFindingCount > 0 {
+            parts.append("补充 \(stats.addedFindingCount) 条检查所见")
+        }
+        if parts.isEmpty {
+            return "原报告已包含本次识别的全部项目，保存仅补充缺失表头或新扫描页"
+        }
+        return parts.joined(separator: "，")
     }
 
     private static func asciiPinyinKey(for text: String) -> String {
@@ -865,25 +937,38 @@ struct ReportScannerSheet: View {
 
     private func saveReport() {
         guard let pet = selectedPet else { return }
-        let reportID = target.editingReport?.id ?? UUID()
+        let mergeTargetReport = (!isEditingExisting && mergeIntoExistingReport) ? candidateMergeReport?.report : nil
+        let reportID = target.editingReport?.id ?? mergeTargetReport?.id ?? UUID()
 
         var finalAttachments = existingAttachments
+        var newlyCapturedAttachments: [MedicalAttachment] = []
         if !isEditingExisting {
+            let existingTargetAttachments = mergeTargetReport?.attachments ?? []
             if let pdfURL = importedPDFURL {
-                if let pdfAtt = medicalStore.savePDFAttachment(from: pdfURL, ownerID: reportID, pageCount: Swift.max(1, importedPDFPageCount)) {
-                    finalAttachments = [pdfAtt]
-                } else {
-                    finalAttachments = medicalStore.saveImageAttachments(capturedImages, ownerID: reportID)
+                if let mergeTargetReport,
+                   medicalStore.containsIdenticalPDF(pdfURL, in: existingTargetAttachments, ownerID: mergeTargetReport.id) {
+                    newlyCapturedAttachments = []
+                } else if let pdfAtt = medicalStore.savePDFAttachment(from: pdfURL, ownerID: reportID, pageCount: Swift.max(1, importedPDFPageCount)) {
+                    newlyCapturedAttachments = [pdfAtt]
+                } else if mergeTargetReport == nil {
+                    newlyCapturedAttachments = medicalStore.saveImageAttachments(capturedImages, ownerID: reportID)
                 }
             } else if !capturedImages.isEmpty {
-                finalAttachments = medicalStore.saveImageAttachments(capturedImages, ownerID: reportID)
+                newlyCapturedAttachments = medicalStore.saveImageAttachments(
+                    capturedImages,
+                    ownerID: reportID,
+                    existingAttachments: existingTargetAttachments
+                )
+            }
+            if mergeTargetReport == nil {
+                finalAttachments = newlyCapturedAttachments
             }
         }
 
-        let report = MedicalReport(
+        let incomingReport = MedicalReport(
             id: reportID,
             petID: pet.id,
-            visitID: target.editingReport?.visitID ?? target.visitID,
+            visitID: target.editingReport?.visitID ?? mergeTargetReport?.visitID ?? target.visitID,
             category: category,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? category.label : title,
             reportNumber: reportNumber.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -900,11 +985,22 @@ struct ReportScannerSheet: View {
             attachments: finalAttachments,
             rawOCRText: rawOCRText,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            createdAt: target.editingReport?.createdAt ?? Date()
+            createdAt: target.editingReport?.createdAt ?? mergeTargetReport?.createdAt ?? Date()
         )
 
+        let savedReport: MedicalReport
+        if let mergeTargetReport {
+            savedReport = PetMedicalStore.mergedReport(
+                existing: mergeTargetReport,
+                incoming: incomingReport,
+                appendedAttachments: newlyCapturedAttachments
+            ).report
+        } else {
+            savedReport = incomingReport
+        }
+
         medicalStore.saveReport(
-            report,
+            savedReport,
             mergeIntoVisitID: target.visitID,
             autoMergeSameDayHospital: autoMergeSameDayHospital
         )
