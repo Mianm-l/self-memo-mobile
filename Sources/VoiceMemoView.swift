@@ -79,6 +79,7 @@ struct VoiceMemoView: View {
             }
             .sheet(isPresented: $showingSettings, onDismiss: {
                 onDeviceReady = VoiceOfflineTranscriber.isOnDeviceChineseReady
+                Task { await store.refreshEngineCapability() }
             }) {
                 VoiceMemoSettingsSheet(store: store)
             }
@@ -102,6 +103,7 @@ struct VoiceMemoView: View {
             }
             .onAppear {
                 onDeviceReady = VoiceOfflineTranscriber.isOnDeviceChineseReady
+                Task { await store.refreshEngineCapability() }
                 consumePendingIncomingAudio()
             }
             .onChange(of: store.pendingIncomingAudio) { _, _ in
@@ -109,6 +111,7 @@ struct VoiceMemoView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 onDeviceReady = VoiceOfflineTranscriber.isOnDeviceChineseReady
+                Task { await store.refreshEngineCapability() }
             }
             .alert("无法启动录音", isPresented: Binding(
                 get: { startError != nil },
@@ -169,13 +172,24 @@ struct VoiceMemoView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
+                    let engineReady = store.engineCapability.anyEngineReady || onDeviceReady
+                    let statusText: String = {
+                        if store.engineCapability.modernModelInstalled {
+                            return "新一代端侧大模型已就绪（纯本地）"
+                        } else if engineReady {
+                            return store.engineCapability.modernModelSupported
+                                ? "端侧长窗引擎就绪（可在设置升级大模型）"
+                                : "纯本地离线语音引擎就绪"
+                        }
+                        return "需到设置下载模型或开启听写"
+                    }()
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(onDeviceReady ? Self.mintGreen : Self.amberOrange)
+                            .fill(engineReady ? Self.mintGreen : Self.amberOrange)
                             .frame(width: 8, height: 8)
-                        Text(onDeviceReady ? "纯本地离线语音引擎就绪" : "需到设置开启听写激活中文离线包")
+                        Text(statusText)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(onDeviceReady ? Self.mintGreen : Self.amberOrange)
+                            .foregroundStyle(engineReady ? Self.mintGreen : Self.amberOrange)
                     }
                     Text("默认 \(store.settings.defaultPreset.title)（\(store.settings.defaultSensitivity.title)）")
                         .font(.caption2)
@@ -259,6 +273,7 @@ struct VoiceMemoView: View {
             if memo.speakers.contains(where: { $0.name.localizedCaseInsensitiveContains(q) }) { return true }
             if memo.keyPoints.contains(where: { $0.text.localizedCaseInsensitiveContains(q) }) { return true }
             if memo.actionItems.contains(where: { $0.title.localizedCaseInsensitiveContains(q) }) { return true }
+            if memo.resolvedFullTranscript.localizedCaseInsensitiveContains(q) { return true }
             if memo.utterances.contains(where: { $0.text.localizedCaseInsensitiveContains(q) }) { return true }
             return false
         }
@@ -304,6 +319,9 @@ struct VoiceMemoView: View {
                             Text("·")
                             Text("\(memo.speakers.count) 位说话人")
                                 .foregroundStyle(Self.mintGreen)
+                        }
+                        if !memo.resolvedFullTranscript.isEmpty {
+                            Text("· \(memo.resolvedFullTranscript.count) 字")
                         }
                         if memo.sourceKind == .imported {
                             Text("· 导入")
@@ -416,7 +434,8 @@ struct VoiceMemoView: View {
             preset: store.settings.defaultPreset,
             sensitivity: store.settings.defaultSensitivity,
             preferBuiltInMic: store.settings.preferBuiltInMicOverBluetooth,
-            customHotwords: store.settings.customHotwords
+            customHotwords: store.settings.customHotwords,
+            wordCorrections: store.settings.wordCorrections
         )
         if ok {
             showingRecorder = true

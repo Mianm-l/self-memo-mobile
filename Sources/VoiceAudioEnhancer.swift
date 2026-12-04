@@ -12,12 +12,19 @@ struct VoiceSpeechSegment: Equatable {
     let isSoftVoice: Bool
 }
 
+/// 连续全篇识别长窗口（在能量谷底切分并带重叠边界）
+struct VoiceTimeWindow: Equatable {
+    let startTime: TimeInterval
+    let endTime: TimeInterval
+}
+
 /// 增强处理结果摘要
 struct VoiceEnhancementReport {
     let duration: TimeInterval
     let noiseFloorDB: Float
     let raw16k: [Float]
     let enhanced16k: [Float]
+    let asr16k: [Float]
     let segments: [VoiceSpeechSegment]
 }
 
@@ -194,10 +201,14 @@ enum VoiceAudioEnhancer {
         let enhanced44k = enhanceTwoPass(samples: raw44k, sampleRate: playbackRate, params: params).output
         try writeM4A(samples: enhanced44k, sampleRate: playbackRate, to: enhancedM4AOutputURL)
 
-        // 3. 16kHz 通道供端点检测、声纹聚簇与端侧 Speech 识别
+        // 3. 16kHz 通道供端点检测、声纹聚簇与端侧 Speech 识别（抗混叠重采样，防止高频噪声折返）
         let analysisRate: Double = 16000.0
-        let raw16k = downsampleByIntegerOrLinear(raw44k, from: playbackRate, to: analysisRate)
+        let raw16k = resampleMonoPCM(raw44k, from: playbackRate, to: analysisRate)
         let enhancedResult16k = enhanceTwoPass(samples: raw16k, sampleRate: analysisRate, params: params)
+        let asr16k = prepareASRFriendly16k(
+            raw16k: raw16k,
+            noiseFloorDB: enhancedResult16k.noiseFloorDB
+        )
 
         let segments = detectSpeechSegments(
             raw16k: raw16k,
@@ -213,8 +224,154 @@ enum VoiceAudioEnhancer {
             noiseFloorDB: enhancedResult16k.noiseFloorDB,
             raw16k: raw16k,
             enhanced16k: enhancedResult16k.output,
+            asr16k: asr16k,
             segments: segments
         )
+    }
+
+    /// 为语音识别准备低失真、无剧烈呼吸泵音的 16kHz 连续音频（仅 80Hz 去低频 + 极柔和平滑响度均衡）
+    static func prepareASRFriendly16k(raw16k: [Float], noiseFloorDB: Float) -> [Float] {
+        guard !raw16k.isEmpty else { return [] }
+        let sampleRate: Double = 16000.0
+        let cleaned = applyHighPassOnly(raw16k, sampleRate: sampleRate, cutoffHz: 80.0)
+
+        let hopSize = 160 // 10ms
+        let frameSize = 320 // 20ms
+        let frameCount = max(1, cleaned.count / hopSize)
+        var frameDBs = [Float](repeating: -80.0, count: frameCount)
+        for f in 0..<frameCount {
+            let start = f * hopSize
+            let end = min(cleaned.count, start + frameSize)
+            frameDBs[f] = rmsDBSlice(cleaned, start: start, end: end)
+        }
+
+        // 统计有效人声能量分布（75 分位），正常音量几乎不额外压缩以免产生谐波失真
+        let activeFrames = frameDBs.filter { $0 > noiseFloorDB + 4.0 && $0 > -70.0 }.sorted()
+        let activeDB: Float
+        if activeFrames.isEmpty {
+            activeDB = -34.0
+        } else {
+            let idx75 = min(activeFrames.count - 1, Int(Double(activeFrames.count) * 0.75))
+            activeDB = activeFrames[idx75]
+        }
+
+        if activeDB >= -24.5 {
+            // 人声响度已足够清晰，仅做轻度峰值安全归一化避免爆音
+            var peak: Float = 0.0
+            vDSP_maxmgv(cleaned, 1, &peak, vDSP_Length(cleaned.count))
+            if peak > 0.92 {
+                var scale = 0.90 / peak
+                var out = [Float](repeating: 0, count: cleaned.count)
+                vDSP_vsmul(cleaned, 1, &scale, &out, 1, vDSP_Length(cleaned.count))
+                return out
+            }
+            return cleaned
+        }
+
+        // 整体偏轻时采用慢攻慢放平滑增益（禁止 10ms 快泵，保留语音自然共振峰）
+        let targetRMS: Float = -19.0
+        let maxGentleBoost = min(15.0, max(3.0, targetRMS - activeDB))
+        let attackCoeff: Float = 0.09  // ~110ms
+        let releaseCoeff: Float = 0.015 // ~650ms
+        var currentGainDB: Float = 0.0
+        var prevLinear: Float = 1.0
+        var output = [Float](repeating: 0.0, count: cleaned.count)
+
+        for f in 0..<frameCount {
+            let start = f * hopSize
+            let end = min(cleaned.count, start + hopSize)
+            guard start < end else { break }
+
+            let look = f + 2 < frameCount ? max(frameDBs[f], frameDBs[f + 1], frameDBs[f + 2]) : frameDBs[f]
+            let snr = look - noiseFloorDB
+            let desiredGain: Float
+            if snr >= 3.5 {
+                desiredGain = min(max(targetRMS - look, 0.0), maxGentleBoost)
+            } else {
+                desiredGain = 0.0
+            }
+
+            let coeff = desiredGain > currentGainDB ? attackCoeff : releaseCoeff
+            currentGainDB += coeff * (desiredGain - currentGainDB)
+            let nextLinear = powf(10.0, currentGainDB / 20.0)
+            let n = end - start
+            let denom = Float(max(1, n))
+            for i in 0..<n {
+                let g = prevLinear + (nextLinear - prevLinear) * (Float(i) / denom)
+                output[start + i] = cleaned[start + i] * g
+            }
+            prevLinear = nextLinear
+        }
+
+        applySoftLimiter(&output, threshold: 0.82, ceiling: 0.95)
+        return output
+    }
+
+    /// 将整段音频按「最小 26s ~ 最大 46s」在最安静停顿谷底切分为带 1.6s 重叠的长上下文窗口
+    static func buildLongASRWindows(
+        samples: [Float],
+        sampleRate: Double = 16000.0,
+        minWindowSec: Double = 26.0,
+        maxWindowSec: Double = 46.0,
+        overlapSec: Double = 1.6
+    ) -> [VoiceTimeWindow] {
+        let totalDuration = Double(samples.count) / max(1.0, sampleRate)
+        guard totalDuration > 0.1 else { return [] }
+        if totalDuration <= maxWindowSec {
+            return [VoiceTimeWindow(startTime: 0.0, endTime: totalDuration)]
+        }
+
+        let hopSize = max(1, Int(sampleRate * 0.02)) // 20ms hop
+        let frameSize = max(hopSize, Int(sampleRate * 0.04)) // 40ms frame
+        let frameCount = max(1, samples.count / hopSize)
+        var frameDBs = [Float](repeating: -80.0, count: frameCount)
+        for f in 0..<frameCount {
+            let s = f * hopSize
+            let e = min(samples.count, s + frameSize)
+            frameDBs[f] = rmsDBSlice(samples, start: s, end: e)
+        }
+
+        // 用 ~280ms 滑动均值找真正持续安静的句子停顿谷底，避免切在辅音间隙
+        let smoothRadius = 7
+        var smoothDBs = [Float](repeating: -80.0, count: frameCount)
+        for f in 0..<frameCount {
+            let lo = max(0, f - smoothRadius)
+            let hi = min(frameCount - 1, f + smoothRadius)
+            var sum: Float = 0
+            for k in lo...hi { sum += frameDBs[k] }
+            smoothDBs[f] = sum / Float(hi - lo + 1)
+        }
+
+        let hopSec = Double(hopSize) / sampleRate
+        var windows: [VoiceTimeWindow] = []
+        var cursorSec = 0.0
+
+        while cursorSec < totalDuration - 0.15 {
+            if totalDuration - cursorSec <= maxWindowSec {
+                windows.append(VoiceTimeWindow(startTime: cursorSec, endTime: totalDuration))
+                break
+            }
+
+            let minSplitSec = min(totalDuration - 0.5, cursorSec + minWindowSec)
+            let maxSplitSec = min(totalDuration - 0.2, cursorSec + maxWindowSec)
+            let loFrame = max(0, min(frameCount - 1, Int(minSplitSec / hopSec)))
+            let hiFrame = max(loFrame, min(frameCount - 1, Int(maxSplitSec / hopSec)))
+
+            var bestFrame = hiFrame
+            var bestDB: Float = .greatestFiniteMagnitude
+            for f in loFrame...hiFrame {
+                if smoothDBs[f] < bestDB {
+                    bestDB = smoothDBs[f]
+                    bestFrame = f
+                }
+            }
+
+            let splitSec = min(totalDuration, max(cursorSec + minWindowSec * 0.6, Double(bestFrame) * hopSec))
+            windows.append(VoiceTimeWindow(startTime: cursorSec, endTime: splitSec))
+            cursorSec = max(cursorSec + 5.0, splitSec - overlapSec)
+        }
+
+        return windows
     }
 
     /// 仅在内存中提取局部时间窗口的高敏增强 16kHz 片段，供「单句高敏重转」使用
@@ -767,18 +924,89 @@ enum VoiceAudioEnhancer {
         return output
     }
 
-    private static func downsampleByIntegerOrLinear(_ samples: [Float], from sourceRate: Double, to targetRate: Double) -> [Float] {
+    static func resampleMonoPCM(_ samples: [Float], from sourceRate: Double, to targetRate: Double) -> [Float] {
         guard !samples.isEmpty, sourceRate > 0, targetRate > 0 else { return [] }
         if abs(sourceRate - targetRate) < 1.0 { return samples }
+
+        if let srcFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sourceRate, channels: 1, interleaved: false),
+           let dstFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: targetRate, channels: 1, interleaved: false),
+           let converter = AVAudioConverter(from: srcFormat, to: dstFormat) {
+            let chunkFrames = 16384
+            let ratio = targetRate / sourceRate
+            let outCapacity = max(AVAudioFrameCount(4096), AVAudioFrameCount(Double(chunkFrames) * ratio) + 512)
+            if let inBuf = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: AVAudioFrameCount(chunkFrames)),
+               let outBuf = AVAudioPCMBuffer(pcmFormat: dstFormat, frameCapacity: outCapacity) {
+                var offset = 0
+                var output: [Float] = []
+                output.reserveCapacity(Int(Double(samples.count) * ratio) + 256)
+
+                while true {
+                    var convError: NSError?
+                    let status = converter.convert(to: outBuf, error: &convError) { _, outStatus in
+                        if offset >= samples.count {
+                            outStatus.pointee = .endOfStream
+                            return nil
+                        }
+                        let count = min(chunkFrames, samples.count - offset)
+                        inBuf.frameLength = AVAudioFrameCount(count)
+                        if let ptr = inBuf.floatChannelData?[0] {
+                            samples.withUnsafeBufferPointer { srcPtr in
+                                if let base = srcPtr.baseAddress {
+                                    ptr.update(from: base.advanced(by: offset), count: count)
+                                }
+                            }
+                        }
+                        offset += count
+                        outStatus.pointee = .haveData
+                        return inBuf
+                    }
+
+                    if status == .error { break }
+                    let outCount = Int(outBuf.frameLength)
+                    if outCount > 0, let ch = outBuf.floatChannelData?[0] {
+                        output.append(contentsOf: UnsafeBufferPointer(start: ch, count: outCount))
+                    }
+                    outBuf.frameLength = 0
+                    if status == .endOfStream || (offset >= samples.count && outCount == 0) {
+                        break
+                    }
+                }
+
+                if !output.isEmpty {
+                    return output
+                }
+            }
+        }
+
+        // 兜底：降采样前先做二阶低通滤波消除混叠，再线性插值
+        var antiAliased = samples
+        if targetRate < sourceRate {
+            let cutoff = targetRate * 0.43
+            let w0 = 2.0 * Double.pi * cutoff / sourceRate
+            let alpha = sin(w0) / (2.0 * 0.7071)
+            let cosW0 = cos(w0)
+            let a0 = 1.0 + alpha
+            let lp = [
+                ((1.0 - cosW0) / 2.0) / a0,
+                (1.0 - cosW0) / a0,
+                ((1.0 - cosW0) / 2.0) / a0,
+                (-2.0 * cosW0) / a0,
+                (1.0 - alpha) / a0
+            ]
+            if var filter = vDSP.Biquad(coefficients: lp, channelCount: 1, sectionCount: 1, ofType: Float.self) {
+                antiAliased = filter.apply(input: samples)
+            }
+        }
+
         let step = sourceRate / targetRate
-        let outCount = max(1, Int(Double(samples.count) / step))
+        let outCount = max(1, Int(Double(antiAliased.count) / step))
         var result = [Float](repeating: 0.0, count: outCount)
         for i in 0..<outCount {
             let pos = Double(i) * step
-            let idx0 = min(samples.count - 1, Int(pos))
-            let idx1 = min(samples.count - 1, idx0 + 1)
+            let idx0 = min(antiAliased.count - 1, Int(pos))
+            let idx1 = min(antiAliased.count - 1, idx0 + 1)
             let frac = Float(pos - Double(idx0))
-            result[i] = samples[idx0] * (1.0 - frac) + samples[idx1] * frac
+            result[i] = antiAliased[idx0] * (1.0 - frac) + antiAliased[idx1] * frac
         }
         return result
     }

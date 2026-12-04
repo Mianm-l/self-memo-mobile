@@ -264,6 +264,19 @@ struct VoiceActionItem: Identifiable, Codable, Equatable {
     }
 }
 
+/// 自定义错词替换规则（如「玉算 → 预算」）
+struct VoiceWordCorrectionRule: Identifiable, Codable, Equatable {
+    var id: UUID
+    var wrong: String
+    var right: String
+
+    init(id: UUID = UUID(), wrong: String, right: String) {
+        self.id = id
+        self.wrong = wrong
+        self.right = right
+    }
+}
+
 /// 语音备忘录持久化主实体
 struct VoiceMemoRecord: Identifiable, Codable, Equatable {
     var id: UUID
@@ -278,13 +291,16 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
     var enhancedAudioFileName: String
     var speakers: [VoiceSpeakerProfile]
     var utterances: [VoiceUtterance]
+    var fullTranscript: String
     var keyPoints: [VoiceSummaryPoint]
     var actionItems: [VoiceActionItem]
     var keywords: [String]
     var manualBookmarks: [TimeInterval]
+    var manualKeySentences: [String]
     var processingState: VoiceProcessingState
     var statusNote: String
     var noiseFloorDB: Float?
+    var transcriberEngine: VoiceTranscriberEngineKind?
 
     init(
         id: UUID = UUID(),
@@ -299,13 +315,16 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
         enhancedAudioFileName: String = "enhanced.m4a",
         speakers: [VoiceSpeakerProfile] = [],
         utterances: [VoiceUtterance] = [],
+        fullTranscript: String = "",
         keyPoints: [VoiceSummaryPoint] = [],
         actionItems: [VoiceActionItem] = [],
         keywords: [String] = [],
         manualBookmarks: [TimeInterval] = [],
+        manualKeySentences: [String] = [],
         processingState: VoiceProcessingState = .ready,
         statusNote: String = "",
-        noiseFloorDB: Float? = nil
+        noiseFloorDB: Float? = nil,
+        transcriberEngine: VoiceTranscriberEngineKind? = nil
     ) {
         self.id = id
         self.title = title
@@ -319,13 +338,61 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
         self.enhancedAudioFileName = enhancedAudioFileName
         self.speakers = speakers
         self.utterances = utterances
+        self.fullTranscript = fullTranscript
         self.keyPoints = keyPoints
         self.actionItems = actionItems
         self.keywords = keywords
         self.manualBookmarks = manualBookmarks
+        self.manualKeySentences = manualKeySentences
         self.processingState = processingState
         self.statusNote = statusNote
         self.noiseFloorDB = noiseFloorDB
+        self.transcriberEngine = transcriberEngine
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, createdAt, duration, preset, sensitivity, diarizationSensitivity
+        case sourceKind, rawAudioFileName, enhancedAudioFileName, speakers, utterances
+        case fullTranscript, keyPoints, actionItems, keywords, manualBookmarks
+        case manualKeySentences, processingState, statusNote, noiseFloorDB, transcriberEngine
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0
+        preset = try c.decodeIfPresent(VoiceCapturePreset.self, forKey: .preset) ?? .handheldSoftVoice
+        sensitivity = try c.decodeIfPresent(VoiceSensitivityLevel.self, forKey: .sensitivity) ?? .strong
+        diarizationSensitivity = try c.decodeIfPresent(VoiceDiarizationSensitivity.self, forKey: .diarizationSensitivity) ?? .balanced
+        sourceKind = try c.decodeIfPresent(VoiceMemoSourceKind.self, forKey: .sourceKind) ?? .recorded
+        rawAudioFileName = try c.decodeIfPresent(String.self, forKey: .rawAudioFileName) ?? "raw.m4a"
+        enhancedAudioFileName = try c.decodeIfPresent(String.self, forKey: .enhancedAudioFileName) ?? "enhanced.m4a"
+        speakers = try c.decodeIfPresent([VoiceSpeakerProfile].self, forKey: .speakers) ?? []
+        utterances = try c.decodeIfPresent([VoiceUtterance].self, forKey: .utterances) ?? []
+        fullTranscript = try c.decodeIfPresent(String.self, forKey: .fullTranscript) ?? ""
+        keyPoints = try c.decodeIfPresent([VoiceSummaryPoint].self, forKey: .keyPoints) ?? []
+        actionItems = try c.decodeIfPresent([VoiceActionItem].self, forKey: .actionItems) ?? []
+        keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
+        manualBookmarks = try c.decodeIfPresent([TimeInterval].self, forKey: .manualBookmarks) ?? []
+        manualKeySentences = try c.decodeIfPresent([String].self, forKey: .manualKeySentences) ?? []
+        processingState = try c.decodeIfPresent(VoiceProcessingState.self, forKey: .processingState) ?? .ready
+        statusNote = try c.decodeIfPresent(String.self, forKey: .statusNote) ?? ""
+        noiseFloorDB = try c.decodeIfPresent(Float.self, forKey: .noiseFloorDB)
+        transcriberEngine = try c.decodeIfPresent(VoiceTranscriberEngineKind.self, forKey: .transcriberEngine)
+    }
+
+    var resolvedFullTranscript: String {
+        let trimmed = fullTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        let joined = utterances
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return joined
     }
 
     var softVoiceCount: Int {
@@ -359,7 +426,7 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
         return String(format: "%02d:%02d", mins, secs)
     }
 
-    /// 导出结构化 Markdown 纪要文本（含要点、待办与多人时间轴）
+    /// 导出结构化 Markdown 纪要文本（含要点、待办、全文转文字与多人时间轴）
     func markdownSummary() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_Hans_CN")
@@ -372,6 +439,9 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
         lines.append("- **时间**：\(formatter.string(from: createdAt))")
         lines.append("- **时长**：\(formattedDuration())")
         lines.append("- **模式**：\(preset.title)（\(sensitivity.title)）")
+        if let engine = transcriberEngine {
+            lines.append("- **识别引擎**：\(engine.displayName)")
+        }
         if !speakerNames.isEmpty {
             lines.append("- **说话人**：\(speakerNames)")
         }
@@ -405,6 +475,13 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
             lines.append("")
         }
 
+        let fullText = resolvedFullTranscript
+        if !fullText.isEmpty {
+            lines.append("## 全文转文字")
+            lines.append(fullText)
+            lines.append("")
+        }
+
         lines.append("## 多人对话记录")
         if utterances.isEmpty {
             lines.append("_暂无转写文本_")
@@ -429,6 +506,43 @@ struct VoiceMemoSettings: Codable, Equatable {
     var diarizationSensitivity: VoiceDiarizationSensitivity = .balanced
     var preferBuiltInMicOverBluetooth: Bool = true
     var customHotwords: [String] = []
+    var wordCorrections: [VoiceWordCorrectionRule] = []
+    var enableOnDeviceLLMPostProcess: Bool = true
+
+    init(
+        defaultPreset: VoiceCapturePreset = .handheldSoftVoice,
+        defaultSensitivity: VoiceSensitivityLevel = .strong,
+        diarizationSensitivity: VoiceDiarizationSensitivity = .balanced,
+        preferBuiltInMicOverBluetooth: Bool = true,
+        customHotwords: [String] = [],
+        wordCorrections: [VoiceWordCorrectionRule] = [],
+        enableOnDeviceLLMPostProcess: Bool = true
+    ) {
+        self.defaultPreset = defaultPreset
+        self.defaultSensitivity = defaultSensitivity
+        self.diarizationSensitivity = diarizationSensitivity
+        self.preferBuiltInMicOverBluetooth = preferBuiltInMicOverBluetooth
+        self.customHotwords = customHotwords
+        self.wordCorrections = wordCorrections
+        self.enableOnDeviceLLMPostProcess = enableOnDeviceLLMPostProcess
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case defaultPreset, defaultSensitivity, diarizationSensitivity
+        case preferBuiltInMicOverBluetooth, customHotwords
+        case wordCorrections, enableOnDeviceLLMPostProcess
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        defaultPreset = try c.decodeIfPresent(VoiceCapturePreset.self, forKey: .defaultPreset) ?? .handheldSoftVoice
+        defaultSensitivity = try c.decodeIfPresent(VoiceSensitivityLevel.self, forKey: .defaultSensitivity) ?? .strong
+        diarizationSensitivity = try c.decodeIfPresent(VoiceDiarizationSensitivity.self, forKey: .diarizationSensitivity) ?? .balanced
+        preferBuiltInMicOverBluetooth = try c.decodeIfPresent(Bool.self, forKey: .preferBuiltInMicOverBluetooth) ?? true
+        customHotwords = try c.decodeIfPresent([String].self, forKey: .customHotwords) ?? []
+        wordCorrections = try c.decodeIfPresent([VoiceWordCorrectionRule].self, forKey: .wordCorrections) ?? []
+        enableOnDeviceLLMPostProcess = try c.decodeIfPresent(Bool.self, forKey: .enableOnDeviceLLMPostProcess) ?? true
+    }
 }
 
 /// 从微信/文件转发导入的待处理音频

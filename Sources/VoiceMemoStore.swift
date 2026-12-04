@@ -16,6 +16,12 @@ final class VoiceMemoStore: ObservableObject {
     @Published var processingProgress: [UUID: (fraction: Double, stage: String)] = [:]
     @Published var pendingIncomingAudio: IncomingVoiceAudio? = nil
     @Published var incomingAudioError: String? = nil
+    @Published var engineCapability = VoiceEngineCapability(
+        modernModelSupported: false,
+        modernModelInstalled: false,
+        legacyOfflineReady: VoiceOfflineTranscriber.isOnDeviceChineseReady,
+        speechAuthorized: VoiceOfflineTranscriber.authorizationStatus == .authorized
+    )
 
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
 
@@ -25,6 +31,13 @@ final class VoiceMemoStore: ObservableObject {
 
     init() {
         load()
+        Task {
+            await refreshEngineCapability()
+        }
+    }
+
+    func refreshEngineCapability() async {
+        engineCapability = await VoiceOfflineTranscriber.checkCapability()
     }
 
     // MARK: - URL & Directory Helpers
@@ -252,13 +265,21 @@ final class VoiceMemoStore: ObservableObject {
 
             let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                memos[freshMIdx].utterances[freshUIdx].text = trimmed
+                let speakerNames = memos[freshMIdx].speakers.map(\.name)
+                let corrected = VoiceTranscriptCorrector.correctPlainText(
+                    trimmed,
+                    hotwords: settings.customHotwords,
+                    speakerNames: speakerNames,
+                    corrections: settings.wordCorrections
+                )
+                memos[freshMIdx].utterances[freshUIdx].text = corrected
                 memos[freshMIdx].utterances[freshUIdx].confidence = result.confidence
                 memos[freshMIdx].utterances[freshUIdx].isSoftVoice = true
                 memos[freshMIdx].utterances[freshUIdx].appliedBoostDB = max(
                     memos[freshMIdx].utterances[freshUIdx].appliedBoostDB,
                     memo.sensitivity.maxBoostDB + 4.0
                 )
+                syncFullTranscriptFromUtterancesIfNeeded(forIndex: freshMIdx)
                 refreshSummary(forIndex: freshMIdx)
                 save()
                 return nil
@@ -285,12 +306,17 @@ final class VoiceMemoStore: ObservableObject {
         let rawOutURL = shouldWriteRawM4A ? dir.appendingPathComponent("raw.m4a") : nil
         let enhOutURL = dir.appendingPathComponent("enhanced.m4a")
         let hotwords = settings.customHotwords
+        let wordCorrections = settings.wordCorrections
+        let enableLLM = settings.enableOnDeviceLLMPostProcess
 
-        let existingBookmarks = memos.first(where: { $0.id == memoID })?.manualBookmarks ?? []
-        let existingTitle = memos.first(where: { $0.id == memoID })?.title
-        let createdAt = memos.first(where: { $0.id == memoID })?.createdAt ?? Date()
+        let existingMemo = memos.first(where: { $0.id == memoID })
+        let existingBookmarks = existingMemo?.manualBookmarks ?? []
+        let existingManualKeySentences = existingMemo?.manualKeySentences ?? []
+        let existingSpeakers = existingMemo?.speakers ?? []
+        let existingTitle = existingMemo?.title
+        let createdAt = existingMemo?.createdAt ?? Date()
 
-        processingProgress[memoID] = (0.08, "正在双遍提亮弱声并过滤握持低噪...")
+        processingProgress[memoID] = (0.08, "正在双遍提亮弱声并准备低失真识别音轨...")
 
         activeTasks[memoID] = Task { [weak self] in
             guard let self else { return }
@@ -316,7 +342,7 @@ final class VoiceMemoStore: ObservableObject {
                     self.memos[idx].noiseFloorDB = report.noiseFloorDB
                     self.save()
                 }
-                self.processingProgress[memoID] = (0.32, "正在提取声纹特征区分多人发言...")
+                self.processingProgress[memoID] = (0.30, "正在提取声纹特征区分多人发言...")
 
                 let diarization = await Task.detached(priority: .userInitiated) {
                     VoiceSpeakerClusterer.clusterSpeakers(
@@ -328,12 +354,24 @@ final class VoiceMemoStore: ObservableObject {
 
                 guard !Task.isCancelled else { return }
 
-                // 若本地听写模型未就绪，仍完整保存原声/增强音轨与说话人分段并明确引导设置
-                guard VoiceOfflineTranscriber.isOnDeviceChineseReady else {
+                // 若本地已有重命名的说话人档案且数量接近，尽力沿用自定义名称（重转时不丢失称呼）
+                let resolvedSpeakers = Self.preserveCustomSpeakerNames(
+                    newSpeakers: diarization.speakers,
+                    existingSpeakers: existingSpeakers
+                )
+
+                let capability = await VoiceOfflineTranscriber.checkCapability()
+                self.engineCapability = capability
+
+                guard capability.anyEngineReady else {
                     self.applyAudioAndDiarizationOnly(
                         memoID: memoID,
                         report: report,
-                        diarization: diarization,
+                        diarization: VoiceDiarizationResult(
+                            speakers: resolvedSpeakers,
+                            segmentSpeakerIDs: diarization.segmentSpeakerIDs,
+                            segmentPitchHz: diarization.segmentPitchHz
+                        ),
                         bookmarks: existingBookmarks,
                         state: .needsOfflineModel,
                         note: VoiceOfflineTranscriberError.onDeviceModelUnavailable.localizedDescription
@@ -341,72 +379,92 @@ final class VoiceMemoStore: ObservableObject {
                     return
                 }
 
-                let totalSegments = report.segments.count
-                var utterances: [VoiceUtterance] = []
-                utterances.reserveCapacity(totalSegments)
+                let speakerNames = resolvedSpeakers.map(\.name)
+                let asrHotwords = Array(Set(hotwords + speakerNames.filter { !$0.hasPrefix("说话人") }))
 
-                let rate = 16000.0
-                for (i, seg) in report.segments.enumerated() {
-                    if Task.isCancelled { return }
-                    let pct = 0.35 + 0.58 * (Double(i) / Double(max(1, totalSegments)))
-                    self.processingProgress[memoID] = (pct, "纯端侧离线转写中 (\(i + 1)/\(max(1, totalSegments)))...")
-
-                    let paddedStart = max(0.0, seg.startTime - 0.25)
-                    let paddedEnd = min(Double(report.enhanced16k.count) / rate, seg.endTime + 0.32)
-                    let startIdx = max(0, min(report.enhanced16k.count - 1, Int(paddedStart * rate)))
-                    let endIdx = max(startIdx + 1, min(report.enhanced16k.count, Int(paddedEnd * rate)))
-                    let slice = Array(report.enhanced16k[startIdx..<endIdx])
-
-                    let chunk = try await VoiceOfflineTranscriber.transcribeSamples16k(
-                        slice,
-                        contextualStrings: hotwords
-                    )
-
-                    let speakerID = i < diarization.segmentSpeakerIDs.count
-                        ? diarization.segmentSpeakerIDs[i]
-                        : (diarization.speakers.first?.id ?? UUID())
-                    let pitchHz = i < diarization.segmentPitchHz.count ? diarization.segmentPitchHz[i] : nil
-                    let isStarred = existingBookmarks.contains {
-                        $0 >= seg.startTime - 2.0 && $0 <= seg.endTime + 2.0
+                let fullResult = try await VoiceOfflineTranscriber.transcribeFullAudio(
+                    asr16k: report.asr16k,
+                    enhanced16k: report.enhanced16k,
+                    segments: report.segments,
+                    contextualStrings: asrHotwords
+                ) { [weak self] fraction, stage in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.activeTasks[memoID] != nil else { return }
+                        self.processingProgress[memoID] = (fraction, stage)
                     }
-
-                    utterances.append(
-                        VoiceUtterance(
-                            speakerID: speakerID,
-                            startTime: seg.startTime,
-                            endTime: seg.endTime,
-                            text: chunk.text,
-                            confidence: chunk.confidence,
-                            rawRMSDB: seg.rawRMSDB,
-                            enhancedRMSDB: seg.enhancedRMSDB,
-                            appliedBoostDB: seg.appliedBoostDB,
-                            isSoftVoice: seg.isSoftVoice,
-                            isStarred: isStarred,
-                            pitchHz: pitchHz
-                        )
-                    )
                 }
 
-                self.processingProgress[memoID] = (0.95, "正在提炼核心要点与行动事项...")
-                let summary = VoiceSummaryExtractor.extract(
+                guard !Task.isCancelled else { return }
+                self.processingProgress[memoID] = (0.86, "正在校准同音错词并排版全文...")
+
+                // 第 1 步：词元级 N-best 替换 + 跨词错词/同音热词对齐
+                let correctedTokens = VoiceTranscriptCorrector.correctTokens(
+                    fullResult.tokens,
+                    hotwords: hotwords,
+                    speakerNames: speakerNames,
+                    corrections: wordCorrections
+                )
+
+                // 第 2 步：基于精确时间戳将连续全文词元映射回说话人时间轴（再合并同人短停顿）
+                let utterances = Self.buildAlignedUtterances(
+                    tokens: correctedTokens,
+                    segments: report.segments,
+                    diarization: VoiceDiarizationResult(
+                        speakers: resolvedSpeakers,
+                        segmentSpeakerIDs: diarization.segmentSpeakerIDs,
+                        segmentPitchHz: diarization.segmentPitchHz
+                    ),
+                    bookmarks: existingBookmarks,
+                    hotwords: hotwords,
+                    speakerNames: speakerNames,
+                    corrections: wordCorrections
+                )
+
+                // 第 3 步：拼接全文、规则断句与排版，必要时调用端侧大模型做错词语义微调
+                let rawJoined = VoiceOfflineTranscriber.joinTokensCleanly(correctedTokens)
+                let ruleCorrectedFull = VoiceTranscriptCorrector.correctPlainText(
+                    rawJoined.isEmpty ? fullResult.fullText : rawJoined,
+                    hotwords: hotwords,
+                    speakerNames: speakerNames,
+                    corrections: wordCorrections,
+                    normalizeBreaks: true
+                )
+                let formattedFull = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(ruleCorrectedFull)
+                let finalFullTranscript = await VoiceTranscriptCorrector.refineTranscriptWithOnDeviceLLMIfAvailable(
+                    formattedFull,
+                    hotwords: hotwords,
+                    speakerNames: speakerNames,
+                    enabled: enableLLM
+                )
+
+                guard !Task.isCancelled else { return }
+                self.processingProgress[memoID] = (0.94, "正在识别重点语句与待办事项...")
+
+                let summary = await VoiceSummaryExtractor.extractEnhancedAsync(
+                    fullTranscript: finalFullTranscript,
                     from: utterances,
-                    speakers: diarization.speakers,
+                    speakers: resolvedSpeakers,
                     manualBookmarks: existingBookmarks,
+                    manualKeySentences: existingManualKeySentences,
+                    customHotwords: hotwords,
                     createdAt: createdAt,
-                    existingTitle: existingTitle
+                    existingTitle: existingTitle,
+                    enableLLM: enableLLM
                 )
 
                 if let idx = self.memos.firstIndex(where: { $0.id == memoID }) {
                     self.memos[idx].duration = report.duration
                     self.memos[idx].noiseFloorDB = report.noiseFloorDB
-                    self.memos[idx].speakers = diarization.speakers
+                    self.memos[idx].speakers = resolvedSpeakers
                     self.memos[idx].utterances = utterances
+                    self.memos[idx].fullTranscript = finalFullTranscript
+                    self.memos[idx].transcriberEngine = fullResult.engine
                     self.memos[idx].keyPoints = summary.keyPoints
                     self.memos[idx].actionItems = summary.actionItems
                     self.memos[idx].keywords = summary.keywords
                     self.memos[idx].title = summary.suggestedTitle
                     self.memos[idx].processingState = .ready
-                    self.memos[idx].statusNote = utterances.isEmpty
+                    self.memos[idx].statusNote = utterances.isEmpty && finalFullTranscript.isEmpty
                         ? "未检测到清晰人声，可切换「弱声增强」音轨试听或调高灵敏度重转"
                         : ""
                     self.save()
@@ -445,6 +503,179 @@ final class VoiceMemoStore: ObservableObject {
                 self.activeTasks.removeValue(forKey: memoID)
             }
         }
+    }
+
+    private static func preserveCustomSpeakerNames(
+        newSpeakers: [VoiceSpeakerProfile],
+        existingSpeakers: [VoiceSpeakerProfile]
+    ) -> [VoiceSpeakerProfile] {
+        guard !existingSpeakers.isEmpty else { return newSpeakers }
+        return newSpeakers.enumerated().map { idx, sp in
+            guard idx < existingSpeakers.count else { return sp }
+            let old = existingSpeakers[idx]
+            var copy = sp
+            if !old.name.hasPrefix("说话人") {
+                copy.name = old.name
+                copy.isPriority = old.isPriority
+            }
+            return copy
+        }
+    }
+
+    /// 将连续全文词元按时间戳对齐到说话人段落，并合并同说话人的短停顿片段避免时间轴碎裂
+    private static func buildAlignedUtterances(
+        tokens: [VoiceTimedToken],
+        segments: [VoiceSpeechSegment],
+        diarization: VoiceDiarizationResult,
+        bookmarks: [TimeInterval],
+        hotwords: [String],
+        speakerNames: [String],
+        corrections: [VoiceWordCorrectionRule]
+    ) -> [VoiceUtterance] {
+        guard !segments.isEmpty else {
+            guard !tokens.isEmpty else { return [] }
+            let speakerID = diarization.speakers.first?.id ?? UUID()
+            let text = VoiceTranscriptCorrector.correctPlainText(
+                VoiceOfflineTranscriber.joinTokensCleanly(tokens),
+                hotwords: hotwords,
+                speakerNames: speakerNames,
+                corrections: corrections
+            )
+            return [
+                VoiceUtterance(
+                    speakerID: speakerID,
+                    startTime: tokens.first?.startTime ?? 0,
+                    endTime: tokens.last?.endTime ?? 1,
+                    text: text,
+                    confidence: nil
+                )
+            ]
+        }
+
+        // 为每个词元找到重叠度最大或最近的声学段落索引
+        var bucketTokens = [[VoiceTimedToken]](repeating: [], count: segments.count)
+        for token in tokens {
+            let mid = (token.startTime + token.endTime) * 0.5
+            var bestIdx: Int? = nil
+            var bestOverlap: TimeInterval = -1.0
+
+            for (sIdx, seg) in segments.enumerated() {
+                let overlap = min(token.endTime, seg.endTime + 0.15) - max(token.startTime, seg.startTime - 0.15)
+                if overlap > 0 && overlap > bestOverlap {
+                    bestOverlap = overlap
+                    bestIdx = sIdx
+                }
+            }
+
+            if bestIdx == nil {
+                var minDist: TimeInterval = .greatestFiniteMagnitude
+                for (sIdx, seg) in segments.enumerated() {
+                    let dist: TimeInterval
+                    if mid < seg.startTime {
+                        dist = seg.startTime - mid
+                    } else if mid > seg.endTime {
+                        dist = mid - seg.endTime
+                    } else {
+                        dist = 0
+                    }
+                    if dist < minDist {
+                        minDist = dist
+                        bestIdx = sIdx
+                    }
+                }
+            }
+
+            if let hitIdx = bestIdx {
+                bucketTokens[hitIdx].append(token)
+            }
+        }
+
+        var rawUtterances: [VoiceUtterance] = []
+        rawUtterances.reserveCapacity(segments.count)
+
+        for (i, seg) in segments.enumerated() {
+            let segTokens = bucketTokens[i]
+            let joined = VoiceOfflineTranscriber.joinTokensCleanly(segTokens)
+            let cleanedText = VoiceTranscriptCorrector.correctPlainText(
+                joined,
+                hotwords: hotwords,
+                speakerNames: speakerNames,
+                corrections: corrections,
+                normalizeBreaks: true
+            )
+            let confs = segTokens.compactMap(\.confidence).filter { $0 > 0 }
+            let avgConf: Float? = confs.isEmpty ? nil : confs.reduce(0, +) / Float(confs.count)
+
+            let speakerID = i < diarization.segmentSpeakerIDs.count
+                ? diarization.segmentSpeakerIDs[i]
+                : (diarization.speakers.first?.id ?? UUID())
+            let pitchHz = i < diarization.segmentPitchHz.count ? diarization.segmentPitchHz[i] : nil
+            let isStarred = bookmarks.contains {
+                $0 >= seg.startTime - 2.0 && $0 <= seg.endTime + 2.0
+            }
+
+            rawUtterances.append(
+                VoiceUtterance(
+                    speakerID: speakerID,
+                    startTime: seg.startTime,
+                    endTime: seg.endTime,
+                    text: cleanedText,
+                    confidence: avgConf,
+                    rawRMSDB: seg.rawRMSDB,
+                    enhancedRMSDB: seg.enhancedRMSDB,
+                    appliedBoostDB: seg.appliedBoostDB,
+                    isSoftVoice: seg.isSoftVoice,
+                    isStarred: isStarred,
+                    pitchHz: pitchHz
+                )
+            )
+        }
+
+        // 合并同一说话人停顿 <= 1.35s 且合并后时长 <= 28s 的连续气泡，避免时间轴过于碎裂
+        var merged: [VoiceUtterance] = []
+        for utt in rawUtterances {
+            if let last = merged.last,
+               last.speakerID == utt.speakerID,
+               (utt.startTime - last.endTime) <= 1.35,
+               (utt.endTime - last.startTime) <= 28.0 {
+                let mergedText: String
+                if last.text.isEmpty {
+                    mergedText = utt.text
+                } else if utt.text.isEmpty {
+                    mergedText = last.text
+                } else {
+                    let sep = (last.text.last.map { "，。！？；;,.!?".contains($0) } ?? false) ? "" : "，"
+                    mergedText = last.text + sep + utt.text
+                }
+
+                let mergedConf: Float?
+                switch (last.confidence, utt.confidence) {
+                case let (.some(a), .some(b)): mergedConf = (a + b) * 0.5
+                case let (.some(a), .none): mergedConf = a
+                case let (.none, .some(b)): mergedConf = b
+                case (.none, .none): mergedConf = nil
+                }
+
+                merged[merged.count - 1] = VoiceUtterance(
+                    id: last.id,
+                    speakerID: last.speakerID,
+                    startTime: last.startTime,
+                    endTime: utt.endTime,
+                    text: mergedText,
+                    confidence: mergedConf,
+                    rawRMSDB: min(last.rawRMSDB, utt.rawRMSDB),
+                    enhancedRMSDB: max(last.enhancedRMSDB, utt.enhancedRMSDB),
+                    appliedBoostDB: max(last.appliedBoostDB, utt.appliedBoostDB),
+                    isSoftVoice: last.isSoftVoice || utt.isSoftVoice,
+                    isStarred: last.isStarred || utt.isStarred,
+                    pitchHz: last.pitchHz ?? utt.pitchHz
+                )
+            } else {
+                merged.append(utt)
+            }
+        }
+
+        return merged
     }
 
     private func applyAudioAndDiarizationOnly(
@@ -541,9 +772,117 @@ final class VoiceMemoStore: ObservableObject {
     func updateUtteranceText(memoID: UUID, utteranceID: UUID, text: String) {
         guard let mIdx = memos.firstIndex(where: { $0.id == memoID }),
               let uIdx = memos[mIdx].utterances.firstIndex(where: { $0.id == utteranceID }) else { return }
-        memos[mIdx].utterances[uIdx].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let oldText = memos[mIdx].utterances[uIdx].text
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        memos[mIdx].utterances[uIdx].text = clean
+        if !oldText.isEmpty && !clean.isEmpty && memos[mIdx].fullTranscript.contains(oldText) {
+            memos[mIdx].fullTranscript = memos[mIdx].fullTranscript.replacingOccurrences(of: oldText, with: clean)
+        } else {
+            syncFullTranscriptFromUtterancesIfNeeded(forIndex: mIdx)
+        }
         refreshSummary(forIndex: mIdx)
         save()
+    }
+
+    func updateFullTranscript(memoID: UUID, text: String) {
+        guard let mIdx = memos.firstIndex(where: { $0.id == memoID }) else { return }
+        let formatted = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(text)
+        memos[mIdx].fullTranscript = formatted
+        refreshSummary(forIndex: mIdx)
+        save()
+    }
+
+    /// 批量将「错词 → 正词」应用到整条备忘（全文 + 时间轴气泡 + 重点句），可选同步写入全局纠错词典
+    func applyWordCorrection(
+        memoID: UUID,
+        wrong: String,
+        right: String,
+        saveToSettings: Bool
+    ) {
+        let cleanWrong = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRight = right.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanWrong.isEmpty, cleanWrong != cleanRight else { return }
+
+        if saveToSettings {
+            if let existingIdx = settings.wordCorrections.firstIndex(where: { $0.wrong == cleanWrong }) {
+                settings.wordCorrections[existingIdx].right = cleanRight
+            } else {
+                settings.wordCorrections.append(VoiceWordCorrectionRule(wrong: cleanWrong, right: cleanRight))
+            }
+        }
+
+        if let mIdx = memos.firstIndex(where: { $0.id == memoID }) {
+            if !memos[mIdx].fullTranscript.isEmpty {
+                memos[mIdx].fullTranscript = memos[mIdx].fullTranscript.replacingOccurrences(of: cleanWrong, with: cleanRight)
+            }
+            for uIdx in memos[mIdx].utterances.indices {
+                memos[mIdx].utterances[uIdx].text = memos[mIdx].utterances[uIdx].text
+                    .replacingOccurrences(of: cleanWrong, with: cleanRight)
+            }
+            for kIdx in memos[mIdx].manualKeySentences.indices {
+                memos[mIdx].manualKeySentences[kIdx] = memos[mIdx].manualKeySentences[kIdx]
+                    .replacingOccurrences(of: cleanWrong, with: cleanRight)
+            }
+            refreshSummary(forIndex: mIdx)
+        }
+        save()
+    }
+
+    /// 用最新热词表、说话人姓名与纠错规则重新校准当前备忘的文字（无需重新识别音频）
+    func reapplyVocabularyAndRules(memoID: UUID) {
+        guard let mIdx = memos.firstIndex(where: { $0.id == memoID }) else { return }
+        let speakerNames = memos[mIdx].speakers.map(\.name)
+        let hotwords = settings.customHotwords
+        let rules = settings.wordCorrections
+
+        if !memos[mIdx].fullTranscript.isEmpty {
+            let fixed = VoiceTranscriptCorrector.correctPlainText(
+                memos[mIdx].fullTranscript,
+                hotwords: hotwords,
+                speakerNames: speakerNames,
+                corrections: rules,
+                normalizeBreaks: true
+            )
+            memos[mIdx].fullTranscript = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(fixed)
+        }
+        for uIdx in memos[mIdx].utterances.indices where !memos[mIdx].utterances[uIdx].text.isEmpty {
+            memos[mIdx].utterances[uIdx].text = VoiceTranscriptCorrector.correctPlainText(
+                memos[mIdx].utterances[uIdx].text,
+                hotwords: hotwords,
+                speakerNames: speakerNames,
+                corrections: rules,
+                normalizeBreaks: true
+            )
+        }
+        refreshSummary(forIndex: mIdx)
+        save()
+    }
+
+    /// 在「全文转文字」里手动标星/取消标星重点句，即时同步到「讲话要点与结论」
+    func toggleManualKeySentence(memoID: UUID, sentence: String) {
+        guard let mIdx = memos.firstIndex(where: { $0.id == memoID }) else { return }
+        let clean = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetNorm = VoiceSummaryExtractor.normalizeForComparison(clean)
+        guard !targetNorm.isEmpty else { return }
+
+        if let hitIdx = memos[mIdx].manualKeySentences.firstIndex(where: {
+            VoiceSummaryExtractor.normalizeForComparison($0) == targetNorm
+        }) {
+            memos[mIdx].manualKeySentences.remove(at: hitIdx)
+        } else {
+            memos[mIdx].manualKeySentences.append(clean)
+        }
+        refreshSummary(forIndex: mIdx)
+        save()
+    }
+
+    private func syncFullTranscriptFromUtterancesIfNeeded(forIndex idx: Int) {
+        guard memos[idx].fullTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let joined = memos[idx].utterances
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "。")
+        memos[idx].fullTranscript = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(joined)
     }
 
     func reassignUtteranceSpeaker(memoID: UUID, utteranceID: UUID, speakerID: UUID) {
@@ -595,6 +934,37 @@ final class VoiceMemoStore: ObservableObject {
         save()
     }
 
+    func reExtractSummaryEnhanced(memoID: UUID) async {
+        guard let mIdx = memos.firstIndex(where: { $0.id == memoID }) else { return }
+        let memo = memos[mIdx]
+        let existingDoneByTitle = Dictionary(
+            memo.actionItems.map { ($0.title, $0.isDone) },
+            uniquingKeysWith: { first, second in first || second }
+        )
+        let summary = await VoiceSummaryExtractor.extractEnhancedAsync(
+            fullTranscript: memo.resolvedFullTranscript,
+            from: memo.utterances,
+            speakers: memo.speakers,
+            manualBookmarks: memo.manualBookmarks,
+            manualKeySentences: memo.manualKeySentences,
+            customHotwords: settings.customHotwords,
+            createdAt: memo.createdAt,
+            existingTitle: memo.title,
+            enableLLM: settings.enableOnDeviceLLMPostProcess
+        )
+        guard let freshIdx = memos.firstIndex(where: { $0.id == memoID }) else { return }
+        memos[freshIdx].keyPoints = summary.keyPoints
+        memos[freshIdx].keywords = summary.keywords
+        memos[freshIdx].actionItems = summary.actionItems.map { item in
+            var copy = item
+            if let done = existingDoneByTitle[item.title] {
+                copy.isDone = done
+            }
+            return copy
+        }
+        save()
+    }
+
     private func refreshSummary(forIndex idx: Int) {
         let memo = memos[idx]
         let existingDoneByTitle = Dictionary(
@@ -602,9 +972,12 @@ final class VoiceMemoStore: ObservableObject {
             uniquingKeysWith: { first, second in first || second }
         )
         let summary = VoiceSummaryExtractor.extract(
+            fullTranscript: memo.resolvedFullTranscript,
             from: memo.utterances,
             speakers: memo.speakers,
             manualBookmarks: memo.manualBookmarks,
+            manualKeySentences: memo.manualKeySentences,
+            customHotwords: settings.customHotwords,
             createdAt: memo.createdAt,
             existingTitle: memo.title
         )

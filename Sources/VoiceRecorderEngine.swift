@@ -42,6 +42,7 @@ private final class VoiceAudioPipelineState: @unchecked Sendable {
     var isTranscribingDraft = false
     var isAppInBackground = false
     var customHotwords: [String] = []
+    var wordCorrections: [VoiceWordCorrectionRule] = []
 
     func reset() {
         outputFile = nil
@@ -95,7 +96,8 @@ final class VoiceRecorderEngine: ObservableObject {
         preset: VoiceCapturePreset,
         sensitivity: VoiceSensitivityLevel,
         preferBuiltInMic: Bool,
-        customHotwords: [String]
+        customHotwords: [String],
+        wordCorrections: [VoiceWordCorrectionRule] = []
     ) async -> Bool {
         guard !isRecording else { return true }
         self.preset = preset
@@ -125,7 +127,8 @@ final class VoiceRecorderEngine: ObservableObject {
             try prepareAndStartEngine(
                 writingTo: tempURL,
                 inBackground: inBackground,
-                customHotwords: customHotwords
+                customHotwords: customHotwords,
+                wordCorrections: wordCorrections
             )
         } catch {
             errorMessage = VoiceRecorderError.audioEngineFailed(error.localizedDescription).localizedDescription
@@ -264,7 +267,8 @@ final class VoiceRecorderEngine: ObservableObject {
     private func prepareAndStartEngine(
         writingTo url: URL,
         inBackground: Bool,
-        customHotwords: [String]
+        customHotwords: [String],
+        wordCorrections: [VoiceWordCorrectionRule]
     ) throws {
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
@@ -314,6 +318,7 @@ final class VoiceRecorderEngine: ObservableObject {
             state.tapToOutputConverter = AVAudioConverter(from: hwFormat, to: writeFormat)
             state.isAppInBackground = inBackground
             state.customHotwords = customHotwords
+            state.wordCorrections = wordCorrections
         }
 
         let queue = audioQueue
@@ -453,6 +458,7 @@ final class VoiceRecorderEngine: ObservableObject {
         let sliceStart = state.draftSegmentStartTime
         let boost = state.draftPeakBoostDB
         let hotwords = state.customHotwords
+        let corrections = state.wordCorrections
         state.draftBuffer16k.removeAll(keepingCapacity: true)
         state.draftSilenceFrames = 0
         state.draftPeakBoostDB = 0
@@ -470,7 +476,14 @@ final class VoiceRecorderEngine: ObservableObject {
                 contextualStrings: hotwords
             ) else { return }
 
-            let clean = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let corrected = VoiceTranscriptCorrector.correctPlainText(
+                result.text,
+                hotwords: hotwords,
+                speakerNames: [],
+                corrections: corrections,
+                normalizeBreaks: true
+            )
+            let clean = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !clean.isEmpty else { return }
             let line = VoiceLiveDraftLine(
                 timestamp: sliceStart,

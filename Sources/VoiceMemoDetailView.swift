@@ -172,12 +172,25 @@ final class VoiceAudioPlayerController: NSObject, ObservableObject, AVAudioPlaye
 }
 
 private enum DetailSubTab: String, CaseIterable, Identifiable {
-    case summary = "讲话要点与待办"
-    case timeline = "多人对话时间轴"
+    case summary = "要点与待办"
+    case fullText = "全文转文字"
+    case timeline = "对话时间轴"
     var id: String { rawValue }
 }
 
-/// 语音备忘录详情工作台：双音轨弱声回放、说话人合并/改名、要点提炼、多人时间轴与 Markdown 导出
+private enum FullTextDisplayMode: String, CaseIterable, Identifiable {
+    case highlighted = "重点高亮"
+    case plain = "纯净全文"
+    var id: String { rawValue }
+}
+
+private struct WordCorrectionSuggestion: Identifiable, Equatable {
+    let id = UUID()
+    let wrong: String
+    let right: String
+}
+
+/// 语音备忘录详情工作台：双音轨弱声回放、说话人合并/改名、要点提炼、全文转文字、错词纠偏与 Markdown 导出
 struct VoiceMemoDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: VoiceMemoStore
@@ -185,14 +198,23 @@ struct VoiceMemoDetailView: View {
 
     @StateObject private var player = VoiceAudioPlayerController()
     @State private var activeTab: DetailSubTab = .summary
+    @State private var fullTextMode: FullTextDisplayMode = .highlighted
+    @State private var fullTextSearch = ""
 
     @State private var editingTitle = false
     @State private var titleDraft = ""
     @State private var editingSpeaker: VoiceSpeakerProfile? = nil
     @State private var editingUtterance: VoiceUtterance? = nil
+    @State private var showingFullTextEditor = false
+    @State private var showingQuickReplace = false
+    @State private var quickReplaceInitialWrong = ""
+    @State private var suggestedCorrection: WordCorrectionSuggestion? = nil
     @State private var showingReprocessSheet = false
     @State private var showingNewActionSheet = false
     @State private var retranscribingUtteranceID: UUID? = nil
+    @State private var isDownloadingModernModel = false
+    @State private var isReExtractingSummary = false
+    @State private var dismissedModernBanner = false
     @State private var toastMessage: String? = nil
     @State private var confirmDelete = false
     @State private var markdownShareURL: URL? = nil
@@ -230,17 +252,29 @@ struct VoiceMemoDetailView: View {
                     processingBanner(fraction: progress.fraction, stage: progress.stage)
                 } else if memo.processingState == .needsOfflineModel || memo.processingState == .failed {
                     offlineIssueBanner(memo)
+                } else if memo.processingState == .ready,
+                          store.engineCapability.modernModelSupported,
+                          !store.engineCapability.modernModelInstalled,
+                          !dismissedModernBanner {
+                    modernModelUpgradeBanner(memo)
+                }
+
+                if let suggestion = suggestedCorrection {
+                    correctionSuggestionBanner(suggestion, memo: memo)
                 }
 
                 Picker("详情视图", selection: $activeTab) {
-                    Text(DetailSubTab.summary.rawValue).tag(DetailSubTab.summary)
-                    Text("多人对话时间轴 (\(memo.utterances.count))").tag(DetailSubTab.timeline)
+                    Text("要点与待办").tag(DetailSubTab.summary)
+                    Text("全文转文字").tag(DetailSubTab.fullText)
+                    Text("时间轴 (\(memo.utterances.count))").tag(DetailSubTab.timeline)
                 }
                 .pickerStyle(.segmented)
 
                 switch activeTab {
                 case .summary:
                     summaryPane(memo)
+                case .fullText:
+                    fullTranscriptPane(memo)
                 case .timeline:
                     timelinePane(memo)
                 }
@@ -270,6 +304,11 @@ struct VoiceMemoDetailView: View {
                 }
 
                 Menu {
+                    Button {
+                        copyFullTranscript(memo)
+                    } label: {
+                        Label("复制全文转文字", systemImage: "text.alignleft")
+                    }
                     ShareLink(item: memo.markdownSummary()) {
                         Label("分享 Markdown 文本", systemImage: "square.and.arrow.up")
                     }
@@ -290,13 +329,29 @@ struct VoiceMemoDetailView: View {
                     }
                     Divider()
                     Button {
+                        quickReplaceInitialWrong = ""
+                        showingQuickReplace = true
+                    } label: {
+                        Label("批量纠错错词", systemImage: "character.textbox")
+                    }
+                    Button {
+                        store.reapplyVocabularyAndRules(memoID: memo.id)
+                        showToast("已按热词与纠错词典重新校准")
+                    } label: {
+                        Label("按词典校准已有文字", systemImage: "wand.and.stars")
+                    }
+                    Button {
                         showingReprocessSheet = true
                     } label: {
                         Label("调高灵敏度全篇重转", systemImage: "arrow.clockwise")
                     }
                     Button {
-                        store.reExtractSummary(memoID: memo.id)
-                        showToast("已按当前编辑与标星重新提炼要点")
+                        Task {
+                            isReExtractingSummary = true
+                            await store.reExtractSummaryEnhanced(memoID: memo.id)
+                            isReExtractingSummary = false
+                            showToast("已按当前全文与标星重新提炼要点")
+                        }
                     } label: {
                         Label("重新提炼要点与行动项", systemImage: "sparkles")
                     }
@@ -313,6 +368,7 @@ struct VoiceMemoDetailView: View {
         }
         .onAppear {
             syncMediaState(for: memo)
+            Task { await store.refreshEngineCapability() }
         }
         .onChange(of: memo.processingState) { _, newState in
             if newState == .ready || newState == .needsOfflineModel || newState == .failed {
@@ -323,6 +379,9 @@ struct VoiceMemoDetailView: View {
             syncMediaState(for: memo)
         }
         .onChange(of: memo.utterances.count) { _, _ in
+            markdownShareURL = store.makeTemporaryMarkdownURL(for: memo)
+        }
+        .onChange(of: memo.fullTranscript) { _, _ in
             markdownShareURL = store.makeTemporaryMarkdownURL(for: memo)
         }
         .alert("重命名备忘标题", isPresented: $editingTitle) {
@@ -355,7 +414,26 @@ struct VoiceMemoDetailView: View {
                 store: store,
                 memo: memo,
                 utterance: utterance
-            )
+            ) { wrong, right in
+                suggestedCorrection = WordCorrectionSuggestion(wrong: wrong, right: right)
+            }
+        }
+        .sheet(isPresented: $showingFullTextEditor) {
+            VoiceFullTranscriptEditorSheet(
+                store: store,
+                memo: memo
+            ) { wrong, right in
+                suggestedCorrection = WordCorrectionSuggestion(wrong: wrong, right: right)
+            }
+        }
+        .sheet(isPresented: $showingQuickReplace) {
+            VoiceQuickWordReplaceSheet(
+                store: store,
+                memo: memo,
+                initialWrong: quickReplaceInitialWrong
+            ) { msg in
+                showToast(msg)
+            }
         }
         .sheet(isPresented: $showingReprocessSheet) {
             VoiceReprocessSheet(store: store, memo: memo)
@@ -385,7 +463,7 @@ struct VoiceMemoDetailView: View {
                         Text("·")
                         Text(memo.preset.shortTag)
                         Text("·")
-                        Text("纯本地")
+                        Text(memo.transcriberEngine == .speechTranscriber ? "端侧大模型" : "纯本地")
                             .foregroundStyle(Self.mintGreen)
                     }
                     .font(.caption)
@@ -573,6 +651,103 @@ struct VoiceMemoDetailView: View {
         .background(Self.amberOrange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private func modernModelUpgradeBanner(_ memo: VoiceMemoRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .foregroundStyle(Self.cobaltBlue)
+                Text("可下载新一代端侧中文大模型提升识别率")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Button {
+                    dismissedModernBanner = true
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text("当前机器支持苹果官方全新离线长语音模型（仅下载系统模型，录音仍严格不出手机），升级后错词更少、全文断句更自然。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button {
+                Task {
+                    isDownloadingModernModel = true
+                    defer { isDownloadingModernModel = false }
+                    do {
+                        let ok = try await VoiceOfflineTranscriber.downloadModernChineseModelIfNeeded()
+                        await store.refreshEngineCapability()
+                        if ok {
+                            showToast("高精度模型已就绪，正在自动重转本条录音...")
+                            store.reprocessMemo(
+                                memoID: memo.id,
+                                preset: memo.preset,
+                                sensitivity: memo.sensitivity,
+                                diarizationSensitivity: memo.diarizationSensitivity
+                            )
+                        } else {
+                            showToast("暂未完成安装，请在设置页重试")
+                        }
+                    } catch {
+                        showToast("下载失败：\(error.localizedDescription)")
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if isDownloadingModernModel {
+                        ProgressView().controlSize(.mini)
+                        Text("正在下载并升级模型...")
+                    } else {
+                        Label("下载模型并重转本条", systemImage: "arrow.down.circle.fill")
+                    }
+                }
+                .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(isDownloadingModernModel)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Self.cobaltBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func correctionSuggestionBanner(_ suggestion: WordCorrectionSuggestion, memo: VoiceMemoRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("检测到词错修改：「\(suggestion.wrong)」→「\(suggestion.right)」")
+                .font(.caption.weight(.semibold))
+            Text("是否把本条纪要其余位置的「\(suggestion.wrong)」一并改掉，并记住到全局自动纠错词典？")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("同步改全文并记住") {
+                    store.applyWordCorrection(
+                        memoID: memo.id,
+                        wrong: suggestion.wrong,
+                        right: suggestion.right,
+                        saveToSettings: true
+                    )
+                    suggestedCorrection = nil
+                    showToast("已全局替换并记住「\(suggestion.wrong) → \(suggestion.right)」")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+
+                Button("仅改本句") {
+                    suggestedCorrection = nil
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Self.mintGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+    }
+
     // MARK: - Sub-View A: 要点与行动项
 
     private func summaryPane(_ memo: VoiceMemoRecord) -> some View {
@@ -594,10 +769,29 @@ struct VoiceMemoDetailView: View {
 
             // 核心要点 & 决策口径
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
+                HStack(spacing: 8) {
                     Text("讲话要点与结论")
                         .font(.headline)
                     Spacer()
+                    Button {
+                        Task {
+                            isReExtractingSummary = true
+                            await store.reExtractSummaryEnhanced(memoID: memo.id)
+                            isReExtractingSummary = false
+                            showToast("已重新提炼重点语句")
+                        }
+                    } label: {
+                        if isReExtractingSummary {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Label("重提重点", systemImage: "sparkles")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Self.cobaltBlue)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReExtractingSummary)
+
                     Text("\(memo.keyPoints.count) 条")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -758,7 +952,301 @@ struct VoiceMemoDetailView: View {
         }
     }
 
-    // MARK: - Sub-View B: 多人对话时间轴
+    // MARK: - Sub-View B: 全文转文字
+
+    private func fullTranscriptPane(_ memo: VoiceMemoRecord) -> some View {
+        let fullText = memo.resolvedFullTranscript
+        let paragraphs = fullText
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let searchQuery = fullTextSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            // 顶部控制栏与快捷纠错按钮
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("全文转文字")
+                                .font(.headline)
+                            Text("共 \(fullText.count) 字")
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Self.cobaltBlue)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Self.cobaltBlue.opacity(0.12), in: Capsule())
+                        }
+                        if let engine = memo.transcriberEngine {
+                            Text(engine.displayName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Picker("阅读视图", selection: $fullTextMode) {
+                        ForEach(FullTextDisplayMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 152)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        actionPill("复制全文", icon: "doc.on.doc", tint: Self.cobaltBlue) {
+                            copyFullTranscript(memo)
+                        }
+                        actionPill("编辑全文", icon: "pencil", tint: Self.cobaltBlue) {
+                            showingFullTextEditor = true
+                        }
+                        actionPill("替换错词", icon: "character.textbox", tint: Self.amberOrange) {
+                            quickReplaceInitialWrong = ""
+                            showingQuickReplace = true
+                        }
+                        actionPill("按词典校准", icon: "wand.and.stars", tint: Self.mintGreen) {
+                            store.reapplyVocabularyAndRules(memoID: memo.id)
+                            showToast("已按热词与纠错词典校准全文")
+                        }
+                        actionPill("重转全篇", icon: "arrow.clockwise", tint: .secondary) {
+                            showingReprocessSheet = true
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("在全文中搜索关键词...", text: $fullTextSearch)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                    if !fullTextSearch.isEmpty {
+                        Button {
+                            fullTextSearch = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color(uiColor: .tertiarySystemFill).opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+
+            if fullText.isEmpty {
+                ContentUnavailableView(
+                    "暂无全文转写文本",
+                    systemImage: "doc.text.magnifyingglass",
+                    description: Text("请确认录音中有清晰人声且端侧离线模型已就绪，可点上方「重转全篇」重试。")
+                )
+            } else if fullTextMode == .plain {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("长按文字可自由拖选复制片段；点击右上「编辑全文」可直接校对全文")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(fullText)
+                        .font(.subheadline)
+                        .lineSpacing(6)
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("已自动高亮识别出的决策与要点句；长按任意句子可标星重点、试听原文或快速改错词")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+
+                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { pIdx, para in
+                        let rawSentences = VoiceSummaryExtractor.splitChineseSentences(para)
+                        let visibleSentences = searchQuery.isEmpty
+                            ? rawSentences
+                            : rawSentences.filter { $0.localizedCaseInsensitiveContains(searchQuery) }
+
+                        if !visibleSentences.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("第 \(pIdx + 1) 段")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+
+                                ForEach(Array(visibleSentences.enumerated()), id: \.offset) { _, sentence in
+                                    fullTextSentenceRow(sentence, memo: memo)
+                                }
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func fullTextSentenceRow(_ sentence: String, memo: VoiceMemoRecord) -> some View {
+        let highlight = matchedPointInfo(for: sentence, in: memo)
+        let timestamp = matchingTimestamp(for: sentence, in: memo)
+
+        let accentColor: Color? = {
+            guard let highlight else { return nil }
+            if highlight.isManualStar { return Self.amberOrange }
+            return highlight.category == .decision ? Self.mintGreen : Self.cobaltBlue
+        }()
+
+        return VStack(alignment: .leading, spacing: 5) {
+            if let highlight {
+                HStack(spacing: 6) {
+                    Text(highlight.isManualStar ? "★ 重点语句" : highlight.category.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(accentColor ?? Self.cobaltBlue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background((accentColor ?? Self.cobaltBlue).opacity(0.14), in: Capsule())
+
+                    if let ts = timestamp {
+                        Text(VoiceMemoRecord.formatClock(ts))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Text(sentence)
+                .font(.subheadline)
+                .lineSpacing(4)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, highlight != nil ? 8 : 4)
+        .padding(.horizontal, highlight != nil ? 10 : 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            (accentColor ?? .clear).opacity(highlight != nil ? 0.08 : 0),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .overlay(alignment: .leading) {
+            if let accentColor {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(accentColor)
+                    .frame(width: 3)
+                    .padding(.vertical, 4)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let ts = timestamp {
+                player.seek(
+                    to: ts,
+                    playIfPaused: true,
+                    url: store.audioURL(for: memo, track: player.track)
+                )
+                showToast("已定位至 \(VoiceMemoRecord.formatClock(ts)) 试听")
+            }
+        }
+        .contextMenu {
+            Button {
+                store.toggleManualKeySentence(memoID: memo.id, sentence: sentence)
+                showToast(highlight?.isManualStar == true ? "已取消重点语句标记" : "已标为重点语句并同步到要点")
+            } label: {
+                Label(
+                    highlight?.isManualStar == true ? "取消重点语句标记" : "标为重点语句",
+                    systemImage: highlight?.isManualStar == true ? "star.slash" : "star.fill"
+                )
+            }
+
+            if let ts = timestamp {
+                Button {
+                    player.seek(
+                        to: ts,
+                        playIfPaused: true,
+                        url: store.audioURL(for: memo, track: player.track)
+                    )
+                } label: {
+                    Label("试听本句录音 (\(VoiceMemoRecord.formatClock(ts)))", systemImage: "play.fill")
+                }
+            }
+
+            Button {
+                quickReplaceInitialWrong = String(sentence.prefix(12))
+                showingQuickReplace = true
+            } label: {
+                Label("纠正此处错词", systemImage: "character.textbox")
+            }
+
+            Button {
+                UIPasteboard.general.string = sentence
+                showToast("已复制该句")
+            } label: {
+                Label("复制这句", systemImage: "doc.on.doc")
+            }
+        }
+    }
+
+    private func actionPill(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(tint.opacity(0.11), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func matchedPointInfo(
+        for sentence: String,
+        in memo: VoiceMemoRecord
+    ) -> (category: VoicePointCategory, isManualStar: Bool)? {
+        let normSent = VoiceSummaryExtractor.normalizeForComparison(sentence)
+        guard !normSent.isEmpty else { return nil }
+
+        if memo.manualKeySentences.contains(where: {
+            let n = VoiceSummaryExtractor.normalizeForComparison($0)
+            return n == normSent || (n.count >= 6 && normSent.contains(n)) || (normSent.count >= 6 && n.contains(normSent))
+        }) {
+            return (.keyPoint, true)
+        }
+
+        for point in memo.keyPoints {
+            let normPt = VoiceSummaryExtractor.normalizeForComparison(point.text)
+            if normPt == normSent ||
+                (normPt.count >= 6 && normSent.contains(normPt)) ||
+                (normSent.count >= 6 && normPt.contains(normSent)) {
+                return (point.category, point.isManualStar)
+            }
+        }
+        return nil
+    }
+
+    private func matchingTimestamp(for sentence: String, in memo: VoiceMemoRecord) -> TimeInterval? {
+        let clean = VoiceSummaryExtractor.normalizeForComparison(sentence)
+        guard !clean.isEmpty else { return nil }
+        for utt in memo.utterances {
+            let u = VoiceSummaryExtractor.normalizeForComparison(utt.text)
+            guard !u.isEmpty else { continue }
+            if u.contains(clean) || clean.contains(u) {
+                return utt.startTime
+            }
+            let prefix = String(clean.prefix(min(8, clean.count)))
+            if prefix.count >= 4 && u.contains(prefix) {
+                return utt.startTime
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Sub-View C: 多人对话时间轴
 
     private func timelinePane(_ memo: VoiceMemoRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -914,6 +1402,16 @@ struct VoiceMemoDetailView: View {
         showToast("已复制 Markdown 格式纪要到剪贴板")
     }
 
+    private func copyFullTranscript(_ memo: VoiceMemoRecord) {
+        let text = memo.resolvedFullTranscript
+        guard !text.isEmpty else {
+            showToast("当前暂无可复制的全文文本")
+            return
+        }
+        UIPasteboard.general.string = text
+        showToast("已复制全文转文字到剪贴板")
+    }
+
     private func showToast(_ text: String) {
         withAnimation {
             toastMessage = text
@@ -1033,14 +1531,21 @@ private struct VoiceUtteranceEditorSheet: View {
     @ObservedObject var store: VoiceMemoStore
     let memo: VoiceMemoRecord
     let utterance: VoiceUtterance
+    let onSuggestedRule: (String, String) -> Void
 
     @State private var textDraft: String
     @State private var selectedSpeakerID: UUID
 
-    init(store: VoiceMemoStore, memo: VoiceMemoRecord, utterance: VoiceUtterance) {
+    init(
+        store: VoiceMemoStore,
+        memo: VoiceMemoRecord,
+        utterance: VoiceUtterance,
+        onSuggestedRule: @escaping (String, String) -> Void
+    ) {
         self.store = store
         self.memo = memo
         self.utterance = utterance
+        self.onSuggestedRule = onSuggestedRule
         _textDraft = State(initialValue: utterance.text)
         _selectedSpeakerID = State(initialValue: utterance.speakerID)
     }
@@ -1072,7 +1577,14 @@ private struct VoiceUtteranceEditorSheet: View {
                         if selectedSpeakerID != utterance.speakerID {
                             store.reassignUtteranceSpeaker(memoID: memo.id, utteranceID: utterance.id, speakerID: selectedSpeakerID)
                         }
+                        let suggestion = VoiceTranscriptCorrector.detectSuggestedCorrectionRule(
+                            oldText: utterance.text,
+                            newText: textDraft
+                        )
                         store.updateUtteranceText(memoID: memo.id, utteranceID: utterance.id, text: textDraft)
+                        if let suggestion {
+                            onSuggestedRule(suggestion.wrong, suggestion.right)
+                        }
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -1084,6 +1596,137 @@ private struct VoiceUtteranceEditorSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+private struct VoiceFullTranscriptEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: VoiceMemoStore
+    let memo: VoiceMemoRecord
+    let onSuggestedRule: (String, String) -> Void
+
+    @State private var draftText = ""
+    @State private var originalText = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("修改后将自动重新提炼「讲话要点与结论」")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("整理断句排版") {
+                        draftText = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(draftText)
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+
+                TextEditor(text: $draftText)
+                    .font(.body)
+                    .padding(12)
+            }
+            .navigationTitle("编辑全文转文字")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") {
+                        let suggestion = VoiceTranscriptCorrector.detectSuggestedCorrectionRule(
+                            oldText: originalText,
+                            newText: draftText
+                        )
+                        store.updateFullTranscript(memoID: memo.id, text: draftText)
+                        if let suggestion {
+                            onSuggestedRule(suggestion.wrong, suggestion.right)
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                let text = memo.resolvedFullTranscript
+                originalText = text
+                draftText = text
+            }
+        }
+    }
+}
+
+private struct VoiceQuickWordReplaceSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: VoiceMemoStore
+    let memo: VoiceMemoRecord
+    let initialWrong: String
+    let onMessage: (String) -> Void
+
+    @State private var wrongText = ""
+    @State private var rightText = ""
+    @State private var saveToGlobal = true
+
+    private var matchCount: Int {
+        let w = wrongText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !w.isEmpty else { return 0 }
+        let fullHits = memo.resolvedFullTranscript.components(separatedBy: w).count - 1
+        let uttHits = memo.utterances.reduce(0) { $0 + max(0, $1.text.components(separatedBy: w).count - 1) }
+        return max(fullHits, uttHits)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("替换错词") {
+                    TextField("输入识别错的词（如：玉算、章总）", text: $wrongText)
+                        .textInputAutocapitalization(.never)
+                    TextField("替换为正确词（如：预算、张总）", text: $rightText)
+                        .textInputAutocapitalization(.never)
+
+                    if !wrongText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("当前纪要内共命中 \(matchCount) 处")
+                            .font(.caption)
+                            .foregroundStyle(matchCount > 0 ? Color(hex: "#10B981") : .secondary)
+                    }
+                }
+
+                Section {
+                    Toggle("同时记住到全局「错词 → 正词」词典", isOn: $saveToGlobal)
+                } footer: {
+                    Text("开启后，后续新录音出现同样错词也会自动纠偏。")
+                }
+            }
+            .navigationTitle("批量纠错错词")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("应用替换") {
+                        let w = wrongText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let r = rightText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.applyWordCorrection(memoID: memo.id, wrong: w, right: r, saveToSettings: saveToGlobal)
+                        onMessage("已完成替换「\(w) → \(r)」")
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(
+                        wrongText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        rightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        wrongText.trimmingCharacters(in: .whitespacesAndNewlines) == rightText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                }
+            }
+            .onAppear {
+                wrongText = initialWrong
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 
