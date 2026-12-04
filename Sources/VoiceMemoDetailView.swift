@@ -658,7 +658,10 @@ struct VoiceMemoDetailView: View {
         .background(Self.amberOrange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private static func engineBadge(for engine: VoiceTranscriberEngineKind) -> (text: String, color: Color) {
+    private static func engineBadge(for engine: VoiceTranscriberEngineKind?) -> (text: String, color: Color) {
+        guard let engine else {
+            return ("纯本地", mintGreen)
+        }
         switch engine {
         case .senseVoice:
             return ("SenseVoice 本地", mintGreen)

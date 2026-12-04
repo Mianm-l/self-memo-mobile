@@ -479,6 +479,74 @@ enum VoiceOfflineTranscriber {
         )
     }
 
+    private final class PartialAccumulator: @unchecked Sendable {
+        private let lock = NSLock()
+        private var committed: [VoiceTranscriptChunkResult] = []
+        private var activeBest: VoiceTranscriptChunkResult? = nil
+
+        func observe(result: SFSpeechRecognitionResult, timeOffset: TimeInterval) -> VoiceTranscriptChunkResult? {
+            let best = result.bestTranscription
+            let text = best.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tokens = VoiceOfflineTranscriber.extractTokensWithPunctuation(
+                formattedString: text,
+                segments: best.segments,
+                allTranscriptions: result.transcriptions,
+                timeOffset: timeOffset
+            )
+            let validConfs = best.segments.map(\.confidence).filter { $0 > 0 }
+            let avgConf: Float? = validConfs.isEmpty ? nil : confsAverage(validConfs)
+            let current = VoiceTranscriptChunkResult(text: text, confidence: avgConf, tokens: tokens)
+
+            lock.lock()
+            defer { lock.unlock() }
+
+            if let prev = activeBest, !prev.text.isEmpty {
+                // 若新回调突然大幅缩水且不是正常小幅纠偏，说明苹果听写停顿清零重启了，先把上一段保留下来
+                let prevClean = VoiceOfflineTranscriber.stripPunctuation(prev.text)
+                let curClean = VoiceOfflineTranscriber.stripPunctuation(text)
+                if !prevClean.isEmpty && curClean.count * 2 < prevClean.count && !curClean.hasPrefix(prevClean.prefix(3)) {
+                    committed.append(prev)
+                    activeBest = current
+                } else if curClean.count >= prevClean.count || result.isFinal {
+                    activeBest = current
+                }
+            } else if !text.isEmpty {
+                activeBest = current
+            }
+
+            guard result.isFinal else { return nil }
+            return mergeFinalLocked()
+        }
+
+        func fallbackSnapshot() -> VoiceTranscriptChunkResult {
+            lock.lock()
+            defer { lock.unlock() }
+            return mergeFinalLocked()
+        }
+
+        private func confsAverage(_ validConfs: [Float]) -> Float {
+            validConfs.reduce(0, +) / Float(validConfs.count)
+        }
+
+        private func mergeFinalLocked() -> VoiceTranscriptChunkResult {
+            var all = committed
+            if let active = activeBest, !active.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                all.append(active)
+            }
+            guard !all.isEmpty else {
+                return VoiceTranscriptChunkResult(text: "", confidence: nil, tokens: [])
+            }
+            if all.count == 1 {
+                return all[0]
+            }
+            let mergedText = all.map(\.text).joined(separator: "，")
+            let mergedTokens = all.flatMap(\.tokens)
+            let confs = all.compactMap(\.confidence)
+            let avg = confs.isEmpty ? nil : confs.reduce(0, +) / Float(confs.count)
+            return VoiceTranscriptChunkResult(text: mergedText, confidence: avg, tokens: mergedTokens)
+        }
+    }
+
     private static func transcribeWAVFile(
         at url: URL,
         recognizer: SFSpeechRecognizer,
@@ -493,70 +561,6 @@ enum VoiceOfflineTranscriber {
         request.taskHint = .dictation
         if !contextualStrings.isEmpty {
             request.contextualStrings = Array(contextualStrings.prefix(100))
-        }
-
-        final class PartialAccumulator: @unchecked Sendable {
-            private let lock = NSLock()
-            private var committed: [VoiceTranscriptChunkResult] = []
-            private var activeBest: VoiceTranscriptChunkResult? = nil
-
-            func observe(result: SFSpeechRecognitionResult, timeOffset: TimeInterval) -> VoiceTranscriptChunkResult? {
-                let best = result.bestTranscription
-                let text = best.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
-                let tokens = extractTokensWithPunctuation(
-                    formattedString: text,
-                    segments: best.segments,
-                    allTranscriptions: result.transcriptions,
-                    timeOffset: timeOffset
-                )
-                let validConfs = best.segments.map(\.confidence).filter { $0 > 0 }
-                let avgConf: Float? = validConfs.isEmpty ? nil : validConfs.reduce(0, +) / Float(validConfs.count)
-                let current = VoiceTranscriptChunkResult(text: text, confidence: avgConf, tokens: tokens)
-
-                lock.lock()
-                defer { lock.unlock() }
-
-                if let prev = activeBest, !prev.text.isEmpty {
-                    // 若新回调突然大幅缩水且不是正常小幅纠偏，说明苹果听写停顿清零重启了，先把上一段保留下来
-                    let prevClean = VoiceOfflineTranscriber.stripPunctuation(prev.text)
-                    let curClean = VoiceOfflineTranscriber.stripPunctuation(text)
-                    if !prevClean.isEmpty && curClean.count * 2 < prevClean.count && !curClean.hasPrefix(prevClean.prefix(3)) {
-                        committed.append(prev)
-                        activeBest = current
-                    } else if curClean.count >= prevClean.count || result.isFinal {
-                        activeBest = current
-                    }
-                } else if !text.isEmpty {
-                    activeBest = current
-                }
-
-                guard result.isFinal else { return nil }
-                return mergeFinalLocked()
-            }
-
-            func fallbackSnapshot() -> VoiceTranscriptChunkResult {
-                lock.lock()
-                defer { lock.unlock() }
-                return mergeFinalLocked()
-            }
-
-            private func mergeFinalLocked() -> VoiceTranscriptChunkResult {
-                var all = committed
-                if let active = activeBest, !active.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    all.append(active)
-                }
-                guard !all.isEmpty else {
-                    return VoiceTranscriptChunkResult(text: "", confidence: nil, tokens: [])
-                }
-                if all.count == 1 {
-                    return all[0]
-                }
-                let mergedText = all.map(\.text).joined(separator: "，")
-                let mergedTokens = all.flatMap(\.tokens)
-                let confs = all.compactMap(\.confidence)
-                let avg = confs.isEmpty ? nil : confs.reduce(0, +) / Float(confs.count)
-                return VoiceTranscriptChunkResult(text: mergedText, confidence: avg, tokens: mergedTokens)
-            }
         }
 
         return try await withCheckedThrowingContinuation { continuation in
