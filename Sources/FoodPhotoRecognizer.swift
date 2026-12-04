@@ -921,6 +921,7 @@ enum FoodPhotoRecognizer {
 
     private static func parseVisionPayload(from rawContent: String) throws -> VisionLLMPayload {
         var cleaned = rawContent
+            .replacingOccurrences(of: #"<think>[\s\S]*?</think>"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "```json", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: "```", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)

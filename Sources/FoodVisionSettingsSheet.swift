@@ -72,6 +72,12 @@ struct FoodVisionSettingsSheet: View {
                             .autocorrectionDisabled()
                             .font(.subheadline.monospaced())
                             .focused($isKeyboardActive)
+                        if let resolved = draftSettings.normalizedChatCompletionsURL() {
+                            Text("实际请求：\(resolved.absoluteString)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -106,14 +112,15 @@ struct FoodVisionSettingsSheet: View {
 
                         Group {
                             if showAPIKey {
-                                TextField("输入你的 API Key", text: $draftAPIKey)
+                                TextField("输入你的 API Key（无鉴权可填 local）", text: $draftAPIKey)
+                                    .font(.subheadline.monospaced())
                             } else {
-                                SecureField("输入你的 API Key", text: $draftAPIKey)
+                                SecureField("输入你的 API Key（无鉴权可填 local）", text: $draftAPIKey)
+                                    .font(.subheadline)
                             }
                         }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.subheadline.monospaced())
                         .focused($isKeyboardActive)
                     }
 
