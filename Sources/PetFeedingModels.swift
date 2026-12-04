@@ -680,7 +680,7 @@ struct SingleIngredientTemplate: Identifiable {
     }
 }
 
-/// 单条进食记录（记录时快照热量与营养密度，后续修改配方不影响历史数据）
+/// 单条进食记录（记录时快照热量与营养密度，后续修改配方不影响历史数据；支持拍照识图单次记入，不写入进食项目库）
 struct FeedingLogEntry: Identifiable, Codable, Equatable {
     var id: UUID
     var petID: UUID
@@ -697,6 +697,63 @@ struct FeedingLogEntry: Identifiable, Codable, Equatable {
     var grams: Double
     var note: String
     var createdAt: Date
+    var isOneTime: Bool = false
+
+    init(
+        id: UUID,
+        petID: UUID,
+        dayKey: String,
+        mealSlot: MealSlot,
+        foodID: UUID,
+        foodName: String,
+        mode: FoodCalculationMode,
+        category: FoodCategory,
+        kcalPer100g: Double,
+        proteinPct: Double,
+        fatPct: Double,
+        carbPct: Double,
+        grams: Double,
+        note: String,
+        createdAt: Date,
+        isOneTime: Bool = false
+    ) {
+        self.id = id
+        self.petID = petID
+        self.dayKey = dayKey
+        self.mealSlot = mealSlot
+        self.foodID = foodID
+        self.foodName = foodName
+        self.mode = mode
+        self.category = category
+        self.kcalPer100g = kcalPer100g
+        self.proteinPct = proteinPct
+        self.fatPct = fatPct
+        self.carbPct = carbPct
+        self.grams = grams
+        self.note = note
+        self.createdAt = createdAt
+        self.isOneTime = isOneTime
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        petID = try container.decode(UUID.self, forKey: .petID)
+        dayKey = try container.decode(String.self, forKey: .dayKey)
+        mealSlot = try container.decode(MealSlot.self, forKey: .mealSlot)
+        foodID = try container.decode(UUID.self, forKey: .foodID)
+        foodName = try container.decode(String.self, forKey: .foodName)
+        mode = try container.decode(FoodCalculationMode.self, forKey: .mode)
+        category = try container.decode(FoodCategory.self, forKey: .category)
+        kcalPer100g = try container.decode(Double.self, forKey: .kcalPer100g)
+        proteinPct = try container.decode(Double.self, forKey: .proteinPct)
+        fatPct = try container.decode(Double.self, forKey: .fatPct)
+        carbPct = try container.decode(Double.self, forKey: .carbPct)
+        grams = try container.decode(Double.self, forKey: .grams)
+        note = try container.decode(String.self, forKey: .note)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        isOneTime = try container.decodeIfPresent(Bool.self, forKey: .isOneTime) ?? false
+    }
 
     var kcal: Double {
         kcalPer100g * grams / 100.0
@@ -712,6 +769,36 @@ struct FeedingLogEntry: Identifiable, Codable, Equatable {
 
     var carbG: Double {
         carbPct * grams / 100.0
+    }
+}
+
+/// 单次识别进食草稿（仅用于记入进食日志，不存入进食项目库）
+struct OneTimeFeedingDraft: Identifiable, Equatable {
+    var id: UUID = UUID()
+    var foodName: String
+    var category: FoodCategory = .single
+    var mode: FoodCalculationMode = .single
+    var kcalPer100g: Double
+    var proteinPct: Double = 0
+    var fatPct: Double = 0
+    var carbPct: Double = 0
+    var grams: Double
+    var note: String = ""
+
+    var kcal: Double {
+        Swift.max(0, kcalPer100g) * Swift.max(0, grams) / 100.0
+    }
+
+    var proteinG: Double {
+        Swift.max(0, proteinPct) * Swift.max(0, grams) / 100.0
+    }
+
+    var fatG: Double {
+        Swift.max(0, fatPct) * Swift.max(0, grams) / 100.0
+    }
+
+    var carbG: Double {
+        Swift.max(0, carbPct) * Swift.max(0, grams) / 100.0
     }
 }
 

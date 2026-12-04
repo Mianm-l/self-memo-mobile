@@ -35,6 +35,13 @@ struct FeedingLogSheet: View {
     @State private var note: String = ""
     @State private var newFoodTarget: FoodEditorTarget?
     @State private var showingFoodPickerSheet = false
+    @State private var photoQuickLogTarget: FoodPhotoQuickLogTarget?
+    @State private var oneTimeFoodName: String = ""
+    @State private var oneTimeCategory: FoodCategory = .single
+    @State private var oneTimeKcalPer100gText: String = "0"
+    @State private var oneTimeProteinPctText: String = "0"
+    @State private var oneTimeFatPctText: String = "0"
+    @State private var oneTimeCarbPctText: String = "0"
     @FocusState private var isKeyboardActive: Bool
 
     private var editingEntry: FeedingLogEntry? {
@@ -83,10 +90,27 @@ struct FeedingLogSheet: View {
         Swift.max(0, Double(gramsText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")) ?? 0)
     }
 
+    private func parsedOptionalDouble(_ text: String) -> Double {
+        Swift.max(0, Double(text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")) ?? 0)
+    }
+
     private var previewMetrics: (kcal: Double, proteinG: Double, fatG: Double, carbG: Double, kcalPer100g: Double) {
         let grams = parsedGrams
         if let entry = editingEntry {
             let factor = grams / 100.0
+            if entry.isOneTime {
+                let density = parsedOptionalDouble(oneTimeKcalPer100gText)
+                let p = parsedOptionalDouble(oneTimeProteinPctText)
+                let f = parsedOptionalDouble(oneTimeFatPctText)
+                let c = parsedOptionalDouble(oneTimeCarbPctText)
+                return (
+                    kcal: density * factor,
+                    proteinG: p * factor,
+                    fatG: f * factor,
+                    carbG: c * factor,
+                    kcalPer100g: density
+                )
+            }
             return (
                 kcal: entry.kcalPer100g * factor,
                 proteinG: entry.proteinPct * factor,
@@ -126,6 +150,9 @@ struct FeedingLogSheet: View {
 
     private var canSubmit: Bool {
         guard parsedGrams > 0 else { return false }
+        if let entry = editingEntry, entry.isOneTime {
+            return !oneTimeFoodName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
         return editingEntry != nil || selectedFood != nil
     }
 
@@ -140,7 +167,11 @@ struct FeedingLogSheet: View {
                     mealSlotSection
 
                     if let entry = editingEntry {
-                        editingFoodHeader(entry)
+                        if entry.isOneTime {
+                            editingOneTimeFoodSection
+                        } else {
+                            editingFoodHeader(entry)
+                        }
                     } else {
                         foodPickerSection
                     }
@@ -199,6 +230,11 @@ struct FeedingLogSheet: View {
                         }
                     }
                 )
+            }
+            .sheet(item: $photoQuickLogTarget) { photoTarget in
+                FoodPhotoQuickLogSheet(store: store, target: photoTarget) {
+                    dismiss()
+                }
             }
             .onAppear {
                 loadInitialState()
@@ -280,6 +316,65 @@ struct FeedingLogSheet: View {
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var editingOneTimeFoodSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("单次识图食物信息（不入食物库）")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color(hex: "#10B981"))
+                Spacer()
+                Menu {
+                    ForEach(FoodCategory.allCases) { cat in
+                        Button {
+                            oneTimeCategory = cat
+                        } label: {
+                            if oneTimeCategory == cat {
+                                Label(cat.label, systemImage: "checkmark")
+                            } else {
+                                Text(cat.label)
+                            }
+                        }
+                    }
+                } label: {
+                    FoodCategoryBadge(category: oneTimeCategory)
+                }
+            }
+
+            TextField("食物名称", text: $oneTimeFoodName)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .focused($isKeyboardActive)
+
+            HStack(spacing: 8) {
+                oneTimeNumberField(title: "kcal/100g", text: $oneTimeKcalPer100gText)
+                oneTimeNumberField(title: "蛋白%", text: $oneTimeProteinPctText)
+                oneTimeNumberField(title: "脂肪%", text: $oneTimeFatPctText)
+                oneTimeNumberField(title: "碳水%", text: $oneTimeCarbPctText)
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func oneTimeNumberField(title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            TextField("0", text: text)
+                .keyboardType(.decimalPad)
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 4)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                .focused($isKeyboardActive)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var foodPickerSection: some View {
@@ -419,6 +514,52 @@ struct FeedingLogSheet: View {
                     }
                 }
             }
+
+            HStack(spacing: 10) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color(hex: "#10B981"))
+                    .frame(width: 32, height: 32)
+                    .background(Color(hex: "#10B981").opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("拍照识食 · 单次记入")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Text("识别类型、估克重算大卡，不加进「进食项目」")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 4)
+
+                Button("拍照") {
+                    isKeyboardActive = false
+                    photoQuickLogTarget = FoodPhotoQuickLogTarget(
+                        petID: selectedPetID,
+                        mealSlot: mealSlot,
+                        autoStart: .camera
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(hex: "#10B981"))
+                .controlSize(.small)
+                .font(.caption.weight(.semibold))
+
+                Button("选图") {
+                    isKeyboardActive = false
+                    photoQuickLogTarget = FoodPhotoQuickLogTarget(
+                        petID: selectedPetID,
+                        mealSlot: mealSlot,
+                        autoStart: .photoLibrary
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .font(.caption.weight(.semibold))
+            }
+            .padding(12)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -689,13 +830,36 @@ struct FeedingLogSheet: View {
             selectedFoodID = entry.foodID
             gramsText = PetFeedingStore.formatGrams(entry.grams)
             note = entry.note
+            if entry.isOneTime {
+                oneTimeFoodName = entry.foodName
+                oneTimeCategory = entry.category
+                oneTimeKcalPer100gText = PetFeedingStore.formatGrams(entry.kcalPer100g)
+                oneTimeProteinPctText = PetFeedingStore.formatDecimal(entry.proteinPct)
+                oneTimeFatPctText = PetFeedingStore.formatDecimal(entry.fatPct)
+                oneTimeCarbPctText = PetFeedingStore.formatDecimal(entry.carbPct)
+            }
         }
     }
 
     private func commitAction() {
         guard canSubmit else { return }
         if let entry = editingEntry {
-            store.updateLogEntry(id: entry.id, mealSlot: mealSlot, grams: parsedGrams, note: note)
+            if entry.isOneTime {
+                store.updateOneTimeLogEntry(
+                    id: entry.id,
+                    mealSlot: mealSlot,
+                    foodName: oneTimeFoodName,
+                    category: oneTimeCategory,
+                    kcalPer100g: parsedOptionalDouble(oneTimeKcalPer100gText),
+                    proteinPct: parsedOptionalDouble(oneTimeProteinPctText),
+                    fatPct: parsedOptionalDouble(oneTimeFatPctText),
+                    carbPct: parsedOptionalDouble(oneTimeCarbPctText),
+                    grams: parsedGrams,
+                    note: note
+                )
+            } else {
+                store.updateLogEntry(id: entry.id, mealSlot: mealSlot, grams: parsedGrams, note: note)
+            }
         } else if let food = selectedFood {
             store.addLogEntry(
                 petID: selectedPetID,

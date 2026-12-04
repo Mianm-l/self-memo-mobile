@@ -1401,6 +1401,14 @@ struct FeedingSummaryView: View {
                                 Text(entry.foodName)
                                     .font(.caption)
                                     .lineLimit(1)
+                                if entry.isOneTime {
+                                    Text("单次")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(Self.mintGreen)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Self.mintGreen.opacity(0.14), in: Capsule())
+                                }
                                 if !entry.note.isEmpty {
                                     Text("· \(entry.note)")
                                         .font(.caption2)

@@ -56,7 +56,7 @@ targets:
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: 读取并修改你的提醒事项,在 App 与桌面小组件中展示今日待办
         INFOPLIST_KEY_NSRemindersUsageDescription: 读取并修改你的提醒事项,在 App 与桌面小组件中展示今日待办
-        INFOPLIST_KEY_NSCameraUsageDescription: 拍摄宠物食品成分表、医院检测报告或药品驱虫包装盒，纯本地离线识别内容
+        INFOPLIST_KEY_NSCameraUsageDescription: 拍摄宠物食物、食品成分表、医院检测报告或药品包装盒；默认纯本地识别，仅在你主动配置并启用视觉大模型时发送食物照片用于估算热量
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 录制会议与沟通语音备忘，支持熄屏不断录与弱声增强，录音仅保存在本机
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 严格使用纯端侧离线语音识别将录音转为文字并提炼要点，不上传任何语音数据
         TARGETED_DEVICE_FAMILY: "1"

@@ -10,6 +10,8 @@ struct PetFeedingView: View {
     @State private var showingDatePicker = false
     @State private var directPetEditorTarget: PetEditorTarget?
     @State private var logSheetTarget: FeedingLogSheetTarget?
+    @State private var photoQuickLogTarget: FoodPhotoQuickLogTarget?
+    @State private var showingVisionSettings = false
     @State private var suggestionSheetPet: PetProfile?
 
     private static let cobaltBlue = Color(hex: "#2563EB")
@@ -40,6 +42,14 @@ struct PetFeedingView: View {
                             showingBackupSheet = true
                         } label: {
                             Label("全量 JSON 备份与恢复", systemImage: "arrow.up.arrow.down.circle")
+                        }
+
+                        Divider()
+
+                        Button {
+                            showingVisionSettings = true
+                        } label: {
+                            Label("拍照识食模型设置", systemImage: "sparkles")
                         }
                     } label: {
                         Label("导出与备份", systemImage: "arrow.up.arrow.down.circle")
@@ -81,6 +91,12 @@ struct PetFeedingView: View {
             }
             .sheet(item: $logSheetTarget) { target in
                 FeedingLogSheet(store: store, target: target)
+            }
+            .sheet(item: $photoQuickLogTarget) { target in
+                FoodPhotoQuickLogSheet(store: store, target: target)
+            }
+            .sheet(isPresented: $showingVisionSettings) {
+                FoodVisionSettingsSheet()
             }
             .sheet(item: $suggestionSheetPet) { pet in
                 FeedingSuggestionSheet(
@@ -318,14 +334,12 @@ struct PetFeedingView: View {
 
             Divider()
 
+            Text(heroFooterText(for: pet, summary: summary))
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
             HStack(spacing: 8) {
-                Text(heroFooterText(for: pet, summary: summary))
-                    .font(.caption.weight(.medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                Spacer()
-
                 if summary.entries.isEmpty && store.hasPreviousDayEntries(for: pet.id, relativeTo: store.selectedDate) {
                     Button("复制昨日") {
                         store.copyPreviousDay(for: pet.id, to: store.selectedDate)
@@ -335,11 +349,57 @@ struct PetFeedingView: View {
                     .controlSize(.small)
                 }
 
-                Button("+ 记一笔") {
+                Menu {
+                    Button {
+                        photoQuickLogTarget = FoodPhotoQuickLogTarget(
+                            petID: pet.id,
+                            mealSlot: defaultMealSlotForCurrentTime(),
+                            autoStart: .camera
+                        )
+                    } label: {
+                        Label("拍照识食（单次记入）", systemImage: "camera.fill")
+                    }
+                    Button {
+                        photoQuickLogTarget = FoodPhotoQuickLogTarget(
+                            petID: pet.id,
+                            mealSlot: defaultMealSlotForCurrentTime(),
+                            autoStart: .photoLibrary
+                        )
+                    } label: {
+                        Label("从相册选图识食（单次记入）", systemImage: "photo.on.rectangle")
+                    }
+                    Divider()
+                    Button {
+                        photoQuickLogTarget = FoodPhotoQuickLogTarget(
+                            petID: pet.id,
+                            mealSlot: defaultMealSlotForCurrentTime(),
+                            autoStart: nil
+                        )
+                    } label: {
+                        Label("打开识食面板", systemImage: "viewfinder")
+                    }
+                    Button {
+                        showingVisionSettings = true
+                    } label: {
+                        Label("视觉识图模型设置", systemImage: "sparkles")
+                    }
+                } label: {
+                    Label("拍照识食", systemImage: "camera.viewfinder")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(Self.mintGreen)
+                .controlSize(.small)
+
+                Button {
                     logSheetTarget = .create(petID: pet.id, mealSlot: defaultMealSlotForCurrentTime())
+                } label: {
+                    Text("+ 记一笔")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .font(.caption.weight(.semibold))
                 .controlSize(.small)
             }
         }
@@ -686,12 +746,12 @@ struct PetFeedingView: View {
                         Text(entry.foodName)
                             .font(.subheadline.weight(.medium))
                             .lineLimit(1)
-                        Text(entry.mode.badgeLabel)
+                        Text(entry.isOneTime ? "单次识图" : entry.mode.badgeLabel)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(entry.isOneTime ? Self.mintGreen : .secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            .background(entry.isOneTime ? Self.mintGreen.opacity(0.14) : Color(uiColor: .tertiarySystemFill), in: Capsule())
                     }
 
                     HStack(spacing: 6) {

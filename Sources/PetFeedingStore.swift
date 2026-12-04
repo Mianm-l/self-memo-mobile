@@ -278,7 +278,7 @@ final class PetFeedingStore: ObservableObject {
 
     static func recentFoodIDs(in logs: [FeedingLogEntry], for petID: UUID?) -> [UUID] {
         let scopedLogs = logs
-            .filter { petID == nil || $0.petID == petID }
+            .filter { !$0.isOneTime && (petID == nil || $0.petID == petID) }
             .sorted { $0.createdAt > $1.createdAt }
         var seen = Set<UUID>()
         var ordered: [UUID] = []
@@ -435,9 +435,76 @@ final class PetFeedingStore: ObservableObject {
         save()
     }
 
+    /// 记入单次识别的食物记录（仅写入每日进食记录，不加入进食项目库）
+    func addOneTimeLogEntries(
+        petID: UUID,
+        date: Date,
+        mealSlot: MealSlot,
+        items: [OneTimeFeedingDraft]
+    ) {
+        let validItems = items.filter {
+            !$0.foodName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.grams > 0
+        }
+        guard !validItems.isEmpty else { return }
+
+        let targetKey = Self.dayKey(for: date)
+        let baseNow = Date()
+        for (offset, draft) in validItems.enumerated() {
+            let entry = FeedingLogEntry(
+                id: UUID(),
+                petID: petID,
+                dayKey: targetKey,
+                mealSlot: mealSlot,
+                foodID: UUID(),
+                foodName: draft.foodName.trimmingCharacters(in: .whitespacesAndNewlines),
+                mode: draft.mode,
+                category: draft.category,
+                kcalPer100g: Swift.max(0, draft.kcalPer100g),
+                proteinPct: Swift.max(0, draft.proteinPct),
+                fatPct: Swift.max(0, draft.fatPct),
+                carbPct: Swift.max(0, draft.carbPct),
+                grams: Swift.max(0.1, draft.grams),
+                note: draft.note.trimmingCharacters(in: .whitespacesAndNewlines),
+                createdAt: baseNow.addingTimeInterval(TimeInterval(offset) * 0.001),
+                isOneTime: true
+            )
+            logs.append(entry)
+        }
+        selectedPetID = petID
+        save()
+    }
+
     func updateLogEntry(id: UUID, mealSlot: MealSlot, grams: Double, note: String) {
         guard let idx = logs.firstIndex(where: { $0.id == id }) else { return }
         logs[idx].mealSlot = mealSlot
+        logs[idx].grams = Swift.max(0.1, grams)
+        logs[idx].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        save()
+    }
+
+    func updateOneTimeLogEntry(
+        id: UUID,
+        mealSlot: MealSlot,
+        foodName: String,
+        category: FoodCategory,
+        kcalPer100g: Double,
+        proteinPct: Double,
+        fatPct: Double,
+        carbPct: Double,
+        grams: Double,
+        note: String
+    ) {
+        guard let idx = logs.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedName = foodName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            logs[idx].foodName = trimmedName
+        }
+        logs[idx].mealSlot = mealSlot
+        logs[idx].category = category
+        logs[idx].kcalPer100g = Swift.max(0, kcalPer100g)
+        logs[idx].proteinPct = Swift.max(0, proteinPct)
+        logs[idx].fatPct = Swift.max(0, fatPct)
+        logs[idx].carbPct = Swift.max(0, carbPct)
         logs[idx].grams = Swift.max(0.1, grams)
         logs[idx].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         save()
