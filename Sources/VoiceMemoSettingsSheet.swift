@@ -6,12 +6,16 @@ import UIKit
 import FoundationModels
 #endif
 
-/// 「语音备忘」全局拾音参数、热词纠错词典与端侧离线模型检查页
+/// 「语音备忘」引擎选择、SenseVoice 本地大模型下载、共用云端接口与词典设置页
 struct VoiceMemoSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: VoiceMemoStore
+    @ObservedObject private var petVisionStore = FoodVisionSettingsStore.shared
 
     @State private var draftSettings = VoiceMemoSettings()
+    @State private var draftCustomAPIKey = ""
+    @State private var showCustomKey = false
+
     @State private var newHotword = ""
     @State private var newWrongWord = ""
     @State private var newRightWord = ""
@@ -19,17 +23,153 @@ struct VoiceMemoSettingsSheet: View {
     @State private var micStatus = AVAudioApplication.shared.recordPermission
     @State private var speechStatus = VoiceOfflineTranscriber.authorizationStatus
     @State private var capability = VoiceEngineCapability(
+        senseVoiceSDKReady: VoiceSenseVoiceEngine.isSDKIntegrated,
+        senseVoiceModelInstalled: VoiceSenseVoiceEngine.isModelInstalled,
         modernModelSupported: false,
         modernModelInstalled: false,
         legacyOfflineReady: VoiceOfflineTranscriber.isOnDeviceChineseReady,
         speechAuthorized: VoiceOfflineTranscriber.authorizationStatus == .authorized
     )
-    @State private var isDownloadingModel = false
-    @State private var downloadMessage: String? = nil
+
+    @State private var senseVoiceError: String? = nil
+    @State private var isDownloadingAppleModel = false
+    @State private var appleDownloadMessage: String? = nil
+    @State private var isTestingCloud = false
+    @State private var cloudTestMessage: String? = nil
+    @State private var cloudTestOK = false
+
+    private static let cobaltBlue = Color(hex: "#2563EB")
+    private static let mintGreen = Color(hex: "#10B981")
+    private static let amberOrange = Color(hex: "#F59E0B")
+
+    private var previewCloudEndpoint: VoiceResolvedCloudEndpoint {
+        if draftSettings.cloudSharePetVisionConfig {
+            return VoiceCloudTranscriber.resolveEndpoint(settings: draftSettings)
+        }
+        return VoiceResolvedCloudEndpoint(
+            sourceLabel: "语音独立云端配置",
+            baseURL: draftSettings.cloudCustomBaseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            apiKey: draftCustomAPIKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            asrTransport: .multipartAudioTranscriptions,
+            asrModel: draftSettings.cloudCustomASRModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            llmModel: draftSettings.cloudCustomLLMModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            isSiliconFlowStyle: draftSettings.cloudCustomBaseURL.contains("siliconflow")
+        )
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("识别引擎策略", selection: $draftSettings.preferredEngineMode) {
+                        ForEach(VoicePreferredEngineMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    Text(draftSettings.preferredEngineMode.descriptionText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("语音转文字核心引擎")
+                }
+
+                Section {
+                    statusRow(
+                        title: "SenseVoice 开源语音大模型",
+                        value: capability.senseVoiceModelInstalled
+                            ? VoiceSenseVoiceEngine.modelSizeDescription()
+                            : "未下载（约 226 MB）",
+                        ok: capability.senseVoiceModelInstalled
+                    )
+
+                    if let prog = store.senseVoiceDownloadProgress {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text(prog.status)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(Int((prog.fraction * 100).rounded()))%")
+                                    .font(.caption.monospacedDigit())
+                            }
+                            ProgressView(value: prog.fraction)
+                                .tint(Self.cobaltBlue)
+                        }
+                        .padding(.vertical, 4)
+                    } else if capability.senseVoiceSDKReady {
+                        if !capability.senseVoiceModelInstalled {
+                            Button {
+                                Task { await downloadSenseVoice() }
+                            } label: {
+                                Label("一键下载 SenseVoice 本地大模型（推荐）", systemImage: "arrow.down.circle.fill")
+                                    .foregroundStyle(Self.cobaltBlue)
+                            }
+                        } else {
+                            Picker("SenseVoice 语言偏置", selection: $draftSettings.senseVoiceLanguage) {
+                                Text("中英混说自动识别（推荐）").tag("auto")
+                                Text("纯普通话强化").tag("zh")
+                            }
+                            Button("删除本地 SenseVoice 模型以释放空间", role: .destructive) {
+                                VoiceSenseVoiceEngine.deleteModel()
+                                Task { await refreshStatuses() }
+                            }
+                            .font(.caption)
+                        }
+                    }
+
+                    if let senseVoiceError {
+                        Text(senseVoiceError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("纯本地开源大模型（不传录音、准确率远超苹果原生）")
+                } footer: {
+                    Text("阿里开源 SenseVoiceSmall (int8) 运行在本机 CPU，7 分钟录音约十几秒转完，中英混说、自动标点与连续长语音均不丢字。通过国内镜像直连下载，下载后 100% 离线可用。")
+                }
+
+                Section {
+                    Toggle("启用云端接口辅助", isOn: $draftSettings.cloudEnabled)
+
+                    if draftSettings.cloudEnabled || draftSettings.preferredEngineMode == .cloudAPI {
+                        Toggle("共用宠物页已配置的大模型接口与 Key", isOn: $draftSettings.cloudSharePetVisionConfig)
+
+                        if draftSettings.cloudSharePetVisionConfig {
+                            sharedPetStatusCard
+                        } else {
+                            customCloudFields
+                        }
+
+                        Toggle("云端识别语音转文字", isOn: $draftSettings.cloudUseForASR)
+                        Toggle("云端校对错词并提炼重点语句", isOn: $draftSettings.cloudUseForSummary)
+
+                        Button {
+                            Task { await testCloud() }
+                        } label: {
+                            HStack {
+                                if isTestingCloud {
+                                    ProgressView().controlSize(.small)
+                                    Text("正在测试连接...")
+                                } else {
+                                    Label("测试云端连接", systemImage: "antenna.radiowaves.left.and.right")
+                                }
+                            }
+                        }
+                        .disabled(isTestingCloud || !previewCloudEndpoint.hasValidKeyAndURL)
+
+                        if let cloudTestMessage {
+                            Text(cloudTestMessage)
+                                .font(.caption)
+                                .foregroundStyle(cloudTestOK ? Self.mintGreen : .red)
+                        }
+                    }
+                } header: {
+                    Text("云端大模型增强（可选 · 填 Key 才请求）")
+                } footer: {
+                    Text("默认关闭并保持 0 网络请求。开启后可直接复用你在「宠物进食 → 食物拍照识图」里填好的 API Key；若共用千问/智谱/豆包等文本模型而未开启云端语音接口，会自动用本地 SenseVoice 转字再交由大模型提炼重点。")
+                }
+
                 Section {
                     Picker("默认拾音场景", selection: $draftSettings.defaultPreset) {
                         ForEach(VoiceCapturePreset.allCases) { preset in
@@ -46,13 +186,7 @@ struct VoiceMemoSettingsSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                } header: {
-                    Text("默认弱声增强策略")
-                } footer: {
-                    Text("「手持 · 弱声增强」会用 Measurement 无门限拾音搭配 110Hz 高通去手握摩擦噪和 2.4kHz 辅音提亮；识别阶段采用抗混叠低失真音轨做全篇连续转写，兼顾人耳回听与识别准确率。")
-                }
 
-                Section {
                     Picker("说话人声纹区分灵敏度", selection: $draftSettings.diarizationSensitivity) {
                         ForEach(VoiceDiarizationSensitivity.allCases) { item in
                             Text(item.title).tag(item)
@@ -61,9 +195,7 @@ struct VoiceMemoSettingsSheet: View {
 
                     Toggle("优先使用手机内置麦克风", isOn: $draftSettings.preferBuiltInMicOverBluetooth)
                 } header: {
-                    Text("多人说话人识别与麦克风")
-                } footer: {
-                    Text("开启「优先手机内置麦克风」后，即便戴着蓝牙耳机也不会被切换到低带宽蓝牙通话麦，更能捞起对面小声发言。")
+                    Text("拾音增强与多人区分")
                 }
 
                 Section {
@@ -77,7 +209,7 @@ struct VoiceMemoSettingsSheet: View {
                     }
 
                     if draftSettings.customHotwords.isEmpty {
-                        Text("暂无自定义热词，加入常提专有名词可同时触发端侧联想与同音自动拉回")
+                        Text("暂无自定义热词，加入常提专有名词可触发同音自动拉回")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -96,7 +228,7 @@ struct VoiceMemoSettingsSheet: View {
                         }
                     }
                 } header: {
-                    Text("端侧识别提示词表（支持同音自动纠偏）")
+                    Text("热词表（支持同音自动纠偏）")
                 }
 
                 Section {
@@ -118,7 +250,7 @@ struct VoiceMemoSettingsSheet: View {
                     }
 
                     if draftSettings.wordCorrections.isEmpty {
-                        Text("暂无错词纠偏规则；在详情页修改错字后也可一键记住到此处。")
+                        Text("暂无错词纠偏规则；在详情页改错字后也可一键记住到此处。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -145,58 +277,38 @@ struct VoiceMemoSettingsSheet: View {
                     }
                 } header: {
                     Text("「错词 → 正词」自动替换词典")
-                } footer: {
-                    Text("专门修复高频同音错别字。录音结束及点「按词典重新校准」时自动生效，100% 本机离线运行。")
                 }
 
                 Section {
-                    Toggle("端侧大模型辅助纠错与重点提炼", isOn: $draftSettings.enableOnDeviceLLMPostProcess)
+                    Toggle("端侧 Apple Intelligence 辅助（支持时开启）", isOn: $draftSettings.enableOnDeviceLLMPostProcess)
                     statusRow(
-                        title: "Apple Intelligence 端侧模型",
-                        value: localLLMStatusText,
-                        ok: isLocalLLMAvailable
-                    )
-                } header: {
-                    Text("端侧语义增强（可用时自动启用）")
-                } footer: {
-                    Text("当设备开启端侧智能模型时，会在本地二次核对同音错别字与核心决策句；未开启或不支持的机型会自动走本地规则 + 关键词中心度引擎。")
-                }
-
-                Section {
-                    statusRow(
-                        title: "网络外发策略",
-                        value: "严格纯本地（0 音频外传）",
-                        ok: true
-                    )
-                    statusRow(
-                        title: "新一代端侧全文模型 (SpeechTranscriber)",
+                        title: "苹果端侧全文模型 (SpeechTranscriber)",
                         value: modernModelStatusText,
                         ok: capability.modernModelInstalled
                     )
                     if capability.modernModelSupported && !capability.modernModelInstalled {
                         Button {
-                            Task { await downloadModernModel() }
+                            Task { await downloadAppleModernModel() }
                         } label: {
                             HStack {
-                                if isDownloadingModel {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text("正在下载高精度离线中文包...")
+                                if isDownloadingAppleModel {
+                                    ProgressView().controlSize(.small)
+                                    Text("正在下载苹果端侧中文包...")
                                 } else {
-                                    Label("下载新一代端侧高精度中文包", systemImage: "arrow.down.circle.fill")
+                                    Label("下载苹果端侧中文包", systemImage: "arrow.down.circle")
                                 }
                             }
                         }
-                        .disabled(isDownloadingModel)
+                        .disabled(isDownloadingAppleModel)
                     }
-                    if let downloadMessage {
-                        Text(downloadMessage)
+                    if let appleDownloadMessage {
+                        Text(appleDownloadMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
 
                     statusRow(
-                        title: "基础端侧听写模型 (SFSpeech)",
+                        title: "苹果基础离线听写 (SFSpeech)",
                         value: capability.legacyOfflineReady ? "已就绪" : "未就绪（需开启听写）",
                         ok: capability.legacyOfflineReady
                     )
@@ -206,7 +318,7 @@ struct VoiceMemoSettingsSheet: View {
                         ok: micStatus == .granted
                     )
                     statusRow(
-                        title: "语音识别权限",
+                        title: "系统语音识别权限",
                         value: speechStatusText,
                         ok: speechStatus == .authorized
                     )
@@ -216,7 +328,7 @@ struct VoiceMemoSettingsSheet: View {
                         ok: true
                     )
 
-                    if !capability.anyEngineReady || micStatus != .granted || speechStatus != .authorized {
+                    if micStatus != .granted || speechStatus != .authorized {
                         Button("打开系统设置 / 刷新检查") {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
@@ -224,9 +336,7 @@ struct VoiceMemoSettingsSheet: View {
                         }
                     }
                 } header: {
-                    Text("纯本地合规与离线引擎状态")
-                } footer: {
-                    Text("若「新一代端侧全文模型」尚未安装，强烈建议点击下载（仅下载苹果官方端侧语音包，录音永不上传）；未下载前也会自动使用长上下文窗口听写。")
+                    Text("苹果系统引擎与本机权限状态")
                 }
             }
             .navigationTitle("语音备忘设置")
@@ -237,6 +347,9 @@ struct VoiceMemoSettingsSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
+                        if !draftSettings.cloudSharePetVisionConfig {
+                            VoiceCloudTranscriber.saveCustomAPIKey(draftCustomAPIKey)
+                        }
                         store.updateSettings(draftSettings)
                         dismiss()
                     }
@@ -245,11 +358,135 @@ struct VoiceMemoSettingsSheet: View {
             }
             .onAppear {
                 draftSettings = store.settings
+                draftCustomAPIKey = VoiceCloudTranscriber.loadCustomAPIKey()
                 Task { await refreshStatuses() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 Task { await refreshStatuses() }
             }
+        }
+    }
+
+    // MARK: - Subviews
+
+    private var sharedPetStatusCard: some View {
+        let ep = previewCloudEndpoint
+        let petPreset = petVisionStore.settings.preset
+        let asrSupportText: String = {
+            switch ep.asrTransport {
+            case .multipartAudioTranscriptions:
+                return "语音转写直接复用（\(ep.asrModel)）"
+            case .chatCompletionsInputAudio:
+                return "语音支持多模态转写（\(ep.asrModel)），失败时自动回退本地模型"
+            case .none:
+                return "\(petPreset.label)暂不提供语音转写接口，语音走本地 SenseVoice，重点提炼直接复用该 Key"
+            }
+        }()
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("当前复用：\(petPreset.label)")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Text(petVisionStore.hasAPIKey ? "Key 已就绪" : "未填 Key")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(petVisionStore.hasAPIKey ? Self.mintGreen : Self.amberOrange)
+            }
+            if petVisionStore.hasAPIKey {
+                Text("文本模型：\(ep.llmModel.isEmpty ? "默认" : ep.llmModel)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(asrSupportText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("尚未在「宠物进食 → 食物拍照 → 模型设置」填写 API Key，请去那边填一次即可两边共用，或关闭上方开关单独填。")
+                    .font(.caption2)
+                    .foregroundStyle(Self.amberOrange)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var customCloudFields: some View {
+        HStack(spacing: 8) {
+            Button("填入硅基流动推荐") {
+                draftSettings.cloudCustomBaseURL = "https://api.siliconflow.cn/v1"
+                draftSettings.cloudCustomASRModel = "FunAudioLLM/SenseVoiceSmall"
+                draftSettings.cloudCustomLLMModel = "deepseek-ai/DeepSeek-V3"
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+
+            Button("填入 OpenAI") {
+                draftSettings.cloudCustomBaseURL = "https://api.openai.com/v1"
+                draftSettings.cloudCustomASRModel = "gpt-4o-mini-transcribe"
+                draftSettings.cloudCustomLLMModel = "gpt-4o-mini"
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+
+        TextField("Base URL（如 https://api.siliconflow.cn/v1）", text: $draftSettings.cloudCustomBaseURL)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.URL)
+        TextField("语音模型（如 FunAudioLLM/SenseVoiceSmall）", text: $draftSettings.cloudCustomASRModel)
+            .textInputAutocapitalization(.never)
+        TextField("文本大模型（如 deepseek-ai/DeepSeek-V3）", text: $draftSettings.cloudCustomLLMModel)
+            .textInputAutocapitalization(.never)
+
+        HStack {
+            if showCustomKey {
+                TextField("输入独立 API Key", text: $draftCustomAPIKey)
+                    .textInputAutocapitalization(.never)
+            } else {
+                SecureField("输入独立 API Key", text: $draftCustomAPIKey)
+                    .textInputAutocapitalization(.never)
+            }
+            Button(showCustomKey ? "隐藏" : "显示") {
+                showCustomKey.toggle()
+            }
+            .font(.caption)
+        }
+    }
+
+    // MARK: - Actions
+
+    private func downloadSenseVoice() async {
+        senseVoiceError = nil
+        do {
+            try await store.downloadSenseVoiceModel()
+            await refreshStatuses()
+        } catch {
+            senseVoiceError = error.localizedDescription
+        }
+    }
+
+    private func downloadAppleModernModel() async {
+        isDownloadingAppleModel = true
+        appleDownloadMessage = nil
+        defer { isDownloadingAppleModel = false }
+        do {
+            let ok = try await VoiceOfflineTranscriber.downloadModernChineseModelIfNeeded()
+            await refreshStatuses()
+            appleDownloadMessage = ok ? "苹果端侧中文包已安装就绪。" : "系统暂未完成安装，请连 Wi-Fi 后重试。"
+        } catch {
+            appleDownloadMessage = "下载失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func testCloud() async {
+        isTestingCloud = true
+        cloudTestMessage = nil
+        defer { isTestingCloud = false }
+        do {
+            let msg = try await VoiceCloudTranscriber.testConnection(endpoint: previewCloudEndpoint)
+            cloudTestOK = true
+            cloudTestMessage = msg
+        } catch {
+            cloudTestOK = false
+            cloudTestMessage = error.localizedDescription
         }
     }
 
@@ -275,21 +512,6 @@ struct VoiceMemoSettingsSheet: View {
         newRightWord = ""
     }
 
-    private func downloadModernModel() async {
-        isDownloadingModel = true
-        downloadMessage = nil
-        defer { isDownloadingModel = false }
-        do {
-            let ok = try await VoiceOfflineTranscriber.downloadModernChineseModelIfNeeded()
-            await refreshStatuses()
-            downloadMessage = ok
-                ? "高精度离线模型已就绪，可前往备忘详情点「全篇重新转写」体验。"
-                : "系统暂未完成安装，请保持 Wi-Fi 连接并稍后重试。"
-        } catch {
-            downloadMessage = "下载失败：\(error.localizedDescription)"
-        }
-    }
-
     private func refreshStatuses() async {
         micStatus = AVAudioApplication.shared.recordPermission
         speechStatus = VoiceOfflineTranscriber.authorizationStatus
@@ -300,40 +522,8 @@ struct VoiceMemoSettingsSheet: View {
 
     private var modernModelStatusText: String {
         if capability.modernModelInstalled { return "已安装就绪" }
-        if capability.modernModelSupported { return "可下载离线包（强烈推荐）" }
-        return "当前系统暂不支持，自动降级长窗听写"
-    }
-
-    private var isLocalLLMAvailable: Bool {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            return SystemLanguageModel.default.availability == .available
-        }
-        #endif
-        return false
-    }
-
-    private var localLLMStatusText: String {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            switch SystemLanguageModel.default.availability {
-            case .available:
-                return "已就绪"
-            case .unavailable(let reason):
-                switch reason {
-                case .appleIntelligenceNotEnabled:
-                    return "未开启（自动用规则+中心度引擎）"
-                case .modelNotReady:
-                    return "模型准备中"
-                case .deviceNotEligible:
-                    return "机型不支持（自动用规则+中心度引擎）"
-                @unknown default:
-                    return "暂不可用"
-                }
-            }
-        }
-        #endif
-        return "需 iOS 26+（自动用规则+中心度引擎）"
+        if capability.modernModelSupported { return "系统支持下载" }
+        return "当前系统/区域暂未开放"
     }
 
     private var micStatusText: String {
@@ -362,7 +552,7 @@ struct VoiceMemoSettingsSheet: View {
             Text(value)
                 .font(.subheadline)
                 .multilineTextAlignment(.trailing)
-                .foregroundStyle(ok ? Color(hex: "#10B981") : Color(hex: "#F59E0B"))
+                .foregroundStyle(ok ? Self.mintGreen : Self.amberOrange)
         }
     }
 }

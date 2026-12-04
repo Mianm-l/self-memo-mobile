@@ -211,6 +211,7 @@ struct VoiceMemoDetailView: View {
     @State private var suggestedCorrection: WordCorrectionSuggestion? = nil
     @State private var showingReprocessSheet = false
     @State private var showingNewActionSheet = false
+    @State private var showingSettings = false
     @State private var retranscribingUtteranceID: UUID? = nil
     @State private var isDownloadingModernModel = false
     @State private var isReExtractingSummary = false
@@ -253,9 +254,11 @@ struct VoiceMemoDetailView: View {
                 } else if memo.processingState == .needsOfflineModel || memo.processingState == .failed {
                     offlineIssueBanner(memo)
                 } else if memo.processingState == .ready,
-                          store.engineCapability.modernModelSupported,
-                          !store.engineCapability.modernModelInstalled,
-                          !dismissedModernBanner {
+                          !dismissedModernBanner,
+                          !store.engineCapability.senseVoiceModelInstalled,
+                          !(store.settings.cloudEnabled && VoiceCloudTranscriber.resolveEndpoint(settings: store.settings).hasValidKeyAndURL),
+                          ((store.engineCapability.senseVoiceSDKReady && (!store.engineCapability.modernModelInstalled || memo.transcriberEngine == .sfSpeechRecognizer))
+                           || (store.engineCapability.modernModelSupported && !store.engineCapability.modernModelInstalled)) {
                     modernModelUpgradeBanner(memo)
                 }
 
@@ -443,6 +446,9 @@ struct VoiceMemoDetailView: View {
                 store.addManualActionItem(memoID: memo.id, title: title, ownerHint: owner, dueHint: due)
             }
         }
+        .sheet(isPresented: $showingSettings) {
+            VoiceMemoSettingsSheet(store: store)
+        }
     }
 
     // MARK: - Header & Audio Player Card
@@ -463,8 +469,9 @@ struct VoiceMemoDetailView: View {
                         Text("·")
                         Text(memo.preset.shortTag)
                         Text("·")
-                        Text(memo.transcriberEngine == .speechTranscriber ? "端侧大模型" : "纯本地")
-                            .foregroundStyle(Self.mintGreen)
+                        let badge = Self.engineBadge(for: memo.transcriberEngine)
+                        Text(badge.text)
+                            .foregroundStyle(badge.color)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -651,12 +658,27 @@ struct VoiceMemoDetailView: View {
         .background(Self.amberOrange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private static func engineBadge(for engine: VoiceTranscriberEngineKind) -> (text: String, color: Color) {
+        switch engine {
+        case .senseVoice:
+            return ("SenseVoice 本地", mintGreen)
+        case .cloudAPI:
+            return ("云端大模型", cobaltBlue)
+        case .speechTranscriber:
+            return ("苹果大模型", mintGreen)
+        case .dictationTranscriber, .sfSpeechRecognizer:
+            return ("纯本地", mintGreen)
+        }
+    }
+
     private func modernModelUpgradeBanner(_ memo: VoiceMemoRecord) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let canDownloadSenseVoice = store.engineCapability.senseVoiceSDKReady
+        let isBusy = isDownloadingModernModel || store.senseVoiceDownloadProgress != nil
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles.rectangle.stack")
                     .foregroundStyle(Self.cobaltBlue)
-                Text("可下载新一代端侧中文大模型提升识别率")
+                Text(canDownloadSenseVoice ? "可下载离线 SenseVoice 或启用云端大模型" : "可下载新一代端侧中文大模型提升识别率")
                     .font(.caption.weight(.semibold))
                 Spacer()
                 Button {
@@ -669,46 +691,110 @@ struct VoiceMemoDetailView: View {
                 .buttonStyle(.plain)
             }
 
-            Text("当前机器支持苹果官方全新离线长语音模型（仅下载系统模型，录音仍严格不出手机），升级后错词更少、全文断句更自然。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            Text(
+                canDownloadSenseVoice
+                    ? "当前使用系统基础分段引擎，长录音停顿易被截断且字数偏少。下载 226MB SenseVoice 离线大模型（完全本地运行）或在设置里直接共用「宠物进食」已配置的云端 Key，可显著提升完整度。"
+                    : "当前机器支持苹果官方全新离线长语音模型（仅下载系统模型，录音仍严格不出手机），升级后错词更少、全文断句更自然。"
+            )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
 
-            Button {
-                Task {
-                    isDownloadingModernModel = true
-                    defer { isDownloadingModernModel = false }
-                    do {
-                        let ok = try await VoiceOfflineTranscriber.downloadModernChineseModelIfNeeded()
-                        await store.refreshEngineCapability()
-                        if ok {
-                            showToast("高精度模型已就绪，正在自动重转本条录音...")
-                            store.reprocessMemo(
-                                memoID: memo.id,
-                                preset: memo.preset,
-                                sensitivity: memo.sensitivity,
-                                diarizationSensitivity: memo.diarizationSensitivity
-                            )
-                        } else {
-                            showToast("暂未完成安装，请在设置页重试")
-                        }
-                    } catch {
-                        showToast("下载失败：\(error.localizedDescription)")
-                    }
+            if let dl = store.senseVoiceDownloadProgress {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: dl.fraction)
+                        .tint(Self.cobaltBlue)
+                    Text(dl.status)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    if isDownloadingModernModel {
-                        ProgressView().controlSize(.mini)
-                        Text("正在下载并升级模型...")
-                    } else {
-                        Label("下载模型并重转本条", systemImage: "arrow.down.circle.fill")
-                    }
-                }
-                .font(.caption.weight(.semibold))
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(isDownloadingModernModel)
+
+            VStack(alignment: .leading, spacing: 8) {
+                if canDownloadSenseVoice {
+                    Button {
+                        Task {
+                            isDownloadingModernModel = true
+                            defer { isDownloadingModernModel = false }
+                            do {
+                                try await store.downloadSenseVoiceModel()
+                                await store.refreshEngineCapability()
+                                if store.engineCapability.senseVoiceModelInstalled {
+                                    showToast("SenseVoice 离线模型已就绪，正在重转本条录音...")
+                                    store.reprocessMemo(
+                                        memoID: memo.id,
+                                        preset: memo.preset,
+                                        sensitivity: memo.sensitivity,
+                                        diarizationSensitivity: memo.diarizationSensitivity
+                                    )
+                                } else {
+                                    showToast("暂未完成安装，请在设置页重试")
+                                }
+                            } catch {
+                                showToast("下载失败：\(error.localizedDescription)")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isBusy {
+                                ProgressView().controlSize(.mini)
+                                Text("正在下载 SenseVoice...")
+                            } else {
+                                Label("下载本地 SenseVoice (226MB) 并重转", systemImage: "arrow.down.circle.fill")
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(isBusy)
+                } else if store.engineCapability.modernModelSupported {
+                    Button {
+                        Task {
+                            isDownloadingModernModel = true
+                            defer { isDownloadingModernModel = false }
+                            do {
+                                let ok = try await VoiceOfflineTranscriber.downloadModernChineseModelIfNeeded()
+                                await store.refreshEngineCapability()
+                                if ok {
+                                    showToast("高精度模型已就绪，正在自动重转本条录音...")
+                                    store.reprocessMemo(
+                                        memoID: memo.id,
+                                        preset: memo.preset,
+                                        sensitivity: memo.sensitivity,
+                                        diarizationSensitivity: memo.diarizationSensitivity
+                                    )
+                                } else {
+                                    showToast("暂未完成安装，请在设置页重试")
+                                }
+                            } catch {
+                                showToast("下载失败：\(error.localizedDescription)")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isDownloadingModernModel {
+                                ProgressView().controlSize(.mini)
+                                Text("正在下载并升级模型...")
+                            } else {
+                                Label("下载模型并重转本条", systemImage: "arrow.down.circle.fill")
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(isDownloadingModernModel)
+                }
+
+                Button {
+                    showingSettings = true
+                } label: {
+                    Label("设置引擎 / 共用宠物 Key", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

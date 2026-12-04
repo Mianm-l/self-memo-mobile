@@ -172,13 +172,19 @@ struct VoiceMemoView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    let engineReady = store.engineCapability.anyEngineReady || onDeviceReady
+                    let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint(settings: store.settings)
+                    let cloudReady = store.settings.cloudEnabled && resolvedCloud.hasValidKeyAndURL
+                    let engineReady = cloudReady || store.engineCapability.anyEngineReady || onDeviceReady
                     let statusText: String = {
-                        if store.engineCapability.modernModelInstalled {
-                            return "新一代端侧大模型已就绪（纯本地）"
+                        if cloudReady {
+                            return "云端+本地混合引擎就绪（\(resolvedCloud.sourceLabel)）"
+                        } else if store.engineCapability.senseVoiceModelInstalled {
+                            return "本地 SenseVoice 大模型就绪（纯离线）"
+                        } else if store.engineCapability.modernModelInstalled {
+                            return "苹果端侧大模型就绪（纯离线）"
                         } else if engineReady {
-                            return store.engineCapability.modernModelSupported
-                                ? "端侧长窗引擎就绪（可在设置升级大模型）"
+                            return store.engineCapability.senseVoiceSDKReady
+                                ? "苹果分段引擎就绪（建议点设置下 SenseVoice）"
                                 : "纯本地离线语音引擎就绪"
                         }
                         return "需到设置下载模型或开启听写"

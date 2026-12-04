@@ -16,7 +16,10 @@ final class VoiceMemoStore: ObservableObject {
     @Published var processingProgress: [UUID: (fraction: Double, stage: String)] = [:]
     @Published var pendingIncomingAudio: IncomingVoiceAudio? = nil
     @Published var incomingAudioError: String? = nil
+    @Published var senseVoiceDownloadProgress: (fraction: Double, status: String)? = nil
     @Published var engineCapability = VoiceEngineCapability(
+        senseVoiceSDKReady: VoiceSenseVoiceEngine.isSDKIntegrated,
+        senseVoiceModelInstalled: VoiceSenseVoiceEngine.isModelInstalled,
         modernModelSupported: false,
         modernModelInstalled: false,
         legacyOfflineReady: VoiceOfflineTranscriber.isOnDeviceChineseReady,
@@ -38,6 +41,18 @@ final class VoiceMemoStore: ObservableObject {
 
     func refreshEngineCapability() async {
         engineCapability = await VoiceOfflineTranscriber.checkCapability()
+    }
+
+    func downloadSenseVoiceModel() async throws {
+        guard senseVoiceDownloadProgress == nil else { return }
+        senseVoiceDownloadProgress = (0.01, "准备下载 SenseVoice 模型...")
+        defer { senseVoiceDownloadProgress = nil }
+        try await VoiceSenseVoiceEngine.downloadModel { [weak self] fraction, status in
+            Task { @MainActor [weak self] in
+                self?.senseVoiceDownloadProgress = (fraction, status)
+            }
+        }
+        await refreshEngineCapability()
     }
 
     // MARK: - URL & Directory Helpers
@@ -253,17 +268,31 @@ final class VoiceMemoStore: ObservableObject {
                 )
             }.value
 
-            let result = try await VoiceOfflineTranscriber.transcribeSamples16k(
-                boostedSlice,
-                contextualStrings: hotwords
-            )
+            var recognizedText = ""
+            var recognizedConf: Float? = nil
+
+            if settings.preferredEngineMode != .localAppleOnly && VoiceSenseVoiceEngine.isModelInstalled {
+                let svText = try await VoiceSenseVoiceEngine.transcribeSingleSlice16k(
+                    boostedSlice,
+                    language: settings.senseVoiceLanguage
+                )
+                recognizedText = svText
+                recognizedConf = 0.92
+            } else {
+                let result = try await VoiceOfflineTranscriber.transcribeSamples16k(
+                    boostedSlice,
+                    contextualStrings: hotwords
+                )
+                recognizedText = result.text
+                recognizedConf = result.confidence
+            }
 
             guard let freshMIdx = memos.firstIndex(where: { $0.id == memoID }),
                   let freshUIdx = memos[freshMIdx].utterances.firstIndex(where: { $0.id == utteranceID }) else {
                 return nil
             }
 
-            let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = recognizedText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 let speakerNames = memos[freshMIdx].speakers.map(\.name)
                 let corrected = VoiceTranscriptCorrector.correctPlainText(
@@ -273,7 +302,7 @@ final class VoiceMemoStore: ObservableObject {
                     corrections: settings.wordCorrections
                 )
                 memos[freshMIdx].utterances[freshUIdx].text = corrected
-                memos[freshMIdx].utterances[freshUIdx].confidence = result.confidence
+                memos[freshMIdx].utterances[freshUIdx].confidence = recognizedConf
                 memos[freshMIdx].utterances[freshUIdx].isSoftVoice = true
                 memos[freshMIdx].utterances[freshUIdx].appliedBoostDB = max(
                     memos[freshMIdx].utterances[freshUIdx].appliedBoostDB,
@@ -305,9 +334,20 @@ final class VoiceMemoStore: ObservableObject {
 
         let rawOutURL = shouldWriteRawM4A ? dir.appendingPathComponent("raw.m4a") : nil
         let enhOutURL = dir.appendingPathComponent("enhanced.m4a")
-        let hotwords = settings.customHotwords
-        let wordCorrections = settings.wordCorrections
-        let enableLLM = settings.enableOnDeviceLLMPostProcess
+        let settingsSnapshot = self.settings
+        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint(settings: settingsSnapshot)
+        let hotwords = settingsSnapshot.customHotwords
+        let wordCorrections = settingsSnapshot.wordCorrections
+        let enableOnDeviceLLM = settingsSnapshot.enableOnDeviceLLMPostProcess
+
+        let wantCloudASR = (settingsSnapshot.preferredEngineMode == .cloudAPI) ||
+            (settingsSnapshot.preferredEngineMode == .auto && settingsSnapshot.cloudEnabled && settingsSnapshot.cloudUseForASR)
+        let canTryCloudASR = wantCloudASR && resolvedCloud.hasValidKeyAndURL && resolvedCloud.asrTransport != .none
+
+        let wantCloudLLM = (settingsSnapshot.cloudEnabled || settingsSnapshot.preferredEngineMode == .cloudAPI) &&
+            settingsSnapshot.cloudUseForSummary &&
+            resolvedCloud.hasValidKeyAndURL &&
+            !resolvedCloud.llmModel.isEmpty
 
         let existingMemo = memos.first(where: { $0.id == memoID })
         let existingBookmarks = existingMemo?.manualBookmarks ?? []
@@ -363,7 +403,7 @@ final class VoiceMemoStore: ObservableObject {
                 let capability = await VoiceOfflineTranscriber.checkCapability()
                 self.engineCapability = capability
 
-                guard capability.anyEngineReady else {
+                if !canTryCloudASR && !capability.anyLocalEngineReady {
                     self.applyAudioAndDiarizationOnly(
                         memoID: memoID,
                         report: report,
@@ -382,24 +422,64 @@ final class VoiceMemoStore: ObservableObject {
                 let speakerNames = resolvedSpeakers.map(\.name)
                 let asrHotwords = Array(Set(hotwords + speakerNames.filter { !$0.hasPrefix("说话人") }))
 
-                let fullResult = try await VoiceOfflineTranscriber.transcribeFullAudio(
-                    asr16k: report.asr16k,
-                    enhanced16k: report.enhanced16k,
-                    segments: report.segments,
-                    contextualStrings: asrHotwords
-                ) { [weak self] fraction, stage in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.activeTasks[memoID] != nil else { return }
-                        self.processingProgress[memoID] = (fraction, stage)
+                var cloudFallbackNotice = ""
+                var fullResult: VoiceFullTranscriptionResult? = nil
+
+                if canTryCloudASR {
+                    do {
+                        let cloudTokens = try await VoiceCloudTranscriber.transcribeAudio(
+                            asr16k: report.asr16k,
+                            segments: report.segments,
+                            hotwords: asrHotwords,
+                            endpoint: resolvedCloud
+                        ) { [weak self] fraction, stage in
+                            Task { @MainActor [weak self] in
+                                guard let self, self.activeTasks[memoID] != nil else { return }
+                                self.processingProgress[memoID] = (fraction, stage)
+                            }
+                        }
+                        if !cloudTokens.isEmpty {
+                            fullResult = VoiceFullTranscriptionResult(
+                                fullText: VoiceOfflineTranscriber.joinTokensCleanly(cloudTokens),
+                                tokens: cloudTokens,
+                                engine: .cloudAPI,
+                                averageConfidence: 0.96,
+                                rescuedSegmentCount: 0
+                            )
+                        }
+                    } catch {
+                        if capability.anyLocalEngineReady {
+                            cloudFallbackNotice = "云端语音暂不可用（\(error.localizedDescription)），已自动改用本地引擎完成转写"
+                        } else {
+                            throw error
+                        }
                     }
                 }
 
-                guard !Task.isCancelled else { return }
+                if fullResult == nil {
+                    fullResult = try await VoiceOfflineTranscriber.transcribeFullAudio(
+                        raw16k: report.raw16k,
+                        asr16k: report.asr16k,
+                        enhanced16k: report.enhanced16k,
+                        noiseFloorDB: report.noiseFloorDB,
+                        segments: report.segments,
+                        preferredMode: settingsSnapshot.preferredEngineMode,
+                        senseVoiceLanguage: settingsSnapshot.senseVoiceLanguage,
+                        contextualStrings: asrHotwords
+                    ) { [weak self] fraction, stage in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.activeTasks[memoID] != nil else { return }
+                            self.processingProgress[memoID] = (fraction, stage)
+                        }
+                    }
+                }
+
+                guard let finalASRResult = fullResult, !Task.isCancelled else { return }
                 self.processingProgress[memoID] = (0.86, "正在校准同音错词并排版全文...")
 
                 // 第 1 步：词元级 N-best 替换 + 跨词错词/同音热词对齐
                 let correctedTokens = VoiceTranscriptCorrector.correctTokens(
-                    fullResult.tokens,
+                    finalASRResult.tokens,
                     hotwords: hotwords,
                     speakerNames: speakerNames,
                     corrections: wordCorrections
@@ -420,37 +500,66 @@ final class VoiceMemoStore: ObservableObject {
                     corrections: wordCorrections
                 )
 
-                // 第 3 步：拼接全文、规则断句与排版，必要时调用端侧大模型做错词语义微调
+                // 第 3 步：拼接全文、规则断句与排版，必要时调用云端或端侧大模型做错词语义微调
                 let rawJoined = VoiceOfflineTranscriber.joinTokensCleanly(correctedTokens)
                 let ruleCorrectedFull = VoiceTranscriptCorrector.correctPlainText(
-                    rawJoined.isEmpty ? fullResult.fullText : rawJoined,
+                    rawJoined.isEmpty ? finalASRResult.fullText : rawJoined,
                     hotwords: hotwords,
                     speakerNames: speakerNames,
                     corrections: wordCorrections,
                     normalizeBreaks: true
                 )
                 let formattedFull = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(ruleCorrectedFull)
-                let finalFullTranscript = await VoiceTranscriptCorrector.refineTranscriptWithOnDeviceLLMIfAvailable(
-                    formattedFull,
-                    hotwords: hotwords,
-                    speakerNames: speakerNames,
-                    enabled: enableLLM
-                )
+
+                let finalFullTranscript: String
+                if wantCloudLLM {
+                    self.processingProgress[memoID] = (0.90, "正在用云端大模型深度校对错别字...")
+                    finalFullTranscript = await VoiceCloudTranscriber.proofreadTranscript(
+                        formattedFull,
+                        hotwords: hotwords,
+                        speakerNames: speakerNames,
+                        endpoint: resolvedCloud
+                    )
+                } else {
+                    finalFullTranscript = await VoiceTranscriptCorrector.refineTranscriptWithOnDeviceLLMIfAvailable(
+                        formattedFull,
+                        hotwords: hotwords,
+                        speakerNames: speakerNames,
+                        enabled: enableOnDeviceLLM
+                    )
+                }
 
                 guard !Task.isCancelled else { return }
                 self.processingProgress[memoID] = (0.94, "正在识别重点语句与待办事项...")
 
-                let summary = await VoiceSummaryExtractor.extractEnhancedAsync(
-                    fullTranscript: finalFullTranscript,
-                    from: utterances,
-                    speakers: resolvedSpeakers,
-                    manualBookmarks: existingBookmarks,
-                    manualKeySentences: existingManualKeySentences,
-                    customHotwords: hotwords,
-                    createdAt: createdAt,
-                    existingTitle: existingTitle,
-                    enableLLM: enableLLM
-                )
+                var summary: VoiceSummaryOutput? = nil
+                if wantCloudLLM {
+                    summary = await VoiceCloudTranscriber.extractSummary(
+                        fullTranscript: finalFullTranscript,
+                        utterances: utterances,
+                        speakers: resolvedSpeakers,
+                        manualBookmarks: existingBookmarks,
+                        manualKeySentences: existingManualKeySentences,
+                        customHotwords: hotwords,
+                        createdAt: createdAt,
+                        existingTitle: existingTitle,
+                        endpoint: resolvedCloud
+                    )
+                }
+                if summary == nil {
+                    summary = await VoiceSummaryExtractor.extractEnhancedAsync(
+                        fullTranscript: finalFullTranscript,
+                        from: utterances,
+                        speakers: resolvedSpeakers,
+                        manualBookmarks: existingBookmarks,
+                        manualKeySentences: existingManualKeySentences,
+                        customHotwords: hotwords,
+                        createdAt: createdAt,
+                        existingTitle: existingTitle,
+                        enableLLM: enableOnDeviceLLM
+                    )
+                }
+                let finalSummary = summary!
 
                 if let idx = self.memos.firstIndex(where: { $0.id == memoID }) {
                     self.memos[idx].duration = report.duration
@@ -458,15 +567,17 @@ final class VoiceMemoStore: ObservableObject {
                     self.memos[idx].speakers = resolvedSpeakers
                     self.memos[idx].utterances = utterances
                     self.memos[idx].fullTranscript = finalFullTranscript
-                    self.memos[idx].transcriberEngine = fullResult.engine
-                    self.memos[idx].keyPoints = summary.keyPoints
-                    self.memos[idx].actionItems = summary.actionItems
-                    self.memos[idx].keywords = summary.keywords
-                    self.memos[idx].title = summary.suggestedTitle
+                    self.memos[idx].transcriberEngine = finalASRResult.engine
+                    self.memos[idx].keyPoints = finalSummary.keyPoints
+                    self.memos[idx].actionItems = finalSummary.actionItems
+                    self.memos[idx].keywords = finalSummary.keywords
+                    self.memos[idx].title = finalSummary.suggestedTitle
                     self.memos[idx].processingState = .ready
-                    self.memos[idx].statusNote = utterances.isEmpty && finalFullTranscript.isEmpty
-                        ? "未检测到清晰人声，可切换「弱声增强」音轨试听或调高灵敏度重转"
-                        : ""
+                    if utterances.isEmpty && finalFullTranscript.isEmpty {
+                        self.memos[idx].statusNote = "未检测到清晰人声，可切换「弱声增强」音轨试听或调高灵敏度重转"
+                    } else {
+                        self.memos[idx].statusNote = cloudFallbackNotice
+                    }
                     self.save()
                 }
                 self.processingProgress.removeValue(forKey: memoID)
@@ -941,21 +1052,44 @@ final class VoiceMemoStore: ObservableObject {
             memo.actionItems.map { ($0.title, $0.isDone) },
             uniquingKeysWith: { first, second in first || second }
         )
-        let summary = await VoiceSummaryExtractor.extractEnhancedAsync(
-            fullTranscript: memo.resolvedFullTranscript,
-            from: memo.utterances,
-            speakers: memo.speakers,
-            manualBookmarks: memo.manualBookmarks,
-            manualKeySentences: memo.manualKeySentences,
-            customHotwords: settings.customHotwords,
-            createdAt: memo.createdAt,
-            existingTitle: memo.title,
-            enableLLM: settings.enableOnDeviceLLMPostProcess
-        )
+        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint(settings: settings)
+        let wantCloud = (settings.cloudEnabled || settings.preferredEngineMode == .cloudAPI) &&
+            settings.cloudUseForSummary &&
+            resolvedCloud.hasValidKeyAndURL &&
+            !resolvedCloud.llmModel.isEmpty
+
+        var summary: VoiceSummaryOutput? = nil
+        if wantCloud {
+            summary = await VoiceCloudTranscriber.extractSummary(
+                fullTranscript: memo.resolvedFullTranscript,
+                utterances: memo.utterances,
+                speakers: memo.speakers,
+                manualBookmarks: memo.manualBookmarks,
+                manualKeySentences: memo.manualKeySentences,
+                customHotwords: settings.customHotwords,
+                createdAt: memo.createdAt,
+                existingTitle: memo.title,
+                endpoint: resolvedCloud
+            )
+        }
+        if summary == nil {
+            summary = await VoiceSummaryExtractor.extractEnhancedAsync(
+                fullTranscript: memo.resolvedFullTranscript,
+                from: memo.utterances,
+                speakers: memo.speakers,
+                manualBookmarks: memo.manualBookmarks,
+                manualKeySentences: memo.manualKeySentences,
+                customHotwords: settings.customHotwords,
+                createdAt: memo.createdAt,
+                existingTitle: memo.title,
+                enableLLM: settings.enableOnDeviceLLMPostProcess
+            )
+        }
+        let finalSummary = summary!
         guard let freshIdx = memos.firstIndex(where: { $0.id == memoID }) else { return }
-        memos[freshIdx].keyPoints = summary.keyPoints
-        memos[freshIdx].keywords = summary.keywords
-        memos[freshIdx].actionItems = summary.actionItems.map { item in
+        memos[freshIdx].keyPoints = finalSummary.keyPoints
+        memos[freshIdx].keywords = finalSummary.keywords
+        memos[freshIdx].actionItems = finalSummary.actionItems.map { item in
             var copy = item
             if let done = existingDoneByTitle[item.title] {
                 copy.isDone = done

@@ -229,7 +229,7 @@ enum VoiceAudioEnhancer {
         )
     }
 
-    /// 为语音识别准备低失真、无剧烈呼吸泵音的 16kHz 连续音频（仅 80Hz 去低频 + 极柔和平滑响度均衡）
+    /// 为语音识别准备低失真 16kHz 连续音轨（按 2.5s 局部窗口平滑均衡响度，避免近场一句响就把整段远场小声压住）
     static func prepareASRFriendly16k(raw16k: [Float], noiseFloorDB: Float) -> [Float] {
         guard !raw16k.isEmpty else { return [] }
         let sampleRate: Double = 16000.0
@@ -245,36 +245,42 @@ enum VoiceAudioEnhancer {
             frameDBs[f] = rmsDBSlice(cleaned, start: start, end: end)
         }
 
-        // 统计有效人声能量分布（75 分位），正常音量几乎不额外压缩以免产生谐波失真
-        let activeFrames = frameDBs.filter { $0 > noiseFloorDB + 4.0 && $0 > -70.0 }.sorted()
-        let activeDB: Float
-        if activeFrames.isEmpty {
-            activeDB = -34.0
-        } else {
-            let idx75 = min(activeFrames.count - 1, Int(Double(activeFrames.count) * 0.75))
-            activeDB = activeFrames[idx75]
-        }
-
-        if activeDB >= -24.5 {
-            // 人声响度已足够清晰，仅做轻度峰值安全归一化避免爆音
-            var peak: Float = 0.0
-            vDSP_maxmgv(cleaned, 1, &peak, vDSP_Length(cleaned.count))
-            if peak > 0.92 {
-                var scale = 0.90 / peak
-                var out = [Float](repeating: 0, count: cleaned.count)
-                vDSP_vsmul(cleaned, 1, &scale, &out, 1, vDSP_Length(cleaned.count))
-                return out
+        // 对每帧在前后 ±1.25s（2.5s 窗口）内统计局部活跃人声能量，独立决定温和抬升量
+        let targetRMS: Float = -17.5
+        let radiusFrames = 125
+        var blockGainDBs = [Float](repeating: 0.0, count: frameCount)
+        for f in 0..<frameCount {
+            let lo = max(0, f - radiusFrames)
+            let hi = min(frameCount - 1, f + radiusFrames)
+            // 只抽样步长 5（每 50ms 采样一点）保持毫秒级耗时
+            var localPeak: Float = -80.0
+            var activeSamples: [Float] = []
+            var k = lo
+            while k <= hi {
+                let db = frameDBs[k]
+                if db > localPeak { localPeak = db }
+                if db > noiseFloorDB + 2.5 && db > -68.0 {
+                    activeSamples.append(db)
+                }
+                k += 5
             }
-            return cleaned
+            if activeSamples.isEmpty {
+                blockGainDBs[f] = 0.0
+            } else {
+                activeSamples.sort()
+                let p75 = activeSamples[min(activeSamples.count - 1, Int(Double(activeSamples.count) * 0.75))]
+                let desired = min(22.0, max(0.0, targetRMS - p75))
+                // 避免局部已有响亮帧时被整体顶爆
+                let headroomCap = max(0.0, -3.5 - localPeak)
+                blockGainDBs[f] = min(desired, headroomCap)
+            }
         }
 
-        // 整体偏轻时采用慢攻慢放平滑增益（禁止 10ms 快泵，保留语音自然共振峰）
-        let targetRMS: Float = -19.0
-        let maxGentleBoost = min(15.0, max(3.0, targetRMS - activeDB))
-        let attackCoeff: Float = 0.09  // ~110ms
-        let releaseCoeff: Float = 0.015 // ~650ms
-        var currentGainDB: Float = 0.0
-        var prevLinear: Float = 1.0
+        // 超慢攻慢放平滑（~250ms 级），完全消除呼吸抽搐与谐波失真
+        let attackCoeff: Float = 0.04
+        let releaseCoeff: Float = 0.012
+        var currentGainDB: Float = blockGainDBs.first ?? 0.0
+        var prevLinear: Float = powf(10.0, currentGainDB / 20.0)
         var output = [Float](repeating: 0.0, count: cleaned.count)
 
         for f in 0..<frameCount {
@@ -282,18 +288,11 @@ enum VoiceAudioEnhancer {
             let end = min(cleaned.count, start + hopSize)
             guard start < end else { break }
 
-            let look = f + 2 < frameCount ? max(frameDBs[f], frameDBs[f + 1], frameDBs[f + 2]) : frameDBs[f]
-            let snr = look - noiseFloorDB
-            let desiredGain: Float
-            if snr >= 3.5 {
-                desiredGain = min(max(targetRMS - look, 0.0), maxGentleBoost)
-            } else {
-                desiredGain = 0.0
-            }
-
-            let coeff = desiredGain > currentGainDB ? attackCoeff : releaseCoeff
-            currentGainDB += coeff * (desiredGain - currentGainDB)
+            let desired = blockGainDBs[f]
+            let coeff = desired > currentGainDB ? attackCoeff : releaseCoeff
+            currentGainDB += coeff * (desired - currentGainDB)
             let nextLinear = powf(10.0, currentGainDB / 20.0)
+
             let n = end - start
             let denom = Float(max(1, n))
             for i in 0..<n {
@@ -303,8 +302,74 @@ enum VoiceAudioEnhancer {
             prevLinear = nextLinear
         }
 
-        applySoftLimiter(&output, threshold: 0.82, ceiling: 0.95)
+        applySoftLimiter(&output, threshold: 0.85, ceiling: 0.96)
         return output
+    }
+
+    /// 针对单个独立切片执行线性响度归一化到 targetRMSDB（供 SenseVoice / 苹果分段识别使用，绝不互相压制）
+    static func normalizeSegmentForASR(
+        _ samples: [Float],
+        noiseFloorDB: Float,
+        targetRMSDB: Float = -16.5,
+        maxBoostDB: Float = 26.0
+    ) -> [Float] {
+        guard !samples.isEmpty else { return [] }
+        let hp = applyHighPassOnly(samples, sampleRate: 16000.0, cutoffHz: 80.0)
+
+        let hopSize = 160
+        let frameSize = 320
+        let frameCount = max(1, hp.count / hopSize)
+        var activeDBs: [Float] = []
+        activeDBs.reserveCapacity(frameCount)
+
+        for f in 0..<frameCount {
+            let s = f * hopSize
+            let e = min(hp.count, s + frameSize)
+            let db = rmsDBSlice(hp, start: s, end: e)
+            if db > noiseFloorDB + 2.0 && db > -70.0 {
+                activeDBs.append(db)
+            }
+        }
+
+        let segActiveDB: Float
+        if activeDBs.isEmpty {
+            segActiveDB = rmsDB(hp)
+        } else {
+            activeDBs.sort()
+            segActiveDB = activeDBs[min(activeDBs.count - 1, Int(Double(activeDBs.count) * 0.72))]
+        }
+
+        var peak: Float = 0.0
+        vDSP_maxmgv(hp, 1, &peak, vDSP_Length(hp.count))
+        let desiredGainDB = min(maxBoostDB, max(0.0, targetRMSDB - segActiveDB))
+        var linearGain = powf(10.0, desiredGainDB / 20.0)
+        if peak * linearGain > 0.92 && peak > 1e-4 {
+            linearGain = max(1.0, min(linearGain, 0.92 / peak))
+        }
+
+        var out = [Float](repeating: 0.0, count: hp.count)
+        vDSP_vsmul(hp, 1, &linearGain, &out, 1, vDSP_Length(hp.count))
+        applySoftLimiter(&out, threshold: 0.86, ceiling: 0.96)
+        return out
+    }
+
+    /// 按时间窗从 16kHz 信号中裁剪并独立归一化单段语音
+    static func extractNormalizedSlice16k(
+        from raw16k: [Float],
+        startTime: TimeInterval,
+        endTime: TimeInterval,
+        noiseFloorDB: Float,
+        padBefore: TimeInterval = 0.18,
+        padAfter: TimeInterval = 0.24
+    ) -> [Float] {
+        guard !raw16k.isEmpty else { return [] }
+        let rate = 16000.0
+        let sTime = max(0.0, startTime - padBefore)
+        let eTime = min(Double(raw16k.count) / rate, endTime + padAfter)
+        let sIdx = max(0, min(raw16k.count - 1, Int(sTime * rate)))
+        let eIdx = max(sIdx + 1, min(raw16k.count, Int(eTime * rate)))
+        let rawSlice = Array(raw16k[sIdx..<eIdx])
+        return normalizeSegmentForASR(rawSlice, noiseFloorDB: noiseFloorDB)
     }
 
     /// 将整段音频按「最小 26s ~ 最大 46s」在最安静停顿谷底切分为带 1.6s 重叠的长上下文窗口
@@ -532,9 +597,9 @@ enum VoiceAudioEnhancer {
             enhFloor = min(max(enhancedSorted[p], -60.0), -26.0)
         }
 
-        let onsetThreshold = max(enhFloor + 5.0, -34.0)
-        let holdThreshold = max(enhFloor + 2.2, -39.0)
-        let rawSoftFloor = noiseFloorDB + max(1.6, marginDB * 0.6)
+        let onsetThreshold = max(enhFloor + 4.2, -37.0)
+        let holdThreshold = max(enhFloor + 1.8, -42.0)
+        let rawSoftFloor = noiseFloorDB + max(1.4, marginDB * 0.55)
 
         var active = [Bool](repeating: false, count: frameCount)
         var inSpeech = false
@@ -587,10 +652,10 @@ enum VoiceAudioEnhancer {
             }
         }
 
-        // 过滤极短杂音（< 0.32s），并按 <= 25s 在能量最低谷切分长独白以适配端侧稳态转写
+        // 过滤极短杂音（< 0.32s），并按 <= 18s 在能量最低谷切分长独白，匹配 SenseVoice/苹果端侧识别黄金时长
         let minDurationFrames = 32
-        let maxChunkFrames = 2500 // 25s
-        let preferredMinChunkFrames = 1400 // 14s
+        let maxChunkFrames = 1800 // 18s
+        let preferredMinChunkFrames = 950 // 9.5s
 
         var finalSpans: [(startFrame: Int, endFrame: Int)] = []
         for span in mergedSpans where (span.endFrame - span.startFrame) >= minDurationFrames {

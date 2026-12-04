@@ -12,15 +12,50 @@ struct VoiceTimedToken: Codable, Equatable, Sendable {
 }
 
 enum VoiceTranscriberEngineKind: String, Codable, Equatable, Sendable {
+    case senseVoice
+    case cloudAPI
     case speechTranscriber
     case dictationTranscriber
     case sfSpeechRecognizer
 
     var displayName: String {
         switch self {
-        case .speechTranscriber: return "新一代端侧大模型 (SpeechTranscriber)"
-        case .dictationTranscriber: return "端侧连续听写引擎"
-        case .sfSpeechRecognizer: return "端侧长窗口听写引擎"
+        case .senseVoice: return "本地 SenseVoice 语音大模型"
+        case .cloudAPI: return "云端高精度大模型"
+        case .speechTranscriber: return "苹果新一代端侧大模型"
+        case .dictationTranscriber: return "苹果端侧连续听写"
+        case .sfSpeechRecognizer: return "苹果端侧分段听写"
+        }
+    }
+}
+
+enum VoicePreferredEngineMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto
+    case localSenseVoice
+    case localAppleOnly
+    case cloudAPI
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: return "智能优选"
+        case .localSenseVoice: return "纯本地 SenseVoice"
+        case .localAppleOnly: return "纯本地 苹果原生"
+        case .cloudAPI: return "云端 API"
+        }
+    }
+
+    var descriptionText: String {
+        switch self {
+        case .auto:
+            return "云端已开启且填好 Key 时走云端；否则优先本地 SenseVoice，其次苹果端侧模型。"
+        case .localSenseVoice:
+            return "严格纯本地运行开源 SenseVoice 大模型（不外发音频）。"
+        case .localAppleOnly:
+            return "仅使用 iPhone 自带端侧语音识别（不外发音频）。"
+        case .cloudAPI:
+            return "强制使用设置的云端高精度语音接口与大模型提炼。"
         }
     }
 }
@@ -34,13 +69,19 @@ struct VoiceFullTranscriptionResult: Sendable {
 }
 
 struct VoiceEngineCapability: Equatable, Sendable {
+    let senseVoiceSDKReady: Bool
+    let senseVoiceModelInstalled: Bool
     let modernModelSupported: Bool
     let modernModelInstalled: Bool
     let legacyOfflineReady: Bool
     let speechAuthorized: Bool
 
+    var anyLocalEngineReady: Bool {
+        senseVoiceModelInstalled || modernModelInstalled || legacyOfflineReady
+    }
+
     var anyEngineReady: Bool {
-        modernModelInstalled || legacyOfflineReady
+        anyLocalEngineReady
     }
 }
 
@@ -129,14 +170,18 @@ enum VoiceOfflineTranscriber {
         }
     }
 
-    /// 检查系统是否支持或已下载新一代端侧 SpeechTranscriber 模型
+    /// 检查系统本地语音引擎状态（SenseVoice + 苹果 SpeechTranscriber + SFSpeech）
     static func checkCapability() async -> VoiceEngineCapability {
         let auth = SFSpeechRecognizer.authorizationStatus() == .authorized
         let legacyReady = isOnDeviceChineseReady
+        let svSDK = VoiceSenseVoiceEngine.isSDKIntegrated
+        let svInstalled = VoiceSenseVoiceEngine.isModelInstalled
 
         if #available(iOS 26.0, *) {
             let modern = await checkModernTranscriberCapability()
             return VoiceEngineCapability(
+                senseVoiceSDKReady: svSDK,
+                senseVoiceModelInstalled: svInstalled,
                 modernModelSupported: modern.supported,
                 modernModelInstalled: modern.installed,
                 legacyOfflineReady: legacyReady,
@@ -145,6 +190,8 @@ enum VoiceOfflineTranscriber {
         }
 
         return VoiceEngineCapability(
+            senseVoiceSDKReady: svSDK,
+            senseVoiceModelInstalled: svInstalled,
             modernModelSupported: false,
             modernModelInstalled: false,
             legacyOfflineReady: legacyReady,
@@ -176,17 +223,21 @@ enum VoiceOfflineTranscriber {
         return postStatus == .installed
     }
 
-    // MARK: - Full-Audio Continuous Transcription
+    // MARK: - Full-Audio Local Transcription (SenseVoice -> SpeechTranscriber -> Per-Segment SFSpeech)
 
-    /// 对整段录音做连续上下文全篇转写，并对漏识别的弱声片段自动切换增强音轨补录
+    /// 纯本地全篇识别：优先本地 SenseVoice，其次苹果 iOS 26+ 大模型，再次逐段归一化防吞字 SFSpeechRecognizer
     static func transcribeFullAudio(
+        raw16k: [Float],
         asr16k: [Float],
         enhanced16k: [Float],
+        noiseFloorDB: Float,
         segments: [VoiceSpeechSegment],
+        preferredMode: VoicePreferredEngineMode = .auto,
+        senseVoiceLanguage: String = "auto",
         contextualStrings: [String] = [],
         onProgress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> VoiceFullTranscriptionResult {
-        guard !asr16k.isEmpty else {
+        guard !raw16k.isEmpty else {
             return VoiceFullTranscriptionResult(
                 fullText: "",
                 tokens: [],
@@ -194,6 +245,30 @@ enum VoiceOfflineTranscriber {
                 averageConfidence: nil,
                 rescuedSegmentCount: 0
             )
+        }
+
+        // 1. 优先本地 SenseVoice 开源大模型（完全离线，无需系统听写权限，不吞字且支持中英混说）
+        if preferredMode != .localAppleOnly && VoiceSenseVoiceEngine.isModelInstalled {
+            let svTokens = try await VoiceSenseVoiceEngine.transcribeSegments(
+                raw16k: raw16k,
+                segments: segments,
+                noiseFloorDB: noiseFloorDB,
+                language: senseVoiceLanguage
+            ) { frac, stage in
+                onProgress(0.36 + frac * 0.48, stage)
+            }
+            if !svTokens.isEmpty {
+                let fullText = joinTokensCleanly(svTokens)
+                let confValues = svTokens.compactMap(\.confidence).filter { $0 > 0 }
+                let avgConf = confValues.isEmpty ? nil : confValues.reduce(0, +) / Float(confValues.count)
+                return VoiceFullTranscriptionResult(
+                    fullText: fullText,
+                    tokens: svTokens,
+                    engine: .senseVoice,
+                    averageConfidence: avgConf,
+                    rescuedSegmentCount: 0
+                )
+            }
         }
 
         let authorized = await requestSpeechAuthorization()
@@ -205,17 +280,17 @@ enum VoiceOfflineTranscriber {
         var rawTokens: [VoiceTimedToken] = []
         var usedModernEngine = false
 
-        // 1. 优先尝试 iOS 26+ 新一代端侧大模型全篇连续识别
+        // 2. 尝试 iOS 26+ 苹果新一代端侧大模型连续识别（喂入局部均衡后的 asr16k）
         if #available(iOS 26.0, *) {
             let cap = await checkModernTranscriberCapability()
             if cap.installed {
-                onProgress(0.42, "正用新一代端侧模型全篇连续转写...")
+                onProgress(0.40, "正用苹果端侧大模型全篇连续转写...")
                 if let modernTokens = try? await transcribeWithModernSpeechAnalyzer(
                     samples16k: asr16k,
                     onProgress: { frac in
-                        onProgress(0.42 + frac * 0.34, "端侧大模型全篇识别中...")
+                        onProgress(0.40 + frac * 0.36, "苹果端侧大模型全篇识别中...")
                     }
-                ) {
+                ), !modernTokens.isEmpty {
                     rawTokens = modernTokens
                     engineKind = .speechTranscriber
                     usedModernEngine = true
@@ -223,7 +298,7 @@ enum VoiceOfflineTranscriber {
             }
         }
 
-        // 2. 降级到长上下文窗口 SFSpeechRecognizer（26~46s 静音谷底切分 + 1.6s 重叠拼接）
+        // 3. 降级到防吞字苹果 SFSpeechRecognizer：按 <=18s 语音段各自归一化再逐段识别（避免长文件停顿截断）
         if !usedModernEngine {
             guard let recognizer = preferredChineseRecognizer() else {
                 throw VoiceOfflineTranscriberError.recognizerUnavailable
@@ -235,42 +310,72 @@ enum VoiceOfflineTranscriber {
                 throw VoiceOfflineTranscriberError.recognizerUnavailable
             }
 
-            let windows = VoiceAudioEnhancer.buildLongASRWindows(samples: asr16k, sampleRate: 16000.0)
-            let totalW = max(1, windows.count)
-            let rate = 16000.0
+            let targetSegments: [VoiceSpeechSegment]
+            if segments.isEmpty {
+                let dur = Double(raw16k.count) / 16000.0
+                var fallback: [VoiceSpeechSegment] = []
+                var cursor = 0.0
+                while cursor < dur {
+                    let end = min(dur, cursor + 14.0)
+                    if end - cursor >= 0.4 {
+                        fallback.append(
+                            VoiceSpeechSegment(
+                                startTime: cursor,
+                                endTime: end,
+                                rawRMSDB: -28,
+                                enhancedRMSDB: -16,
+                                appliedBoostDB: 12,
+                                isSoftVoice: false
+                            )
+                        )
+                    }
+                    cursor = end
+                }
+                targetSegments = fallback
+            } else {
+                targetSegments = segments
+            }
 
-            for (idx, win) in windows.enumerated() {
+            let totalS = max(1, targetSegments.count)
+            for (idx, seg) in targetSegments.enumerated() {
                 if Task.isCancelled { break }
                 onProgress(
-                    0.40 + 0.34 * (Double(idx) / Double(totalW)),
-                    "端侧长上下文连续识别中 (\(idx + 1)/\(totalW))..."
+                    0.38 + 0.42 * (Double(idx) / Double(totalS)),
+                    "苹果端侧逐段独立增益转写中 (\(idx + 1)/\(totalS))..."
                 )
-                let startIdx = max(0, min(asr16k.count - 1, Int(win.startTime * rate)))
-                let endIdx = max(startIdx + 1, min(asr16k.count, Int(win.endTime * rate)))
-                let slice = Array(asr16k[startIdx..<endIdx])
+
+                let slice = VoiceAudioEnhancer.extractNormalizedSlice16k(
+                    from: raw16k,
+                    startTime: seg.startTime,
+                    endTime: seg.endTime,
+                    noiseFloorDB: noiseFloorDB
+                )
+                guard slice.count >= 3200 else { continue }
 
                 let chunk = try await transcribeSamples16k(
                     slice,
                     contextualStrings: contextualStrings,
-                    timeOffset: win.startTime
+                    timeOffset: max(0.0, seg.startTime - 0.18)
                 )
 
-                let windowTokens = chunk.tokens.isEmpty && !chunk.text.isEmpty
-                    ? [VoiceTimedToken(
-                        text: chunk.text,
-                        startTime: win.startTime,
-                        endTime: win.endTime,
-                        confidence: chunk.confidence,
-                        alternatives: []
-                    )]
-                    : chunk.tokens
-
-                rawTokens = mergeOverlappingTokens(existing: rawTokens, incoming: windowTokens)
+                if !chunk.tokens.isEmpty {
+                    rawTokens.append(contentsOf: chunk.tokens)
+                } else if !chunk.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    rawTokens.append(
+                        VoiceTimedToken(
+                            text: chunk.text,
+                            startTime: seg.startTime,
+                            endTime: seg.endTime,
+                            confidence: chunk.confidence,
+                            alternatives: []
+                        )
+                    )
+                }
             }
             engineKind = .sfSpeechRecognizer
         }
 
-        // 3. 弱声局部捞取补全：针对全篇流中仍漏字的轻声/微弱片段，用 +24dB 增强音轨精准补转
+        // 4. 弱声局部捞取补全：针对仍漏字的轻声/微弱片段，用 +24dB 增强音轨精准补转
         var rescuedCount = 0
         if isOnDeviceChineseReady, !enhanced16k.isEmpty, !segments.isEmpty {
             let rate = 16000.0
@@ -280,14 +385,14 @@ enum VoiceOfflineTranscriber {
                 let coveredChars = rawTokens
                     .filter { $0.endTime > seg.startTime - 0.15 && $0.startTime < seg.endTime + 0.15 }
                     .reduce(0) { $0 + $1.text.count }
-                return coveredChars == 0 || (seg.isSoftVoice && dur >= 2.2 && coveredChars <= 2)
+                return coveredChars == 0 || (seg.isSoftVoice && dur >= 2.0 && coveredChars <= 2)
             }
 
             if !missedSegments.isEmpty {
                 for (mIdx, seg) in missedSegments.enumerated() {
                     if Task.isCancelled { break }
                     onProgress(
-                        0.76 + 0.08 * (Double(mIdx) / Double(max(1, missedSegments.count))),
+                        0.80 + 0.05 * (Double(mIdx) / Double(max(1, missedSegments.count))),
                         "正在用弱声增强轨补录轻声片段 (\(mIdx + 1)/\(missedSegments.count))..."
                     )
                     let padStart = max(0.0, seg.startTime - 0.25)
@@ -382,54 +487,106 @@ enum VoiceOfflineTranscriber {
     ) async throws -> VoiceTranscriptChunkResult {
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
+        // 开启中间结果监听，防止苹果端侧遇到段内停顿时清空前面已识别出的语句
+        request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.taskHint = .dictation
         if !contextualStrings.isEmpty {
             request.contextualStrings = Array(contextualStrings.prefix(100))
         }
 
+        final class PartialAccumulator: @unchecked Sendable {
+            private let lock = NSLock()
+            private var committed: [VoiceTranscriptChunkResult] = []
+            private var activeBest: VoiceTranscriptChunkResult? = nil
+
+            func observe(result: SFSpeechRecognitionResult, timeOffset: TimeInterval) -> VoiceTranscriptChunkResult? {
+                let best = result.bestTranscription
+                let text = best.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                let tokens = extractTokensWithPunctuation(
+                    formattedString: text,
+                    segments: best.segments,
+                    allTranscriptions: result.transcriptions,
+                    timeOffset: timeOffset
+                )
+                let validConfs = best.segments.map(\.confidence).filter { $0 > 0 }
+                let avgConf: Float? = validConfs.isEmpty ? nil : validConfs.reduce(0, +) / Float(validConfs.count)
+                let current = VoiceTranscriptChunkResult(text: text, confidence: avgConf, tokens: tokens)
+
+                lock.lock()
+                defer { lock.unlock() }
+
+                if let prev = activeBest, !prev.text.isEmpty {
+                    // 若新回调突然大幅缩水且不是正常小幅纠偏，说明苹果听写停顿清零重启了，先把上一段保留下来
+                    let prevClean = VoiceOfflineTranscriber.stripPunctuation(prev.text)
+                    let curClean = VoiceOfflineTranscriber.stripPunctuation(text)
+                    if !prevClean.isEmpty && curClean.count * 2 < prevClean.count && !curClean.hasPrefix(prevClean.prefix(3)) {
+                        committed.append(prev)
+                        activeBest = current
+                    } else if curClean.count >= prevClean.count || result.isFinal {
+                        activeBest = current
+                    }
+                } else if !text.isEmpty {
+                    activeBest = current
+                }
+
+                guard result.isFinal else { return nil }
+                return mergeFinalLocked()
+            }
+
+            func fallbackSnapshot() -> VoiceTranscriptChunkResult {
+                lock.lock()
+                defer { lock.unlock() }
+                return mergeFinalLocked()
+            }
+
+            private func mergeFinalLocked() -> VoiceTranscriptChunkResult {
+                var all = committed
+                if let active = activeBest, !active.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    all.append(active)
+                }
+                guard !all.isEmpty else {
+                    return VoiceTranscriptChunkResult(text: "", confidence: nil, tokens: [])
+                }
+                if all.count == 1 {
+                    return all[0]
+                }
+                let mergedText = all.map(\.text).joined(separator: "，")
+                let mergedTokens = all.flatMap(\.tokens)
+                let confs = all.compactMap(\.confidence)
+                let avg = confs.isEmpty ? nil : confs.reduce(0, +) / Float(confs.count)
+                return VoiceTranscriptChunkResult(text: mergedText, confidence: avg, tokens: mergedTokens)
+            }
+        }
+
         return try await withCheckedThrowingContinuation { continuation in
             let shot = SingleShotResume(continuation)
+            let acc = PartialAccumulator()
             var taskRef: SFSpeechRecognitionTask?
 
             let timeoutTask = Task {
-                try? await Task.sleep(for: .seconds(55))
+                try? await Task.sleep(for: .seconds(40))
                 guard !Task.isCancelled else { return }
                 taskRef?.cancel()
-                shot.resume(returning: VoiceTranscriptChunkResult(text: "", confidence: nil, tokens: []))
+                shot.resume(returning: acc.fallbackSnapshot())
             }
 
             taskRef = recognizer.recognitionTask(with: request) { result, error in
-                if let result, result.isFinal {
-                    timeoutTask.cancel()
-                    let best = result.bestTranscription
-                    let text = best.formattedString
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-
-                    // 收集多候选文本并映射到带时间戳词元，便于后续同音热词纠偏
-                    let tokens = extractTokensWithPunctuation(
-                        formattedString: text,
-                        segments: best.segments,
-                        allTranscriptions: result.transcriptions,
-                        timeOffset: timeOffset
-                    )
-
-                    let validConfs = best.segments.map(\.confidence).filter { $0 > 0 }
-                    let avgConf: Float? = validConfs.isEmpty
-                        ? nil
-                        : validConfs.reduce(0, +) / Float(validConfs.count)
-
-                    shot.resume(returning: VoiceTranscriptChunkResult(
-                        text: text,
-                        confidence: avgConf,
-                        tokens: tokens
-                    ))
-                    return
+                if let result {
+                    if let finalized = acc.observe(result: result, timeOffset: timeOffset) {
+                        timeoutTask.cancel()
+                        shot.resume(returning: finalized)
+                        return
+                    }
                 }
 
                 if let error {
                     timeoutTask.cancel()
+                    let snapshot = acc.fallbackSnapshot()
+                    if !snapshot.text.isEmpty {
+                        shot.resume(returning: snapshot)
+                        return
+                    }
                     let nsErr = error as NSError
                     if isIgnorableNoSpeechError(nsErr) {
                         shot.resume(returning: VoiceTranscriptChunkResult(text: "", confidence: nil, tokens: []))
