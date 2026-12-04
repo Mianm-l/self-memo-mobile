@@ -54,18 +54,21 @@ struct MemoProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: PickReminderList, in context: Context) async -> MemoEntry {
-        await current(configuration: configuration, family: context.family)
+        await current(configuration: configuration, family: context.family, displaySize: context.displaySize)
     }
 
     func timeline(for configuration: PickReminderList, in context: Context) async -> Timeline<MemoEntry> {
-        let entry = await current(configuration: configuration, family: context.family)
+        let entry = await current(configuration: configuration, family: context.family, displaySize: context.displaySize)
         let refresh = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
         return Timeline(entries: [entry], policy: .after(refresh))
     }
 
-    private func current(configuration: PickReminderList, family: WidgetFamily) async -> MemoEntry {
+    private func current(configuration: PickReminderList, family: WidgetFamily, displaySize: CGSize) async -> MemoEntry {
         let isAllLists = configuration.list == nil
-        let slice = TransparentBackgroundStore.load(family: family)
+        TransparentBackgroundStore.recordDisplaySize(displaySize, family: family)
+        let slice = configuration.style == .transparent
+            ? TransparentBackgroundStore.load(family: family, positionKey: configuration.position.rawValue)
+            : nil
         let status = RemindersStore.authorizationStatus
         guard status == .fullAccess || status == .writeOnly else {
             return .init(
@@ -75,7 +78,7 @@ struct MemoProvider: AppIntentTimelineProvider {
                 isAllLists: isAllLists,
                 pending: [], completed: [], groups: [],
                 needsAuth: true,
-                transparentSlice: nil,
+                transparentSlice: slice,
                 style: configuration.style)
         }
         do {

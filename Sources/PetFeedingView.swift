@@ -12,6 +12,7 @@ struct PetFeedingView: View {
     @State private var logSheetTarget: FeedingLogSheetTarget?
     @State private var photoQuickLogTarget: FoodPhotoQuickLogTarget?
     @State private var showingVisionSettings = false
+    @State private var showingSlicePicker = false
     @State private var suggestionSheetPet: PetProfile?
 
     private static let cobaltBlue = Color(hex: "#2563EB")
@@ -50,6 +51,12 @@ struct PetFeedingView: View {
                             showingVisionSettings = true
                         } label: {
                             Label("拍照识食模型设置", systemImage: "sparkles")
+                        }
+
+                        Button {
+                            showingSlicePicker = true
+                        } label: {
+                            Label("小组件透明背景", systemImage: "photo.on.rectangle.angled")
                         }
                     } label: {
                         Label("导出与备份", systemImage: "arrow.up.arrow.down.circle")
@@ -97,6 +104,9 @@ struct PetFeedingView: View {
             }
             .sheet(isPresented: $showingVisionSettings) {
                 FoodVisionSettingsSheet()
+            }
+            .sheet(isPresented: $showingSlicePicker) {
+                SlicePickerView()
             }
             .sheet(item: $suggestionSheetPet) { pet in
                 FeedingSuggestionSheet(

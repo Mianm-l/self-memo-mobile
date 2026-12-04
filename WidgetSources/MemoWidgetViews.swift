@@ -14,9 +14,13 @@ struct MemoWidgetView: View {
                     Color.clear
                 } else if entry.style == .transparent {
                     if let slice = entry.transparentSlice {
-                        Image(uiImage: slice)
-                            .resizable()
-                            .scaledToFill()
+                        Color.clear
+                            .overlay {
+                                Image(uiImage: slice)
+                                    .resizable()
+                                    .scaledToFill()
+                            }
+                            .clipped()
                     } else {
                         Color.clear
                     }

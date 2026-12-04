@@ -130,7 +130,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: PickPetFeedingIntent, in context: Context) async -> PetFeedingEntry {
-        let entry = buildEntry(configuration: configuration, family: context.family)
+        let entry = buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
         if context.isPreview && entry.pet == nil {
             return .sample(family: context.family)
         }
@@ -138,7 +138,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: PickPetFeedingIntent, in context: Context) async -> Timeline<PetFeedingEntry> {
-        let entry = buildEntry(configuration: configuration, family: context.family)
+        let entry = buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
         let now = Date()
         let thirtyMin = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
         let tomorrowStart = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? thirtyMin
@@ -146,9 +146,12 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
         return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 
-    private func buildEntry(configuration: PickPetFeedingIntent, family: WidgetFamily) -> PetFeedingEntry {
+    private func buildEntry(configuration: PickPetFeedingIntent, family: WidgetFamily, displaySize: CGSize) -> PetFeedingEntry {
         let now = Date()
-        let slice = TransparentBackgroundStore.load(family: family)
+        TransparentBackgroundStore.recordDisplaySize(displaySize, family: family)
+        let slice = configuration.style == .transparent
+            ? TransparentBackgroundStore.load(family: family, positionKey: configuration.position.rawValue)
+            : nil
         let defaultSlot = PetFeedingStore.defaultMealSlot(for: now)
 
         guard TransparentBackgroundStore.appGroupContainerURL != nil else {

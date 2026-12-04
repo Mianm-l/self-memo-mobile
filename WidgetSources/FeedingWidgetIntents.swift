@@ -43,7 +43,7 @@ struct FeedingPetQuery: EntityStringQuery {
     }
 }
 
-/// 宠物进食小组件配置（选宠物 + 卡片/透明样式）
+/// 宠物进食小组件配置（选宠物 + 卡片/透明样式 + 透明定位）
 struct PickPetFeedingIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "宠物进食设置"
     static let description = IntentDescription("选择要展示的宠物，不选则跟随 App 当前选中宠物")
@@ -53,6 +53,9 @@ struct PickPetFeedingIntent: WidgetConfigurationIntent {
 
     @Parameter(title: "背景样式", default: WidgetBackgroundStyle.card)
     var style: WidgetBackgroundStyle
+
+    @Parameter(title: "透明定位", default: WidgetTransparentPosition.auto)
+    var position: WidgetTransparentPosition
 }
 
 /// 小组件内一键记入推荐进食项（单品或两项搭配）
