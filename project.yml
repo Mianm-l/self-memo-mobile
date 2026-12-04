@@ -10,7 +10,7 @@ settings:
 packages:
   SherpaOnnx:
     url: https://github.com/k2-fsa/sherpa-onnx
-    exact: 2.0.3
+    exactVersion: 2.0.3
 targets:
   MouseMemo:
     type: application
