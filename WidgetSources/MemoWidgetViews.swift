@@ -156,7 +156,7 @@ struct MemoWidgetView: View {
                         title: item.title,
                         done: false,
                         compact: true,
-                        circleColor: entry.isAllLists ? item.color : entry.listColor)
+                        circleColor: entry.isAllLists ? item.readableColor : entry.listColor)
                 }
                 .buttonStyle(.plain)
             }
@@ -201,12 +201,12 @@ struct MemoWidgetView: View {
                 let maxColRows = 3
                 let shownPending = Array(group.pending.prefix(maxColRows))
                 let remaining = maxColRows - shownPending.count
-                let badgeColor = group.pending.isEmpty ? Self.mintGreen : group.color
+                let badgeColor = group.pending.isEmpty ? Self.mintGreen : group.readableColor
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(group.color)
+                            .fill(group.readableColor)
                             .frame(width: 7, height: 7)
                         Text(group.listName)
                             .font(.system(size: 12, weight: .bold))
@@ -231,7 +231,7 @@ struct MemoWidgetView: View {
                                     title: item.title,
                                     done: false,
                                     compact: true,
-                                    circleColor: group.color)
+                                    circleColor: group.readableColor)
                             }
                             .buttonStyle(.plain)
                         }
@@ -307,7 +307,7 @@ struct MemoWidgetView: View {
                             title: item.title,
                             done: false,
                             compact: true,
-                            circleColor: entry.isAllLists ? item.color : entry.listColor,
+                            circleColor: entry.isAllLists ? item.readableColor : entry.listColor,
                             timeTag: item.timeTag,
                             isOverdue: item.isOverdue)
                     }
@@ -343,7 +343,7 @@ struct MemoWidgetView: View {
                     TodoRowView(
                         title: item.title,
                         done: false,
-                        circleColor: entry.isAllLists ? item.color : entry.listColor,
+                        circleColor: entry.isAllLists ? item.readableColor : entry.listColor,
                         timeTag: item.timeTag,
                         isOverdue: item.isOverdue)
                 }
@@ -383,7 +383,7 @@ struct MemoWidgetView: View {
                             TodoRowView(
                                 title: item.title,
                                 done: false,
-                                circleColor: entry.isAllLists ? item.color : entry.listColor,
+                                circleColor: entry.isAllLists ? item.readableColor : entry.listColor,
                                 timeTag: item.timeTag,
                                 isOverdue: item.isOverdue)
                         }
