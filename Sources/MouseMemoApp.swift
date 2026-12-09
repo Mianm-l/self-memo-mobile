@@ -5,6 +5,7 @@ private enum AppTab: Hashable {
     case feeding
     case medical
     case voiceMemo
+    case settings
 }
 
 @main
@@ -45,6 +46,16 @@ struct MouseMemoApp: App {
                         Label("语音备忘", systemImage: "mic.fill")
                     }
                     .tag(AppTab.voiceMemo)
+
+                SettingsView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    voiceMemoStore: voiceMemoStore
+                )
+                    .tabItem {
+                        Label("设置", systemImage: "gearshape")
+                    }
+                    .tag(AppTab.settings)
             }
             .onOpenURL { url in
                 handleIncomingURL(url)

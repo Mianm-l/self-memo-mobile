@@ -33,9 +33,6 @@ struct TodayView: View {
     @State private var loadError: String?
     @State private var activeLiveListName: String?
     @State private var liveActivityError: String?
-    @State private var showingSlicePicker = false
-    @State private var showingGlobalExport = false
-    @State private var showingGlobalImport = false
     @State private var quickCreateTarget: QuickCreateTarget? = nil
     @State private var toggleGeneration: Int = 0
 
@@ -95,26 +92,6 @@ struct TodayView: View {
                         }
 
                         Button {
-                            showingSlicePicker = true
-                        } label: {
-                            Label("小组件透明背景", systemImage: "photo.on.rectangle.angled")
-                        }
-
-                        Divider()
-
-                        Button {
-                            showingGlobalExport = true
-                        } label: {
-                            Label("全量数据导出（全部模块）", systemImage: "archivebox")
-                        }
-
-                        Button {
-                            showingGlobalImport = true
-                        } label: {
-                            Label("全量数据导入（从 zip 恢复）", systemImage: "square.and.arrow.down.on.square")
-                        }
-
-                        Button {
                             Task { await reload() }
                         } label: {
                             Label("立即刷新", systemImage: "arrow.clockwise")
@@ -123,23 +100,6 @@ struct TodayView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
-            }
-            .sheet(isPresented: $showingSlicePicker) {
-                SlicePickerView()
-            }
-            .sheet(isPresented: $showingGlobalExport) {
-                GlobalDataExportSheet(
-                    feedingStore: feedingStore,
-                    medicalStore: medicalStore,
-                    voiceMemoStore: voiceMemoStore
-                )
-            }
-            .sheet(isPresented: $showingGlobalImport) {
-                GlobalDataImportSheet(
-                    feedingStore: feedingStore,
-                    medicalStore: medicalStore,
-                    voiceMemoStore: voiceMemoStore
-                )
             }
             .sheet(item: $quickCreateTarget) { target in
                 QuickCreateReminderSheet(

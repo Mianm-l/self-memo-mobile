@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 private enum VoiceMemoFilter: String, CaseIterable, Identifiable {
     case all = "全部"
@@ -21,7 +20,6 @@ struct VoiceMemoView: View {
 
     @State private var showingRecorder = false
     @State private var showingSettings = false
-    @State private var showingImporter = false
     @State private var startError: String? = nil
     @State private var onDeviceReady = VoiceOfflineTranscriber.isOnDeviceChineseReady
 
@@ -60,23 +58,6 @@ struct VoiceMemoView: View {
             .navigationDestination(for: UUID.self) { memoID in
                 VoiceMemoDetailView(store: store, memoID: memoID)
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingSettings = true
-                    } label: {
-                        Label("设置", systemImage: "gearshape")
-                    }
-                }
-
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        showingImporter = true
-                    } label: {
-                        Label("导入音频", systemImage: "square.and.arrow.down")
-                    }
-                }
-            }
             .sheet(isPresented: $showingSettings, onDismiss: {
                 onDeviceReady = VoiceOfflineTranscriber.isOnDeviceChineseReady
                 Task { await store.refreshEngineCapability() }
@@ -89,16 +70,6 @@ struct VoiceMemoView: View {
                     store: store
                 ) { newMemoID in
                     navPath.append(newMemoID)
-                }
-            }
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.audio],
-                allowsMultipleSelection: false
-            ) { result in
-                if case .success(let urls) = result, let url = urls.first {
-                    let newID = store.importExternalAudio(from: url)
-                    navPath.append(newID)
                 }
             }
             .onAppear {
@@ -184,10 +155,10 @@ struct VoiceMemoView: View {
                             return "苹果端侧大模型就绪（纯离线）"
                         } else if engineReady {
                             return store.engineCapability.senseVoiceSDKReady
-                                ? "苹果分段引擎就绪（建议点设置下 SenseVoice）"
+                                ? "苹果分段引擎就绪（点预设胶囊进语音设置下载 SenseVoice）"
                                 : "纯本地离线语音引擎就绪"
                         }
-                        return "需到设置下载模型或开启听写"
+                        return "需进入语音设置下载模型或开启听写"
                     }()
                     HStack(spacing: 6) {
                         Circle()
@@ -301,7 +272,7 @@ struct VoiceMemoView: View {
             )
         } description: {
             Text(store.memos.isEmpty
-                 ? "拿在手上开会沟通即可随时录音，支持熄屏不断录、弱声提亮、多人识别与纯本地提炼要点；也可从右上角导入已有音频。"
+                 ? "拿在手上开会沟通即可随时录音，支持熄屏不断录、弱声提亮、多人识别与纯本地提炼要点。"
                  : "换个关键词或筛选条件试试。")
         }
         .padding(.vertical, 28)

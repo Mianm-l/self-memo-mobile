@@ -6,13 +6,10 @@ struct PetFeedingView: View {
 
     @State private var showingPetManager = false
     @State private var showingBackupSheet = false
-    @State private var showingPDFExportSheet = false
     @State private var showingDatePicker = false
     @State private var directPetEditorTarget: PetEditorTarget?
     @State private var logSheetTarget: FeedingLogSheetTarget?
     @State private var photoQuickLogTarget: FoodPhotoQuickLogTarget?
-    @State private var showingVisionSettings = false
-    @State private var showingSlicePicker = false
     @State private var suggestionSheetPet: PetProfile?
 
     private static let cobaltBlue = Color(hex: "#2563EB")
@@ -30,39 +27,6 @@ struct PetFeedingView: View {
             }
             .navigationTitle("宠物进食")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button {
-                            showingPDFExportSheet = true
-                        } label: {
-                            Label("分宠导出喂食报告 PDF", systemImage: "doc.richtext")
-                        }
-                        .disabled(store.pets.isEmpty)
-
-                        Button {
-                            showingBackupSheet = true
-                        } label: {
-                            Label("全量 JSON 备份与恢复", systemImage: "arrow.up.arrow.down.circle")
-                        }
-
-                        Divider()
-
-                        Button {
-                            showingVisionSettings = true
-                        } label: {
-                            Label("拍照识食模型设置", systemImage: "sparkles")
-                        }
-
-                        Button {
-                            showingSlicePicker = true
-                        } label: {
-                            Label("小组件透明背景", systemImage: "photo.on.rectangle.angled")
-                        }
-                    } label: {
-                        Label("导出与备份", systemImage: "arrow.up.arrow.down.circle")
-                    }
-                }
-
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     NavigationLink {
                         FeedingSummaryView(store: store)
@@ -90,9 +54,6 @@ struct PetFeedingView: View {
             .sheet(isPresented: $showingBackupSheet) {
                 PetFeedingBackupSheet(store: store)
             }
-            .sheet(isPresented: $showingPDFExportSheet) {
-                FeedingReportExportSheet(store: store, initialPetID: store.activePet?.id)
-            }
             .sheet(item: $directPetEditorTarget) { target in
                 PetEditorSheet(store: store, target: target)
             }
@@ -101,12 +62,6 @@ struct PetFeedingView: View {
             }
             .sheet(item: $photoQuickLogTarget) { target in
                 FoodPhotoQuickLogSheet(store: store, target: target)
-            }
-            .sheet(isPresented: $showingVisionSettings) {
-                FoodVisionSettingsSheet()
-            }
-            .sheet(isPresented: $showingSlicePicker) {
-                SlicePickerView()
             }
             .sheet(item: $suggestionSheetPet) { pet in
                 FeedingSuggestionSheet(
@@ -387,11 +342,6 @@ struct PetFeedingView: View {
                         )
                     } label: {
                         Label("打开识食面板", systemImage: "viewfinder")
-                    }
-                    Button {
-                        showingVisionSettings = true
-                    } label: {
-                        Label("视觉识图模型设置", systemImage: "sparkles")
                     }
                 } label: {
                     Label("拍照识食", systemImage: "camera.viewfinder")

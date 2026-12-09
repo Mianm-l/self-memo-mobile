@@ -37,7 +37,6 @@ struct PetMedicalView: View {
     @State private var trendDashboardPetID: UUID? = nil
     @State private var pdfExportPetID: UUID? = nil
     @State private var viewingVisitAttachments: VisitAttachmentPreviewTarget? = nil
-    @State private var showingBackupSheet = false
     @State private var quickReminderContext: QuickReminderContext? = nil
 
     private struct VisitAttachmentPreviewTarget: Identifiable {
@@ -73,23 +72,7 @@ struct PetMedicalView: View {
             }
             .navigationTitle("宠物病史")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingBackupSheet = true
-                    } label: {
-                        Label("备份", systemImage: "arrow.up.arrow.down.circle")
-                    }
-                }
-
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if let petID = feedingStore.activePet?.id {
-                        Button {
-                            trendDashboardPetID = petID
-                        } label: {
-                            Label("趋势", systemImage: "chart.line.uptrend.xyaxis")
-                        }
-                    }
-
                     Button {
                         scannerTarget = ReportScannerTarget(
                             petID: feedingStore.activePet?.id,
@@ -100,24 +83,6 @@ struct PetMedicalView: View {
                     }
 
                     Menu {
-                        Section("扫描 / 导入检测报告") {
-                            Button {
-                                scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .documentCamera)
-                            } label: {
-                                Label("拍照扫描报告（支持多页）", systemImage: "camera.viewfinder")
-                            }
-                            Button {
-                                scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .photoLibrary)
-                            } label: {
-                                Label("从相册选择报告图", systemImage: "photo.on.rectangle.angled")
-                            }
-                            Button {
-                                scannerTarget = ReportScannerTarget(petID: feedingStore.activePet?.id, autoStart: .pdfFile)
-                            } label: {
-                                Label("导入 PDF 报告（支持微信转发）", systemImage: "doc.richtext")
-                            }
-                        }
-
                         if let petID = feedingStore.activePet?.id {
                             Section("用药 / 驱虫（支持扫药盒或手填）") {
                                 Button {
@@ -250,9 +215,6 @@ struct PetMedicalView: View {
                     items: items,
                     initialIndex: resolvedIndex
                 )
-            }
-            .sheet(isPresented: $showingBackupSheet) {
-                PetMedicalBackupSheet(feedingStore: feedingStore, medicalStore: medicalStore)
             }
             .sheet(item: $quickReminderContext) { ctx in
                 CreateSystemReminderSheet(
