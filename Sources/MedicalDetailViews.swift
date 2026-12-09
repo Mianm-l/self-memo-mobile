@@ -455,7 +455,8 @@ struct MedicalReportDetailView: View {
     }
 
     private func attachmentsAndTraceCard(_ report: MedicalReport) -> some View {
-        let images = report.attachments.compactMap { medicalStore.loadAttachmentImage($0, ownerID: report.id) }
+        // 小预览图走 ImageIO 缩略图缓存通道；若这里同步解码整张原图，报告带照片附件时明细页会明显卡顿
+        let images = report.attachments.compactMap { medicalStore.loadAttachmentThumbnail($0, ownerID: report.id) }
         let pdfAttachment = report.attachments.first(where: { $0.kind == .pdf })
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -533,7 +534,10 @@ struct MedicalReportDetailView: View {
     }
 
     private func gallerySheet(for report: MedicalReport) -> some View {
-        let images = report.attachments.compactMap { medicalStore.loadAttachmentImage($0, ownerID: report.id) }
+        // 画廊按屏幕观感降采样到 2048px：放大查看依然清晰,同时避免整张原图同步解码造成的卡顿
+        let images = report.attachments.compactMap {
+            medicalStore.loadAttachmentThumbnail($0, ownerID: report.id, maxDimension: 2048)
+        }
         let pdfURL = report.attachments
             .first(where: { $0.kind == .pdf })
             .flatMap { medicalStore.attachmentURL(for: $0, ownerID: report.id) }
