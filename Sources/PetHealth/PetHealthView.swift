@@ -495,7 +495,7 @@ struct PetHealthView: View {
                 .foregroundStyle(.secondary)
             Text("还没有行为数据")
                 .font(.subheadline.weight(.semibold))
-            Text("项圈每 2 小时上报一次，绑定时会自动触发一次手动同步。")
+            Text("项圈不联网，打开这一页会主动连一次把分钟记录拉到手机。想先看睡眠/活动统计长什么样，可在右上角设置里打开「演示数据」。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

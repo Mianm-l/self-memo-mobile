@@ -126,6 +126,16 @@ struct PetHealthSettingsSheet: View {
                 } header: {
                     Text("协议对照")
                 }
+
+                Section {
+                    infoRow("版本", Self.appVersion)
+                    infoRow("构建号", Self.buildNumber)
+                    infoRow("编译时间", Self.buildTimeText)
+                } header: {
+                    Text("构建信息")
+                } footer: {
+                    Text("构建号与刚下载的包不一致，说明手机上跑的还是旧包：删掉 App 重装，或在侧载工具里选「覆盖安装」后再看。")
+                }
             }
             .navigationTitle("健康监测设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -142,6 +152,24 @@ struct PetHealthSettingsSheet: View {
         formatter.dateFormat = "MM-dd HH:mm:ss"
         return formatter
     }()
+
+    /// 侧载升级最常见的坑：装上去的还是旧包。把构建信息摊在设置里，一眼能对账
+    private static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
+    }
+
+    private static var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-"
+    }
+
+    private static var buildTimeText: String {
+        guard let url = Bundle.main.executableURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = attributes[.modificationDate] as? Date else {
+            return "-"
+        }
+        return timeFormatter.string(from: date)
+    }
 
     private func petName(for petID: UUID?) -> String {
         guard let petID, let pet = pets.first(where: { $0.id == petID }) else {
