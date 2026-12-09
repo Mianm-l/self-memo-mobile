@@ -1164,7 +1164,7 @@ final class VoiceMemoStore: ObservableObject {
                     path,
                     nil
                 )
-                CTFrameDraw(frame, ctx.context)
+                CTFrameDraw(frame, ctx.cgContext)
                 let visible = CTFrameGetVisibleStringRange(frame)
                 if visible.length == 0 { break } // 防御排版异常导致死循环
                 cursor = visible.location + visible.length
