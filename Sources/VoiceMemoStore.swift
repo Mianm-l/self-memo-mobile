@@ -1130,6 +1130,24 @@ final class VoiceMemoStore: ObservableObject {
 
     // MARK: - Incoming Audio & Summary Share
 
+    /// 生成纯文本 .txt 文件（微信分享面板直传长文本会失败，超长走文件通道）
+    func makeTemporaryTextFileURL(for memo: VoiceMemoRecord) -> URL? {
+        let safeTitle = memo.title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .prefix(40)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(safeTitle.isEmpty ? "语音纪要" : String(safeTitle)).txt")
+        let text = memo.plainTextSummary()
+        guard !text.isEmpty, let data = text.data(using: .utf8) else { return nil }
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
     /// 生成纪要 PDF（A4 多页排版，微信等平台可直接预览转发）
     func makeTemporaryPDFURL(for memo: VoiceMemoRecord) -> URL? {
         let safeTitle = memo.title
