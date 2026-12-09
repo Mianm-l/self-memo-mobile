@@ -253,10 +253,10 @@ final class PetHealthStore: ObservableObject {
         let shakes = daily.map { Double($0.shakeCount) }
 
         let scratchMedian = median(scratches)
-        let scratchSigma = max(robustSigma(scratches, median: scratchMedian), max(5, scratchMedian * 0.12))
+        let scratchSigma = max(robustSigma(scratches, center: scratchMedian), max(5, scratchMedian * 0.12))
 
         let shakeMedian = median(shakes)
-        let shakeSigma = max(robustSigma(shakes, median: shakeMedian), max(1, shakeMedian * 0.15))
+        let shakeSigma = max(robustSigma(shakes, center: shakeMedian), max(1, shakeMedian * 0.15))
 
         return HealthBaseline(
             scratchMedian: scratchMedian,
@@ -278,9 +278,9 @@ final class PetHealthStore: ObservableObject {
         return sorted[middle]
     }
 
-    static func robustSigma(_ values: [Double], median: Double) -> Double {
+    static func robustSigma(_ values: [Double], center: Double) -> Double {
         guard values.count >= 2 else { return 0 }
-        let deviations = values.map { abs($0 - median) }
+        let deviations = values.map { abs($0 - center) }
         return median(deviations) * 1.4826
     }
 
