@@ -57,7 +57,7 @@ struct FeedingSuggestionSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 14) { // 项目数少,改普通 VStack:自定义标签布局行高预估稳定,避免懒加载留白导致卡片下拉才显示
                     deficitOverviewCard
                     filterSection
 

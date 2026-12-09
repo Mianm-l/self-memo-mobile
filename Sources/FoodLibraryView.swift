@@ -89,7 +89,7 @@ struct FoodLibraryView: View {
             Divider()
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) { // 同上:避免自定义标签布局在懒加载下行高预估失真
                     if filteredFoods.isEmpty {
                         emptyStateView
                     } else {

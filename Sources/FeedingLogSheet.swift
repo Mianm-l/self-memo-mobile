@@ -968,7 +968,9 @@ struct FoodPickerFloatingSheet: View {
                 Divider()
 
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    // 项目总数少，用普通 VStack 保证自定义标签布局（TagFlowLayout）行高预估稳定，
+                    // 避免懒加载在滚动前预留错误高度导致卡片“下拉才显示”
+                    VStack(alignment: .leading, spacing: 10) {
                         if filteredFoods.isEmpty {
                             emptyStateView
                         } else {
