@@ -92,7 +92,7 @@ struct PetFeedingBackupSheet: View {
                 } header: {
                     Text("全量导出")
                 } footer: {
-                    Text("导出的 JSON 包含全部宠物档案、设定的进食项目（含营养比例与单一原料）以及所有历史喂食明细。")
+                    Text("导出的 JSON 包含全部宠物档案、设定的进食项目（含营养比例与单一原料）以及所有历史喂食明细。如需一次导出全部模块，用「今日待办 → ⋯ → 全量数据导出」。")
                 }
 
                 Section {

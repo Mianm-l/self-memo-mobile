@@ -19,6 +19,11 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
+    @ObservedObject var feedingStore: PetFeedingStore
+    @ObservedObject var medicalStore: PetMedicalStore
+    @ObservedObject var healthStore: PetHealthStore
+    @ObservedObject var voiceMemoStore: VoiceMemoStore
+
     @AppStorage("todayViewMode") private var viewModeRaw: String = TodayViewMode.grouped.rawValue
     @AppStorage("todayShowCompleted") private var showCompleted: Bool = true
 
@@ -30,6 +35,7 @@ struct TodayView: View {
     @State private var activeLiveListName: String?
     @State private var liveActivityError: String?
     @State private var showingSlicePicker = false
+    @State private var showingGlobalExport = false
     @State private var quickCreateTarget: QuickCreateTarget? = nil
     @State private var toggleGeneration: Int = 0
 
@@ -94,6 +100,14 @@ struct TodayView: View {
                             Label("小组件透明背景", systemImage: "photo.on.rectangle.angled")
                         }
 
+                        Divider()
+
+                        Button {
+                            showingGlobalExport = true
+                        } label: {
+                            Label("全量数据导出（全部模块）", systemImage: "archivebox")
+                        }
+
                         Button {
                             Task { await reload() }
                         } label: {
@@ -106,6 +120,14 @@ struct TodayView: View {
             }
             .sheet(isPresented: $showingSlicePicker) {
                 SlicePickerView()
+            }
+            .sheet(isPresented: $showingGlobalExport) {
+                GlobalDataExportSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    healthStore: healthStore,
+                    voiceMemoStore: voiceMemoStore
+                )
             }
             .sheet(item: $quickCreateTarget) { target in
                 QuickCreateReminderSheet(

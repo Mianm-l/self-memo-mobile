@@ -22,7 +22,12 @@ struct MouseMemoApp: App {
     var body: some Scene {
         WindowGroup {
             TabView(selection: $selectedTab) {
-                TodayView()
+                TodayView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    healthStore: healthStore,
+                    voiceMemoStore: voiceMemoStore
+                )
                     .tabItem {
                         Label("今日待办", systemImage: "checklist")
                     }
