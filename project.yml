@@ -54,12 +54,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.mouse.memo.MouseMemo
-        # 宠物健康监测的 APNs 远程告警需要 Push 能力。
-        # 打开前请确认 App ID（com.mouse.memo.MouseMemo）已在开发者后台勾选 Push Notifications，
-        # 否则签名会报 "Provisioning profile doesn't include the aps-environment entitlement"。
-        # 未开启时不影响构建与运行：registerForRemoteNotifications 会失败但被吞掉，
-        # 告警仍以本地通知形式弹出。
-        # aps-environment: development
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -73,11 +67,9 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: 拍摄宠物食物、食品成分表、医院检测报告或药品包装盒；默认纯本地识别，仅在你主动配置并启用视觉大模型时发送食物照片用于估算热量
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 录制会议与沟通语音备忘，支持熄屏不断录与弱声增强，录音仅保存在本机
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 默认纯端侧离线语音识别与本地大模型转写，仅在你主动配置并启用云端接口时才请求所配服务
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: 连接宠物项圈完成 Wi-Fi 配网与近距离数据补拉；蓝牙仅在你主动发起配对时使用，不做后台常驻扫描
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 在家庭局域网内直接读取你的宠物健康数据服务端，数据不出本机与自建服务
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "61"
+        CURRENT_PROJECT_VERSION: "62"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   MemoWidget:
     type: app-extension
@@ -113,7 +105,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "61"
+        CURRENT_PROJECT_VERSION: "62"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:

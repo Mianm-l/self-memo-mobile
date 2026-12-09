@@ -60,15 +60,7 @@ struct GlobalExportFile: Sendable {
 
 // MARK: - 模块内导出的中间结构
 
-private struct HealthExportPayload: Codable {
-    var formatVersion: Int
-    var exportedAt: Date
-    var devices: [CollarDevice]
-    var summaries: [HealthSummary]
-    var alerts: [HealthAlert]
-}
-
-private struct VoiceExportPayload: Codable {
+struct VoiceExportPayload: Codable {
     var formatVersion: Int
     var exportedAt: Date
     var memos: [VoiceMemoRecord]
@@ -86,7 +78,7 @@ struct ReminderExportRow: Codable {
     var recurrence: String?
 }
 
-private struct ReminderExportPayload: Codable {
+struct ReminderExportPayload: Codable {
     var formatVersion: Int
     var exportedAt: Date
     var items: [ReminderExportRow]
@@ -96,7 +88,7 @@ private struct ReminderExportPayload: Codable {
 
 @MainActor
 enum GlobalDataExporter {
-    static let formatVersion = 1
+    static let formatVersion = 2
 
     static func defaultFileName() -> String {
         "随手备忘-全量数据-\(PetFeedingStore.dayKey(for: Date()))"
@@ -105,7 +97,6 @@ enum GlobalDataExporter {
     static func build(
         feeding: PetFeedingStore,
         medical: PetMedicalStore,
-        health: PetHealthStore,
         voice: VoiceMemoStore,
         includeVoiceAudio: Bool,
         includeMedicalAttachments: Bool
@@ -193,31 +184,7 @@ enum GlobalDataExporter {
             ))
         }
 
-        // 3. 健康监测
-        let healthPayload = HealthExportPayload(
-            formatVersion: formatVersion,
-            exportedAt: exportedAt,
-            devices: health.devices,
-            summaries: health.summaries,
-            alerts: health.alerts
-        )
-        if let data = try? GlobalDataExporter.encodeJSON(healthPayload) {
-            files.append(GlobalExportFile(
-                archivePath: "03-健康监测/健康监测数据.json",
-                data: data, sourceURL: nil, compress: true
-            ))
-            modules.append(GlobalExportModuleInfo(
-                id: "health",
-                title: "健康监测",
-                itemCount: health.summaries.count,
-                unit: "只宠物数据",
-                directory: "03-健康监测",
-                files: ["健康监测数据.json"],
-                note: "\(health.devices.count) 台项圈 · \(health.alerts.count) 条告警"
-            ))
-        }
-
-        // 4. 语音备忘
+        // 3. 语音备忘
         do {
             let payload = VoiceExportPayload(
                 formatVersion: formatVersion,
@@ -226,14 +193,14 @@ enum GlobalDataExporter {
             )
             let data = try GlobalDataExporter.encodeJSON(payload)
             files.append(GlobalExportFile(
-                archivePath: "04-语音备忘/语音备忘索引.json",
+                archivePath: "03-语音备忘/语音备忘索引.json",
                 data: data, sourceURL: nil, compress: true
             ))
 
             for memo in voice.memos {
                 let safeTitle = GlobalCSV.safeFileName(memo.title, fallback: memo.id.uuidString)
                 files.append(GlobalExportFile(
-                    archivePath: "04-语音备忘/转写文本/\(safeTitle)-\(memo.id.uuidString.prefix(8)).md",
+                    archivePath: "03-语音备忘/转写文本/\(safeTitle)-\(memo.id.uuidString.prefix(8)).md",
                     data: Data(GlobalCSV.voiceMemoMarkdown(memo).utf8),
                     sourceURL: nil, compress: true
                 ))
@@ -246,7 +213,7 @@ enum GlobalDataExporter {
                 )) ?? []
                 for fileURL in contents where fileURL.hasDirectoryPath == false {
                     files.append(GlobalExportFile(
-                        archivePath: "04-语音备忘/音频/\(memo.id.uuidString)/\(fileURL.lastPathComponent)",
+                        archivePath: "03-语音备忘/音频/\(memo.id.uuidString)/\(fileURL.lastPathComponent)",
                         data: nil, sourceURL: fileURL, compress: false
                     ))
                     audioCount += 1
@@ -258,7 +225,7 @@ enum GlobalDataExporter {
                 title: "语音备忘",
                 itemCount: voice.memos.count,
                 unit: "条备忘",
-                directory: "04-语音备忘",
+                directory: "03-语音备忘",
                 files: includeVoiceAudio
                     ? ["语音备忘索引.json", "转写文本/（每条一份 .md）", "音频/（原始与增强音轨）"]
                     : ["语音备忘索引.json", "转写文本/（每条一份 .md）"],
@@ -267,11 +234,11 @@ enum GlobalDataExporter {
         } catch {
             modules.append(GlobalExportModuleInfo(
                 id: "voice", title: "语音备忘", itemCount: 0, unit: "条备忘",
-                directory: "04-语音备忘", files: [], note: "导出失败：\(error.localizedDescription)"
+                directory: "03-语音备忘", files: [], note: "导出失败：\(error.localizedDescription)"
             ))
         }
 
-        // 5. 今日待办（系统提醒事项）
+        // 4. 今日待办（系统提醒事项）
         let reminders = await fetchAllReminders()
         if reminders.rows.isEmpty {
             modules.append(GlobalExportModuleInfo(
@@ -279,7 +246,7 @@ enum GlobalDataExporter {
                 title: "待办清单",
                 itemCount: 0,
                 unit: "项待办",
-                directory: "05-待办清单",
+                directory: "04-待办清单",
                 files: [],
                 note: reminders.authorized ? "当前没有提醒事项" : "未授权提醒事项，已跳过"
             ))
@@ -291,11 +258,11 @@ enum GlobalDataExporter {
             )
             if let data = try? GlobalDataExporter.encodeJSON(payload) {
                 files.append(GlobalExportFile(
-                    archivePath: "05-待办清单/待办清单.json",
+                    archivePath: "04-待办清单/待办清单.json",
                     data: data, sourceURL: nil, compress: true
                 ))
                 files.append(GlobalExportFile(
-                    archivePath: "05-待办清单/待办清单.csv",
+                    archivePath: "04-待办清单/待办清单.csv",
                     data: GlobalCSV.reminders(reminders.rows),
                     sourceURL: nil, compress: true
                 ))
@@ -305,14 +272,14 @@ enum GlobalDataExporter {
                     title: "待办清单",
                     itemCount: reminders.rows.count,
                     unit: "项待办",
-                    directory: "05-待办清单",
+                    directory: "04-待办清单",
                     files: ["待办清单.json", "待办清单.csv"],
                     note: "未完成 \(pending) 项 · 已完成 \(reminders.rows.count - pending) 项"
                 ))
             }
         }
 
-        // 6. 说明文件
+        // 5. 说明文件
         let readme = GlobalCSV.readme(modules: modules, exportedAt: exportedAt)
         files.append(GlobalExportFile(
             archivePath: "导出说明.md",
@@ -677,7 +644,7 @@ enum GlobalCSV {
         lines.append("")
         lines.append("- `01-宠物进食/宠物进食备份.json`：可在「宠物进食 → 导出与备份」中选择「从文件选择 JSON 备份恢复」。")
         lines.append("- `02-宠物病史/宠物病史备份.json`：可在「宠物病史 → 备份」中选择导入恢复（不含图片与 PDF，附件在同目录 attachments/ 下）。")
-        lines.append("- 语音备忘与健康监测目前仅供查看归档，暂不支持回导。")
+        lines.append("- 语音备忘与待办清单可在「今日待办 → ⋯ → 全量数据导出/导入 → 从压缩包恢复」中回导。")
         lines.append("- CSV 文件带 UTF-8 BOM，可直接用 Excel / Numbers 打开。")
         return lines.joined(separator: "\n")
     }
@@ -716,7 +683,6 @@ struct GlobalDataExportSheet: View {
 
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
-    @ObservedObject var healthStore: PetHealthStore
     @ObservedObject var voiceMemoStore: VoiceMemoStore
 
     @State private var includeVoiceAudio = true
@@ -726,6 +692,7 @@ struct GlobalDataExportSheet: View {
     @State private var result: GlobalExportResult?
     @State private var exportDocument: GlobalExportDocument?
     @State private var showingExporter = false
+    @State private var showingImport = false
     @State private var statusMessage: String?
     @State private var statusIsError = false
     @State private var reminderDetail: String = "统计中…"
@@ -755,13 +722,6 @@ struct GlobalDataExportSheet: View {
                             : "备份 JSON + 就诊/指标 CSV"
                     )
                     moduleRow(
-                        icon: "waveform.path.ecg",
-                        tint: Color(hex: "#10B981"),
-                        title: "健康监测",
-                        detail: "\(healthStore.summaries.count) 只宠物数据 · \(healthStore.alerts.count) 条告警",
-                        files: "健康监测数据 JSON"
-                    )
-                    moduleRow(
                         icon: "mic.fill",
                         tint: Color(hex: "#8B5CF6"),
                         title: "语音备忘",
@@ -778,7 +738,7 @@ struct GlobalDataExportSheet: View {
                 } header: {
                     Text("将打包的模块")
                 } footer: {
-                    Text("一次生成一个 .zip，内含 5 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
+                    Text("一次生成一个 .zip，内含 4 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
                 }
 
                 Section {
@@ -855,6 +815,18 @@ struct GlobalDataExportSheet: View {
                     }
                 }
 
+                Section {
+                    Button {
+                        showingImport = true
+                    } label: {
+                        Label("从 zip 全量导入", systemImage: "square.and.arrow.down")
+                    }
+                } header: {
+                    Text("导入")
+                } footer: {
+                    Text("从之前导出的 .zip 恢复进食、病史、语音与待办。")
+                }
+
                 if let statusMessage {
                     Section("操作结果") {
                         Label(
@@ -890,6 +862,13 @@ struct GlobalDataExportSheet: View {
                     statusMessage = "保存取消或失败：\(error.localizedDescription)"
                     statusIsError = true
                 }
+            }
+            .sheet(isPresented: $showingImport) {
+                GlobalDataImportSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    voiceMemoStore: voiceMemoStore
+                )
             }
         }
     }
@@ -938,7 +917,6 @@ struct GlobalDataExportSheet: View {
             let packed = try await GlobalDataExporter.build(
                 feeding: feedingStore,
                 medical: medicalStore,
-                health: healthStore,
                 voice: voiceMemoStore,
                 includeVoiceAudio: includeVoiceAudio,
                 includeMedicalAttachments: includeMedicalAttachments

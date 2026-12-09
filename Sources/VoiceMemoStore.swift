@@ -1251,6 +1251,50 @@ final class VoiceMemoStore: ObservableObject {
         }
     }
 
+    // MARK: - Full Export Restore
+
+    /// 从全量导出包恢复语音备忘索引与音频。音频目录为 zip 内的「03-语音备忘/音频」暂存副本。
+    func applyBackup(_ payload: VoiceExportPayload, mode: BackupImportMode, audioDirectory: URL?) {
+        let fm = FileManager.default
+
+        if mode == .replaceAll, let root = Self.rootDirectory(),
+           let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            let keepIDs = Set(payload.memos.map(\.id.uuidString))
+            for item in items where item.hasDirectoryPath && !keepIDs.contains(item.lastPathComponent) {
+                try? fm.removeItem(at: item)
+            }
+        }
+
+        for memo in payload.memos {
+            guard let targetDir = memoDirectory(for: memo.id) else { continue }
+            guard let audioDirectory else { continue }
+            let sourceDir = audioDirectory.appendingPathComponent(memo.id.uuidString, isDirectory: true)
+            for name in Set([memo.rawAudioFileName, memo.enhancedAudioFileName]).filter({ !$0.isEmpty }) {
+                let source = sourceDir.appendingPathComponent(name)
+                let dest = targetDir.appendingPathComponent(name)
+                guard fm.fileExists(atPath: source.path) else { continue }
+                if mode == .mergeByID && fm.fileExists(atPath: dest.path) { continue }
+                if fm.fileExists(atPath: dest.path) { try? fm.removeItem(at: dest) }
+                try? fm.copyItem(at: source, to: dest)
+            }
+        }
+
+        switch mode {
+        case .replaceAll:
+            memos = payload.memos.sorted { $0.createdAt > $1.createdAt }
+        case .mergeByID:
+            var known = Set(memos.map(\.id))
+            var added: [VoiceMemoRecord] = []
+            for memo in payload.memos where !known.contains(memo.id) {
+                known.insert(memo.id)
+                added.append(memo)
+            }
+            memos.append(contentsOf: added)
+            memos.sort { $0.createdAt > $1.createdAt }
+        }
+        save()
+    }
+
     // MARK: - Persistence
 
     private func load() {

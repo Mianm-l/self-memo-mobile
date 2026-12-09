@@ -21,7 +21,6 @@ struct TodayView: View {
 
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
-    @ObservedObject var healthStore: PetHealthStore
     @ObservedObject var voiceMemoStore: VoiceMemoStore
 
     @AppStorage("todayViewMode") private var viewModeRaw: String = TodayViewMode.grouped.rawValue
@@ -36,6 +35,7 @@ struct TodayView: View {
     @State private var liveActivityError: String?
     @State private var showingSlicePicker = false
     @State private var showingGlobalExport = false
+    @State private var showingGlobalImport = false
     @State private var quickCreateTarget: QuickCreateTarget? = nil
     @State private var toggleGeneration: Int = 0
 
@@ -109,6 +109,12 @@ struct TodayView: View {
                         }
 
                         Button {
+                            showingGlobalImport = true
+                        } label: {
+                            Label("全量数据导入（从 zip 恢复）", systemImage: "square.and.arrow.down.on.square")
+                        }
+
+                        Button {
                             Task { await reload() }
                         } label: {
                             Label("立即刷新", systemImage: "arrow.clockwise")
@@ -125,7 +131,13 @@ struct TodayView: View {
                 GlobalDataExportSheet(
                     feedingStore: feedingStore,
                     medicalStore: medicalStore,
-                    healthStore: healthStore,
+                    voiceMemoStore: voiceMemoStore
+                )
+            }
+            .sheet(isPresented: $showingGlobalImport) {
+                GlobalDataImportSheet(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
                     voiceMemoStore: voiceMemoStore
                 )
             }
