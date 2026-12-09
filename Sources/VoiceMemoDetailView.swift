@@ -256,7 +256,7 @@ struct VoiceMemoDetailView: View {
                 } else if memo.processingState == .ready,
                           !dismissedModernBanner,
                           !store.engineCapability.senseVoiceModelInstalled,
-                          !(store.settings.cloudEnabled && VoiceCloudTranscriber.resolveEndpoint(settings: store.settings).hasValidKeyAndURL),
+                          !(store.settings.cloudEnabled && VoiceCloudTranscriber.resolveEndpoint().hasValidKeyAndURL),
                           ((store.engineCapability.senseVoiceSDKReady && (!store.engineCapability.modernModelInstalled || memo.transcriberEngine == .sfSpeechRecognizer))
                            || (store.engineCapability.modernModelSupported && !store.engineCapability.modernModelInstalled)) {
                     modernModelUpgradeBanner(memo)

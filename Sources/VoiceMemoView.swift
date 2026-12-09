@@ -172,7 +172,7 @@ struct VoiceMemoView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint(settings: store.settings)
+                    let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint()
                     let cloudReady = store.settings.cloudEnabled && resolvedCloud.hasValidKeyAndURL
                     let engineReady = cloudReady || store.engineCapability.anyEngineReady || onDeviceReady
                     let statusText: String = {

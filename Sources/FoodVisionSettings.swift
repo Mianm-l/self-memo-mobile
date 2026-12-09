@@ -6,10 +6,8 @@ import SwiftUI
 enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
     case qwen
     case openai
-    case siliconflow
     case zhipu
-    case volcengine
-    case gemini
+    case deepseek
     case custom
 
     var id: String { rawValue }
@@ -18,10 +16,8 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .qwen: return "阿里千问 (百炼)"
         case .openai: return "OpenAI"
-        case .siliconflow: return "硅基流动 (SiliconFlow)"
         case .zhipu: return "智谱 GLM-4V"
-        case .volcengine: return "火山方舟 (豆包)"
-        case .gemini: return "Google Gemini (兼容)"
+        case .deepseek: return "DeepSeek"
         case .custom: return "自定义兼容接口"
         }
     }
@@ -30,10 +26,8 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .qwen: return "https://dashscope.aliyuncs.com/compatible-mode/v1"
         case .openai: return "https://api.openai.com/v1"
-        case .siliconflow: return "https://api.siliconflow.cn/v1"
         case .zhipu: return "https://open.bigmodel.cn/api/paas/v4"
-        case .volcengine: return "https://ark.cn-beijing.volces.com/api/v3"
-        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
+        case .deepseek: return "https://api.deepseek.com/v1"
         case .custom: return ""
         }
     }
@@ -42,10 +36,8 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .qwen: return "qwen-vl-max-latest"
         case .openai: return "gpt-4o-mini"
-        case .siliconflow: return "Qwen/Qwen2.5-VL-72B-Instruct"
         case .zhipu: return "glm-4v-flash"
-        case .volcengine: return ""
-        case .gemini: return "gemini-2.5-flash"
+        case .deepseek: return "deepseek-chat"
         case .custom: return ""
         }
     }
@@ -54,10 +46,8 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .qwen: return "如 qwen-vl-max-latest / qwen-vl-plus"
         case .openai: return "如 gpt-4o-mini / gpt-4.1-mini"
-        case .siliconflow: return "如 Qwen/Qwen2.5-VL-72B-Instruct"
         case .zhipu: return "如 glm-4v-flash / glm-4v-plus"
-        case .volcengine: return "填入推理接入点 ep-... 或 doubao-1.5-vision-pro"
-        case .gemini: return "如 gemini-2.5-flash"
+        case .deepseek: return "如 deepseek-chat / deepseek-reasoner"
         case .custom: return "如 qwen2.5-vl-7b-instruct"
         }
     }
@@ -69,6 +59,26 @@ struct FoodVisionSettings: Codable, Equatable {
     var preset: FoodVisionProviderPreset = .qwen
     var baseURL: String = FoodVisionProviderPreset.qwen.defaultBaseURL
     var modelName: String = FoodVisionProviderPreset.qwen.defaultModelName
+
+    private enum CodingKeys: String, CodingKey {
+        case isOnlineEnabled, preset, baseURL, modelName
+    }
+
+    init() {}
+
+    // 旧版本预设被移除时回退默认选中项，保留已填写的地址与模型名
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isOnlineEnabled = try c.decodeIfPresent(Bool.self, forKey: .isOnlineEnabled) ?? true
+        if let raw = try c.decodeIfPresent(String.self, forKey: .preset),
+           let parsed = FoodVisionProviderPreset(rawValue: raw) {
+            preset = parsed
+        } else {
+            preset = .qwen
+        }
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? FoodVisionProviderPreset.qwen.defaultBaseURL
+        modelName = try c.decodeIfPresent(String.self, forKey: .modelName) ?? FoodVisionProviderPreset.qwen.defaultModelName
+    }
 
     func normalizedChatCompletionsURL() -> URL? {
         let trimmed = baseURL
@@ -91,6 +101,15 @@ struct FoodVisionSettings: Codable, Equatable {
             return parsed.appendingPathComponent("v1").appendingPathComponent("chat").appendingPathComponent("completions")
         }
         return parsed.appendingPathComponent("chat").appendingPathComponent("completions")
+    }
+
+    /// 推导 OpenAI 兼容的模型列表接口地址（GET {base}/models）
+    func normalizedModelsListURL() -> URL? {
+        guard let completionsURL = normalizedChatCompletionsURL() else { return nil }
+        let text = completionsURL.absoluteString
+        let suffix = "/chat/completions"
+        let base = text.hasSuffix(suffix) ? String(text.dropLast(suffix.count)) : text
+        return URL(string: base + "/models")
     }
 }
 
@@ -217,6 +236,54 @@ final class FoodVisionSettingsStore: ObservableObject {
             throw FoodVisionSettingsError.invalidServerResponse(statusCode: http.statusCode, message: errText)
         }
         return "连接成功，模型「\(cleanedModel)」可正常响应"
+    }
+
+    /// 拉取 OpenAI 兼容的可用模型列表（GET {base}/models）
+    func fetchAvailableModels(settings listSettings: FoodVisionSettings, apiKey listKey: String) async throws -> [String] {
+        guard let url = listSettings.normalizedModelsListURL() else {
+            throw FoodVisionSettingsError.invalidEndpoint
+        }
+        let cleanedKey = listKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedKey.isEmpty else {
+            throw FoodVisionSettingsError.missingAPIKey
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(cleanedKey)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw FoodVisionSettingsError.invalidServerResponse(statusCode: 0, message: "无效网络响应")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw FoodVisionSettingsError.invalidServerResponse(statusCode: http.statusCode, message: Self.extractErrorMessage(from: data))
+        }
+
+        let modelIDs = Self.parseModelIDs(from: data)
+        guard !modelIDs.isEmpty else {
+            throw FoodVisionSettingsError.invalidServerResponse(statusCode: http.statusCode, message: "接口未返回任何模型 ID")
+        }
+        return modelIDs
+    }
+
+    /// 兼容 OpenAI 标准 `{"data":[{"id":...}]}` 与部分本地服务直接返回的字符串数组
+    nonisolated static func parseModelIDs(from data: Data) -> [String] {
+        let rawIDs: [String]
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let rows = json["data"] as? [Any] {
+            rawIDs = rows.compactMap { ($0 as? [String: Any])?["id"] as? String }
+        } else if let rows = try? JSONSerialization.jsonObject(with: data) as? [Any] {
+            rawIDs = rows.compactMap { $0 as? String }
+        } else {
+            rawIDs = []
+        }
+        return Array(Set(
+            rawIDs
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )).sorted()
     }
 
     nonisolated static func extractErrorMessage(from data: Data) -> String {

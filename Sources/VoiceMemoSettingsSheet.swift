@@ -13,8 +13,6 @@ struct VoiceMemoSettingsSheet: View {
     @ObservedObject private var petVisionStore = FoodVisionSettingsStore.shared
 
     @State private var draftSettings = VoiceMemoSettings()
-    @State private var draftCustomAPIKey = ""
-    @State private var showCustomKey = false
 
     @State private var newHotword = ""
     @State private var newWrongWord = ""
@@ -43,18 +41,7 @@ struct VoiceMemoSettingsSheet: View {
     private static let amberOrange = Color(hex: "#F59E0B")
 
     private var previewCloudEndpoint: VoiceResolvedCloudEndpoint {
-        if draftSettings.cloudSharePetVisionConfig {
-            return VoiceCloudTranscriber.resolveEndpoint(settings: draftSettings)
-        }
-        return VoiceResolvedCloudEndpoint(
-            sourceLabel: "语音独立云端配置",
-            baseURL: draftSettings.cloudCustomBaseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-            apiKey: draftCustomAPIKey.trimmingCharacters(in: .whitespacesAndNewlines),
-            asrTransport: .multipartAudioTranscriptions,
-            asrModel: draftSettings.cloudCustomASRModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            llmModel: draftSettings.cloudCustomLLMModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            isSiliconFlowStyle: draftSettings.cloudCustomBaseURL.contains("siliconflow")
-        )
+        VoiceCloudTranscriber.resolveEndpoint()
     }
 
     var body: some View {
@@ -133,13 +120,7 @@ struct VoiceMemoSettingsSheet: View {
                     Toggle("启用云端接口辅助", isOn: $draftSettings.cloudEnabled)
 
                     if draftSettings.cloudEnabled || draftSettings.preferredEngineMode == .cloudAPI {
-                        Toggle("共用宠物页已配置的大模型接口与 Key", isOn: $draftSettings.cloudSharePetVisionConfig)
-
-                        if draftSettings.cloudSharePetVisionConfig {
-                            sharedPetStatusCard
-                        } else {
-                            customCloudFields
-                        }
+                        sharedCloudStatusCard
 
                         Toggle("云端识别语音转文字", isOn: $draftSettings.cloudUseForASR)
                         Toggle("云端校对错词并提炼重点语句", isOn: $draftSettings.cloudUseForSummary)
@@ -167,7 +148,7 @@ struct VoiceMemoSettingsSheet: View {
                 } header: {
                     Text("云端大模型增强（可选 · 填 Key 才请求）")
                 } footer: {
-                    Text("默认关闭并保持 0 网络请求。开启后可直接复用你在「宠物进食 → 食物拍照识图」里填好的 API Key；若共用千问/智谱/豆包等文本模型而未开启云端语音接口，会自动用本地 SenseVoice 转字再交由大模型提炼重点。")
+                    Text("默认关闭并保持 0 网络请求。云端接口与「宠物进食 → 食物拍照识图 → 模型设置」共用同一份服务商、地址与 API Key，只需在一处配置；若共用千问/智谱/DeepSeek 等未提供语音转写接口的服务，会自动用本地 SenseVoice 转字再交由大模型提炼重点。")
                 }
 
                 Section {
@@ -347,9 +328,6 @@ struct VoiceMemoSettingsSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
-                        if !draftSettings.cloudSharePetVisionConfig {
-                            VoiceCloudTranscriber.saveCustomAPIKey(draftCustomAPIKey)
-                        }
                         store.updateSettings(draftSettings)
                         dismiss()
                     }
@@ -358,7 +336,6 @@ struct VoiceMemoSettingsSheet: View {
             }
             .onAppear {
                 draftSettings = store.settings
-                draftCustomAPIKey = VoiceCloudTranscriber.loadCustomAPIKey()
                 Task { await refreshStatuses() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -369,9 +346,9 @@ struct VoiceMemoSettingsSheet: View {
 
     // MARK: - Subviews
 
-    private var sharedPetStatusCard: some View {
+    private var sharedCloudStatusCard: some View {
         let ep = previewCloudEndpoint
-        let petPreset = petVisionStore.settings.preset
+        let preset = petVisionStore.settings.preset
         let asrSupportText: String = {
             switch ep.asrTransport {
             case .multipartAudioTranscriptions:
@@ -379,13 +356,13 @@ struct VoiceMemoSettingsSheet: View {
             case .chatCompletionsInputAudio:
                 return "语音支持多模态转写（\(ep.asrModel)），失败时自动回退本地模型"
             case .none:
-                return "\(petPreset.label)暂不提供语音转写接口，语音走本地 SenseVoice，重点提炼直接复用该 Key"
+                return "\(preset.label)暂不提供语音转写接口，语音走本地 SenseVoice，重点提炼直接复用该 Key"
             }
         }()
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("当前复用：\(petPreset.label)")
+                Text("共用识图模型配置：\(preset.label)")
                     .font(.caption.weight(.semibold))
                 Spacer()
                 Text(petVisionStore.hasAPIKey ? "Key 已就绪" : "未填 Key")
@@ -393,6 +370,10 @@ struct VoiceMemoSettingsSheet: View {
                     .foregroundStyle(petVisionStore.hasAPIKey ? Self.mintGreen : Self.amberOrange)
             }
             if petVisionStore.hasAPIKey {
+                Text("地址：\(ep.baseURL)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Text("文本模型：\(ep.llmModel.isEmpty ? "默认" : ep.llmModel)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -400,55 +381,12 @@ struct VoiceMemoSettingsSheet: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else {
-                Text("尚未在「宠物进食 → 食物拍照 → 模型设置」填写 API Key，请去那边填一次即可两边共用，或关闭上方开关单独填。")
+                Text("尚未在「宠物进食 → 食物拍照识图 → 模型设置」填写 API Key，去那边填一次即可两边共用。")
                     .font(.caption2)
                     .foregroundStyle(Self.amberOrange)
             }
         }
         .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private var customCloudFields: some View {
-        HStack(spacing: 8) {
-            Button("填入硅基流动推荐") {
-                draftSettings.cloudCustomBaseURL = "https://api.siliconflow.cn/v1"
-                draftSettings.cloudCustomASRModel = "FunAudioLLM/SenseVoiceSmall"
-                draftSettings.cloudCustomLLMModel = "deepseek-ai/DeepSeek-V3"
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-
-            Button("填入 OpenAI") {
-                draftSettings.cloudCustomBaseURL = "https://api.openai.com/v1"
-                draftSettings.cloudCustomASRModel = "gpt-4o-mini-transcribe"
-                draftSettings.cloudCustomLLMModel = "gpt-4o-mini"
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-        }
-
-        TextField("Base URL（如 https://api.siliconflow.cn/v1）", text: $draftSettings.cloudCustomBaseURL)
-            .textInputAutocapitalization(.never)
-            .keyboardType(.URL)
-        TextField("语音模型（如 FunAudioLLM/SenseVoiceSmall）", text: $draftSettings.cloudCustomASRModel)
-            .textInputAutocapitalization(.never)
-        TextField("文本大模型（如 deepseek-ai/DeepSeek-V3）", text: $draftSettings.cloudCustomLLMModel)
-            .textInputAutocapitalization(.never)
-
-        HStack {
-            if showCustomKey {
-                TextField("输入独立 API Key", text: $draftCustomAPIKey)
-                    .textInputAutocapitalization(.never)
-            } else {
-                SecureField("输入独立 API Key", text: $draftCustomAPIKey)
-                    .textInputAutocapitalization(.never)
-            }
-            Button(showCustomKey ? "隐藏" : "显示") {
-                showCustomKey.toggle()
-            }
-            .font(.caption)
-        }
     }
 
     // MARK: - Actions

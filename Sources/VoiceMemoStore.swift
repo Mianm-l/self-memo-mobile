@@ -335,7 +335,7 @@ final class VoiceMemoStore: ObservableObject {
         let rawOutURL = shouldWriteRawM4A ? dir.appendingPathComponent("raw.m4a") : nil
         let enhOutURL = dir.appendingPathComponent("enhanced.m4a")
         let settingsSnapshot = self.settings
-        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint(settings: settingsSnapshot)
+        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint()
         let hotwords = settingsSnapshot.customHotwords
         let wordCorrections = settingsSnapshot.wordCorrections
         let enableOnDeviceLLM = settingsSnapshot.enableOnDeviceLLMPostProcess
@@ -1052,7 +1052,7 @@ final class VoiceMemoStore: ObservableObject {
             memo.actionItems.map { ($0.title, $0.isDone) },
             uniquingKeysWith: { first, second in first || second }
         )
-        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint(settings: settings)
+        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint()
         let wantCloud = (settings.cloudEnabled || settings.preferredEngineMode == .cloudAPI) &&
             settings.cloudUseForSummary &&
             resolvedCloud.hasValidKeyAndURL &&

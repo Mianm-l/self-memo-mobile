@@ -13,6 +13,10 @@ struct FoodVisionSettingsSheet: View {
     @State private var isTesting = false
     @State private var testResultMessage: String?
     @State private var testSucceeded = false
+    @State private var availableModels: [String] = []
+    @State private var isFetchingModels = false
+    @State private var modelsFetchMessage: String?
+    @State private var modelsFetchSucceeded = false
 
     @FocusState private var isKeyboardActive: Bool
 
@@ -53,13 +57,14 @@ struct FoodVisionSettingsSheet: View {
                                 draftSettings.modelName = newPreset.defaultModelName
                             } else if draftSettings.modelName == FoodVisionProviderPreset.qwen.defaultModelName
                                 || draftSettings.modelName == FoodVisionProviderPreset.openai.defaultModelName
-                                || draftSettings.modelName == FoodVisionProviderPreset.siliconflow.defaultModelName
                                 || draftSettings.modelName == FoodVisionProviderPreset.zhipu.defaultModelName
-                                || draftSettings.modelName == FoodVisionProviderPreset.gemini.defaultModelName {
+                                || draftSettings.modelName == FoodVisionProviderPreset.deepseek.defaultModelName {
                                 draftSettings.modelName = ""
                             }
                         }
                         testResultMessage = nil
+                        availableModels = []
+                        modelsFetchMessage = nil
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -72,6 +77,10 @@ struct FoodVisionSettingsSheet: View {
                             .autocorrectionDisabled()
                             .font(.subheadline.monospaced())
                             .focused($isKeyboardActive)
+                            .onChange(of: draftSettings.baseURL) {
+                                availableModels = []
+                                modelsFetchMessage = nil
+                            }
                         if let resolved = draftSettings.normalizedChatCompletionsURL() {
                             Text("实际请求：\(resolved.absoluteString)")
                                 .font(.caption2.monospaced())
@@ -89,6 +98,42 @@ struct FoodVisionSettingsSheet: View {
                             .autocorrectionDisabled()
                             .font(.subheadline.monospaced())
                             .focused($isKeyboardActive)
+                        HStack(spacing: 8) {
+                            Button {
+                                isKeyboardActive = false
+                                Task { await fetchAvailableModels() }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isFetchingModels {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                        Text("正在拉取模型列表…")
+                                    } else {
+                                        Label(availableModels.isEmpty ? "拉取可用模型列表" : "刷新模型列表", systemImage: "list.bullet")
+                                    }
+                                }
+                            }
+                            .font(.footnote)
+                            .disabled(
+                                isFetchingModels
+                                    || draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    || draftSettings.normalizedChatCompletionsURL() == nil
+                            )
+                            if !availableModels.isEmpty {
+                                Text("共 \(availableModels.count) 个")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let modelsFetchMessage {
+                            Text(modelsFetchMessage)
+                                .font(.caption2)
+                                .foregroundStyle(modelsFetchSucceeded ? Color(hex: "#10B981") : Color.red)
+                        }
+                    }
+
+                    if !availableModels.isEmpty {
+                        modelListBox
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -150,14 +195,14 @@ struct FoodVisionSettingsSheet: View {
                 } header: {
                     Text("视觉大模型接口参数")
                 } footer: {
-                    Text("支持任意兼容 OpenAI `/chat/completions` 图像输入（`image_url`）的视觉模型，例如千问 VL、GPT-4o、Gemini、GLM-4V、豆包或本地部署的 Ollama/vLLM。")
+                    Text("支持任意兼容 OpenAI `/chat/completions` 图像输入（`image_url`）的视觉模型，例如千问 VL、GPT-4o、GLM-4V 或本地部署的 Ollama/vLLM；列表接口返回的模型需自行确认支持图像输入。")
                 }
 
                 Section("隐私与存储说明") {
                     VStack(alignment: .leading, spacing: 6) {
                         Label("API Key 仅保存在本机，不会上传到第三方同步服务器。", systemImage: "lock.shield")
                         Label("仅在你主动使用「拍照识图记单次」并开启在线识别时，才向你填写的地址发送压缩照片。", systemImage: "photo.badge.checkmark")
-                        Label("语音备忘、病历识别与包装成分表识别仍严格纯本地离线运行。", systemImage: "iphone.gen3")
+                        Label("病历识别与包装成分表识别严格纯本地离线运行；语音备忘默认离线，仅在你主动开启云端辅助时才复用上方配置。", systemImage: "iphone.gen3")
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -207,6 +252,59 @@ struct FoodVisionSettingsSheet: View {
             return "参数不完整 · 自动走本地识别"
         }
         return "在线大模型优先"
+    }
+
+    /// 可用模型点选列表（行高约 32，最多展示 220pt 后滚动）
+    private var modelListBox: some View {
+        let listHeight = min(CGFloat(availableModels.count) * 32 + 8, 220)
+        return ScrollView {
+            VStack(spacing: 0) {
+                ForEach(availableModels, id: \.self) { modelID in
+                    Button {
+                        draftSettings.modelName = modelID
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(modelID)
+                                .font(.footnote.monospaced())
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if draftSettings.modelName == modelID {
+                                Image(systemName: "checkmark")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Color(hex: "#10B981"))
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(height: listHeight)
+        .frame(maxWidth: .infinity)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @MainActor
+    private func fetchAvailableModels() async {
+        isKeyboardActive = false
+        isFetchingModels = true
+        modelsFetchMessage = nil
+        defer { isFetchingModels = false }
+
+        do {
+            let models = try await settingsStore.fetchAvailableModels(settings: draftSettings, apiKey: draftAPIKey)
+            availableModels = models
+            modelsFetchSucceeded = true
+            modelsFetchMessage = "已拉取 \(models.count) 个模型，请在下方点选支持图像输入的型号"
+        } catch {
+            availableModels = []
+            modelsFetchSucceeded = false
+            modelsFetchMessage = error.localizedDescription
+        }
     }
 
     @MainActor

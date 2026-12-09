@@ -499,7 +499,7 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
     }
 }
 
-/// 拾音、离线引擎与可选云端接口参数配置
+/// 拾音、离线引擎与可选云端接口参数配置（云端接口统一复用「视觉识图模型设置」的配置，不再单独维护）
 struct VoiceMemoSettings: Codable, Equatable {
     var defaultPreset: VoiceCapturePreset = .handheldSoftVoice
     var defaultSensitivity: VoiceSensitivityLevel = .strong
@@ -512,14 +512,10 @@ struct VoiceMemoSettings: Codable, Equatable {
     var preferredEngineMode: VoicePreferredEngineMode = .auto
     var senseVoiceLanguage: String = "auto"
 
-    /// 云端增强策略（默认关闭，仅当用户主动打开并配置/共用宠物页 Key 后才会请求）
+    /// 云端增强策略（默认关闭，接口地址、模型与 API Key 只在「视觉识图模型设置」一处维护）
     var cloudEnabled: Bool = false
-    var cloudSharePetVisionConfig: Bool = true
     var cloudUseForASR: Bool = true
     var cloudUseForSummary: Bool = true
-    var cloudCustomBaseURL: String = "https://api.siliconflow.cn/v1"
-    var cloudCustomASRModel: String = "FunAudioLLM/SenseVoiceSmall"
-    var cloudCustomLLMModel: String = "deepseek-ai/DeepSeek-V3"
 
     init(
         defaultPreset: VoiceCapturePreset = .handheldSoftVoice,
@@ -532,12 +528,8 @@ struct VoiceMemoSettings: Codable, Equatable {
         preferredEngineMode: VoicePreferredEngineMode = .auto,
         senseVoiceLanguage: String = "auto",
         cloudEnabled: Bool = false,
-        cloudSharePetVisionConfig: Bool = true,
         cloudUseForASR: Bool = true,
-        cloudUseForSummary: Bool = true,
-        cloudCustomBaseURL: String = "https://api.siliconflow.cn/v1",
-        cloudCustomASRModel: String = "FunAudioLLM/SenseVoiceSmall",
-        cloudCustomLLMModel: String = "deepseek-ai/DeepSeek-V3"
+        cloudUseForSummary: Bool = true
     ) {
         self.defaultPreset = defaultPreset
         self.defaultSensitivity = defaultSensitivity
@@ -549,12 +541,8 @@ struct VoiceMemoSettings: Codable, Equatable {
         self.preferredEngineMode = preferredEngineMode
         self.senseVoiceLanguage = senseVoiceLanguage
         self.cloudEnabled = cloudEnabled
-        self.cloudSharePetVisionConfig = cloudSharePetVisionConfig
         self.cloudUseForASR = cloudUseForASR
         self.cloudUseForSummary = cloudUseForSummary
-        self.cloudCustomBaseURL = cloudCustomBaseURL
-        self.cloudCustomASRModel = cloudCustomASRModel
-        self.cloudCustomLLMModel = cloudCustomLLMModel
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -562,8 +550,7 @@ struct VoiceMemoSettings: Codable, Equatable {
         case preferBuiltInMicOverBluetooth, customHotwords
         case wordCorrections, enableOnDeviceLLMPostProcess
         case preferredEngineMode, senseVoiceLanguage
-        case cloudEnabled, cloudSharePetVisionConfig, cloudUseForASR, cloudUseForSummary
-        case cloudCustomBaseURL, cloudCustomASRModel, cloudCustomLLMModel
+        case cloudEnabled, cloudUseForASR, cloudUseForSummary
     }
 
     init(from decoder: Decoder) throws {
@@ -578,12 +565,8 @@ struct VoiceMemoSettings: Codable, Equatable {
         preferredEngineMode = try c.decodeIfPresent(VoicePreferredEngineMode.self, forKey: .preferredEngineMode) ?? .auto
         senseVoiceLanguage = try c.decodeIfPresent(String.self, forKey: .senseVoiceLanguage) ?? "auto"
         cloudEnabled = try c.decodeIfPresent(Bool.self, forKey: .cloudEnabled) ?? false
-        cloudSharePetVisionConfig = try c.decodeIfPresent(Bool.self, forKey: .cloudSharePetVisionConfig) ?? true
         cloudUseForASR = try c.decodeIfPresent(Bool.self, forKey: .cloudUseForASR) ?? true
         cloudUseForSummary = try c.decodeIfPresent(Bool.self, forKey: .cloudUseForSummary) ?? true
-        cloudCustomBaseURL = try c.decodeIfPresent(String.self, forKey: .cloudCustomBaseURL) ?? "https://api.siliconflow.cn/v1"
-        cloudCustomASRModel = try c.decodeIfPresent(String.self, forKey: .cloudCustomASRModel) ?? "FunAudioLLM/SenseVoiceSmall"
-        cloudCustomLLMModel = try c.decodeIfPresent(String.self, forKey: .cloudCustomLLMModel) ?? "deepseek-ai/DeepSeek-V3"
     }
 }
 

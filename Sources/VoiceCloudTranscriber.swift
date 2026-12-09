@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 enum VoiceCloudError: LocalizedError {
     case notConfigured(String)
@@ -81,108 +80,71 @@ struct VoiceResolvedCloudEndpoint: Equatable, Sendable {
     }
 }
 
-/// 语音云端配置解析、独立 Key 存储与 OpenAI 兼容语音转写 / 大模型提炼客户端
+/// 语音云端配置解析与 OpenAI 兼容语音转写 / 大模型提炼客户端（配置统一复用「视觉识图模型设置」）
 enum VoiceCloudTranscriber {
 
-    private static let fallbackKeyDefaultsKey = "mousememo.voice_cloud.api_key_fallback.v1"
-    private static let keychainService = "com.mouse.memo.MouseMemo.voice-cloud"
-    private static let keychainAccount = "voice-cloud-api-key"
+    // MARK: - Resolve Shared Vision Config
 
-    // MARK: - Resolve Shared Pet Config or Custom Config
-
+    /// 云端接口地址、模型与 Key 统一读取「视觉识图模型设置」，语音侧不再单独维护配置
     @MainActor
-    static func resolveEndpoint(settings: VoiceMemoSettings) -> VoiceResolvedCloudEndpoint {
-        if settings.cloudSharePetVisionConfig {
-            let sharedStore = FoodVisionSettingsStore.shared
-            let shared = sharedStore.settings
-            let key = sharedStore.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            let llmModel = shared.modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func resolveEndpoint() -> VoiceResolvedCloudEndpoint {
+        let sharedStore = FoodVisionSettingsStore.shared
+        let shared = sharedStore.settings
+        let key = sharedStore.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let llmModel = shared.modelName.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            switch shared.preset {
-            case .siliconflow:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · 硅基流动",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .multipartAudioTranscriptions,
-                    asrModel: "FunAudioLLM/SenseVoiceSmall",
-                    llmModel: llmModel.isEmpty ? "deepseek-ai/DeepSeek-V3" : llmModel,
-                    isSiliconFlowStyle: true
-                )
-            case .openai:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · OpenAI",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .multipartAudioTranscriptions,
-                    asrModel: "gpt-4o-mini-transcribe",
-                    llmModel: llmModel.isEmpty ? "gpt-4o-mini" : llmModel,
-                    isSiliconFlowStyle: false
-                )
-            case .gemini:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · Gemini",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .chatCompletionsInputAudio,
-                    asrModel: llmModel.isEmpty ? "gemini-2.5-flash" : llmModel,
-                    llmModel: llmModel.isEmpty ? "gemini-2.5-flash" : llmModel,
-                    isSiliconFlowStyle: false
-                )
-            case .qwen:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · 阿里千问",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .chatCompletionsInputAudio,
-                    asrModel: "qwen3-asr-flash",
-                    llmModel: llmModel.isEmpty ? "qwen-plus" : llmModel,
-                    isSiliconFlowStyle: false
-                )
-            case .zhipu:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · 智谱 GLM",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .none,
-                    asrModel: "",
-                    llmModel: llmModel.isEmpty ? "glm-4-flash" : llmModel,
-                    isSiliconFlowStyle: false
-                )
-            case .volcengine:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · 火山豆包",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .none,
-                    asrModel: "",
-                    llmModel: llmModel,
-                    isSiliconFlowStyle: false
-                )
-            case .custom:
-                return VoiceResolvedCloudEndpoint(
-                    sourceLabel: "共用宠物页 · 自定义兼容",
-                    baseURL: shared.baseURL,
-                    apiKey: key,
-                    asrTransport: .multipartAudioTranscriptions,
-                    asrModel: "whisper-1",
-                    llmModel: llmModel,
-                    isSiliconFlowStyle: false
-                )
-            }
+        switch shared.preset {
+        case .qwen:
+            return VoiceResolvedCloudEndpoint(
+                sourceLabel: "共用识图配置 · 阿里千问",
+                baseURL: shared.baseURL,
+                apiKey: key,
+                asrTransport: .chatCompletionsInputAudio,
+                asrModel: "qwen3-asr-flash",
+                llmModel: llmModel.isEmpty ? "qwen-plus" : llmModel,
+                isSiliconFlowStyle: false
+            )
+        case .openai:
+            return VoiceResolvedCloudEndpoint(
+                sourceLabel: "共用识图配置 · OpenAI",
+                baseURL: shared.baseURL,
+                apiKey: key,
+                asrTransport: .multipartAudioTranscriptions,
+                asrModel: "gpt-4o-mini-transcribe",
+                llmModel: llmModel.isEmpty ? "gpt-4o-mini" : llmModel,
+                isSiliconFlowStyle: false
+            )
+        case .zhipu:
+            return VoiceResolvedCloudEndpoint(
+                sourceLabel: "共用识图配置 · 智谱 GLM",
+                baseURL: shared.baseURL,
+                apiKey: key,
+                asrTransport: .none,
+                asrModel: "",
+                llmModel: llmModel.isEmpty ? "glm-4-flash" : llmModel,
+                isSiliconFlowStyle: false
+            )
+        case .deepseek:
+            return VoiceResolvedCloudEndpoint(
+                sourceLabel: "共用识图配置 · DeepSeek",
+                baseURL: shared.baseURL,
+                apiKey: key,
+                asrTransport: .none,
+                asrModel: "",
+                llmModel: llmModel.isEmpty ? "deepseek-chat" : llmModel,
+                isSiliconFlowStyle: false
+            )
+        case .custom:
+            return VoiceResolvedCloudEndpoint(
+                sourceLabel: "共用识图配置 · 自定义兼容",
+                baseURL: shared.baseURL,
+                apiKey: key,
+                asrTransport: .multipartAudioTranscriptions,
+                asrModel: "whisper-1",
+                llmModel: llmModel,
+                isSiliconFlowStyle: shared.baseURL.contains("siliconflow")
+            )
         }
-
-        let customKey = loadCustomAPIKey().trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanBase = settings.cloudCustomBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VoiceResolvedCloudEndpoint(
-            sourceLabel: "语音独立云端配置",
-            baseURL: cleanBase,
-            apiKey: customKey,
-            asrTransport: .multipartAudioTranscriptions,
-            asrModel: settings.cloudCustomASRModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            llmModel: settings.cloudCustomLLMModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            isSiliconFlowStyle: cleanBase.contains("siliconflow")
-        )
     }
 
     // MARK: - Cloud Speech-to-Text
@@ -808,52 +770,5 @@ enum VoiceCloudTranscriber {
             }
         }
         return bestScore >= 0.22 ? best : nil
-    }
-
-    // MARK: - Independent Custom API Key Storage (Keychain + Sideload Fallback)
-
-    static func loadCustomAPIKey() -> String {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-           let data = result as? Data,
-           let key = String(data: data, encoding: .utf8),
-           !key.isEmpty {
-            return key
-        }
-        return UserDefaults.standard.string(forKey: fallbackKeyDefaultsKey) ?? ""
-    }
-
-    static func saveCustomAPIKey(_ key: String) {
-        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount
-        ]
-        if clean.isEmpty {
-            SecItemDelete(baseQuery as CFDictionary)
-            UserDefaults.standard.removeObject(forKey: fallbackKeyDefaultsKey)
-            return
-        }
-        guard let data = clean.data(using: .utf8) else { return }
-        if SecItemUpdate(baseQuery as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess {
-            UserDefaults.standard.removeObject(forKey: fallbackKeyDefaultsKey)
-            return
-        }
-        var addQuery = baseQuery
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        if SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess {
-            UserDefaults.standard.removeObject(forKey: fallbackKeyDefaultsKey)
-        } else {
-            UserDefaults.standard.set(clean, forKey: fallbackKeyDefaultsKey)
-        }
     }
 }
