@@ -219,14 +219,10 @@ struct VoiceMemoDetailView: View {
     @State private var toastMessage: String? = nil
     @State private var confirmDelete = false
     @State private var pdfShareURL: URL? = nil
-    @State private var txtShareURL: URL? = nil
 
     private static let cobaltBlue = Color(hex: "#2563EB")
     private static let mintGreen = Color(hex: "#10B981")
     private static let amberOrange = Color(hex: "#F59E0B")
-
-    /// 微信分享面板直传文本的保守字数上限，超过自动改走 .txt 文件通道
-    private static let wechatDirectTextLimit = 2500
     private static let coralRed = Color(hex: "#EF4444")
 
     private var memo: VoiceMemoRecord? {
@@ -316,15 +312,8 @@ struct VoiceMemoDetailView: View {
                     } label: {
                         Label("复制全文转文字", systemImage: "text.alignleft")
                     }
-                    let plainSummary = memo.plainTextSummary()
-                    if plainSummary.count <= Self.wechatDirectTextLimit {
-                        ShareLink(item: plainSummary) {
-                            Label("分享纯文本纪要", systemImage: "square.and.arrow.up")
-                        }
-                    } else if let txtURL = txtShareURL {
-                        ShareLink(item: txtURL) {
-                            Label("分享纯文本纪要（长文 .txt 文件）", systemImage: "doc.plaintext")
-                        }
+                    ShareLink(item: memo.plainTextSummary()) {
+                        Label("分享纯文本纪要", systemImage: "square.and.arrow.up")
                     }
                     if let pdfURL = pdfShareURL {
                         ShareLink(item: pdfURL) {
@@ -393,17 +382,17 @@ struct VoiceMemoDetailView: View {
             syncMediaState(for: memo)
         }
         .onChange(of: memo.utterances.count) { _, _ in
-            refreshShareFileURLs(for: memo)
+            pdfShareURL = store.makeTemporaryPDFURL(for: memo)
         }
         .onChange(of: memo.fullTranscript) { _, _ in
-            refreshShareFileURLs(for: memo)
+            pdfShareURL = store.makeTemporaryPDFURL(for: memo)
         }
         .alert("重命名备忘标题", isPresented: $editingTitle) {
             TextField("纪要标题", text: $titleDraft)
             Button("取消", role: .cancel) {}
             Button("保存") {
                 store.updateTitle(memoID: memo.id, title: titleDraft)
-                refreshShareFileURLs(for: memo)
+                pdfShareURL = store.makeTemporaryPDFURL(for: memo)
             }
         }
         .confirmationDialog("确定删除这条语音备忘？", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -1494,12 +1483,7 @@ struct VoiceMemoDetailView: View {
     private func syncMediaState(for memo: VoiceMemoRecord) {
         let initialTrack: VoicePlaybackTrack = store.hasAudioFile(for: memo, track: .enhanced) ? .enhanced : .raw
         player.prepareIfNeeded(url: store.audioURL(for: memo, track: initialTrack), track: initialTrack)
-        refreshShareFileURLs(for: memo)
-    }
-
-    private func refreshShareFileURLs(for memo: VoiceMemoRecord) {
         pdfShareURL = store.makeTemporaryPDFURL(for: memo)
-        txtShareURL = store.makeTemporaryTextFileURL(for: memo)
     }
 
     private func copyMarkdown(_ memo: VoiceMemoRecord) {
