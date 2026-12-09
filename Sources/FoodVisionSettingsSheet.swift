@@ -7,7 +7,8 @@ struct FoodVisionSettingsSheet: View {
 
     var onSaved: (() -> Void)? = nil
 
-    @State private var draftSettings = FoodVisionSettings()
+    // 初始值直接取已存配置，避免 onAppear 载入时触发预设 onChange，把已保存的模型名重置回预设默认值
+    @State private var draftSettings = FoodVisionSettingsStore.shared.settings
     @State private var draftAPIKey: String = ""
     @State private var showAPIKey = false
     @State private var isTesting = false
