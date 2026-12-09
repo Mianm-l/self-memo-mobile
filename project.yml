@@ -69,7 +69,7 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 默认纯端侧离线语音识别与本地大模型转写，仅在你主动配置并启用云端接口时才请求所配服务
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "54"
+        CURRENT_PROJECT_VERSION: "55"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   MemoWidget:
     type: app-extension
@@ -105,7 +105,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "54"
+        CURRENT_PROJECT_VERSION: "55"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:

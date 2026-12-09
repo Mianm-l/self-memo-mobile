@@ -87,6 +87,10 @@ enum LabTrendFilter: String, CaseIterable, Identifiable {
 extension PetMedicalStore {
     /// 聚合指定宠物所有报告中带数值的检验指标，按「规范化代号 × 采样标本」独立分组，避免全血/血清/尿液/粪便等不同标本混在一起
     func labTrendSeries(for petID: UUID) -> [LabTrendSeries] {
+        if let cached = labTrendSeriesCache[petID] {
+            return cached
+        }
+
         let petReports = reports(for: petID).sorted { $0.reportDate < $1.reportDate }
         var buckets: [String: (name: String, code: String, specimen: SpecimenDescriptor, unit: String, points: [LabTrendPoint])] = [:]
 
@@ -137,7 +141,7 @@ extension PetMedicalStore {
             }
         }
 
-        return buckets.map { bucketKey, value in
+        let series = buckets.map { bucketKey, value in
             let sortedPoints = value.points.sorted { $0.date < $1.date }
             let displayName = LabIndicatorCatalog.sanitizedDisplayTitle(
                 name: value.name,
@@ -169,6 +173,8 @@ extension PetMedicalStore {
             }
             return lhs.specimenLabel < rhs.specimenLabel
         }
+        labTrendSeriesCache[petID] = series
+        return series
     }
 
     func labTrendSeries(for petID: UUID, canonicalKey: String, specimenKey: String? = nil) -> LabTrendSeries? {

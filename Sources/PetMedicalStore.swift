@@ -97,9 +97,14 @@ final class PetMedicalStore: ObservableObject {
     }
 
     @Published var visits: [MedicalVisit] = []
-    @Published var reports: [MedicalReport] = []
+    @Published var reports: [MedicalReport] = [] {
+        didSet { labTrendSeriesCache.removeAll() }
+    }
     @Published var pendingIncomingPDF: IncomingMedicalPDF? = nil
     @Published var incomingPDFError: String? = nil
+
+    /// 趋势序列聚合缓存（reports 任何变动即失效；明细页逐行查询时避免每次全量重算所有报告）
+    var labTrendSeriesCache: [UUID: [LabTrendSeries]] = [:]
 
     private let thumbnailCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
