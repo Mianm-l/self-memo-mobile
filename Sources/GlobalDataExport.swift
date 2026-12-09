@@ -498,9 +498,9 @@ enum GlobalCSV {
         }
         lines.append("## 回导提示")
         lines.append("")
-        lines.append("- `01-宠物进食/宠物进食备份.json`：可在「宠物进食 → 导出与备份」中选择「从文件选择 JSON 备份恢复」。")
-        lines.append("- `02-宠物病史/宠物病史备份.json`：可在「宠物病史 → 备份」中选择导入恢复（不含图片与 PDF，附件在同目录 attachments/ 下）。")
-        lines.append("- 语音备忘可在「今日待办 → ⋯ → 全量数据导出/导入 → 从压缩包恢复」中回导。")
+        lines.append("- `01-宠物进食/宠物进食备份.json`：可在「设置 → 喂食数据备份与恢复（JSON）」中选择「从文件选择 JSON 备份恢复」。")
+        lines.append("- `02-宠物病史/宠物病史备份.json`：可在「设置 → 病史数据备份与恢复」中选择导入恢复（不含图片与 PDF，附件在同目录 attachments/ 下）。")
+        lines.append("- 语音备忘可在「设置 → 全量数据导入（从 zip 恢复）」中回导。")
         lines.append("- CSV 文件带 UTF-8 BOM，可直接用 Excel / Numbers 打开。")
         return lines.joined(separator: "\n")
     }
