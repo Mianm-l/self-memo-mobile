@@ -1,5 +1,7 @@
+import CoreText
 import Foundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// 语音备忘录本地存储与端侧离线处理总控（所有录音、增强音频与转写文本均仅落盘本机）
@@ -1126,22 +1128,78 @@ final class VoiceMemoStore: ObservableObject {
         }
     }
 
-    // MARK: - Incoming Audio & Markdown Share
+    // MARK: - Incoming Audio & Summary Share
 
-    func makeTemporaryMarkdownURL(for memo: VoiceMemoRecord) -> URL? {
+    /// 生成纪要 PDF（A4 多页排版，微信等平台可直接预览转发）
+    func makeTemporaryPDFURL(for memo: VoiceMemoRecord) -> URL? {
         let safeTitle = memo.title
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .prefix(40)
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(safeTitle.isEmpty ? "语音纪要" : String(safeTitle)).md")
-        guard let data = memo.markdownSummary().data(using: .utf8) else { return nil }
+            .appendingPathComponent("\(safeTitle.isEmpty ? "语音纪要" : String(safeTitle)).pdf")
+
+        let lines = VoiceMemoRecord.exportLines(fromMarkdown: memo.markdownSummary())
+        let content = Self.attributedPDFContent(from: lines)
+        guard content.length > 0 else { return nil }
+
+        let pageRect = CGRect(x: 0, y: 0, width: 595, height: 842) // A4 @72dpi
+        let margin: CGFloat = 48
+        let textRect = CGRect(
+            x: margin,
+            y: margin,
+            width: pageRect.width - margin * 2,
+            height: pageRect.height - margin * 2
+        )
+        let path = CGPath(rect: textRect, transform: nil)
+        let renderer = UIGraphicsPDFRenderer(bounds: pageRect)
+        let data = renderer.pdfData { ctx in
+            let framesetter = CTFramesetterCreateWithAttributedString(content)
+            var cursor = 0
+            while cursor < content.length {
+                ctx.beginPage()
+                let frame = CTFramesetterCreateFrame(
+                    framesetter,
+                    CFRange(location: cursor, length: content.length - cursor),
+                    path,
+                    nil
+                )
+                CTFrameDraw(frame, ctx.context)
+                let visible = CTFrameGetVisibleStringRange(frame)
+                if visible.length == 0 { break } // 防御排版异常导致死循环
+                cursor = visible.location + visible.length
+            }
+        }
+
         do {
             try data.write(to: url, options: .atomic)
             return url
         } catch {
             return nil
         }
+    }
+
+    /// 标题层级转字体大小的 PDF 排版富文本
+    private static func attributedPDFContent(from lines: [VoiceSummaryExportLine]) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4
+        let result = NSMutableAttributedString()
+        for line in lines where !line.text.isEmpty {
+            let font: UIFont
+            switch line.headingLevel {
+            case 1: font = .boldSystemFont(ofSize: 22)
+            case 2: font = .boldSystemFont(ofSize: 17)
+            case 3: font = .boldSystemFont(ofSize: 14)
+            default: font = .systemFont(ofSize: 12)
+            }
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .paragraphStyle: paragraph,
+                .foregroundColor: UIColor.black
+            ]
+            result.append(NSAttributedString(string: line.text + "\n", attributes: attributes))
+        }
+        return result
     }
 
     @discardableResult

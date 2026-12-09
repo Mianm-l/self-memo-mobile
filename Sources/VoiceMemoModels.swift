@@ -497,6 +497,44 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
         }
         return lines.joined(separator: "\n")
     }
+
+    /// 纯文本纪要（剥离 Markdown 标记，便于微信等 IM 直接分享）
+    func plainTextSummary() -> String {
+        Self.exportLines(fromMarkdown: markdownSummary()).map(\.text).joined(separator: "\n")
+    }
+
+    /// 逐行剥离 Markdown 标记：标题井号转层级、粗斜体与行内代码标记删除、任务/列表符号转普通符号
+    static func exportLines(fromMarkdown markdown: String) -> [VoiceSummaryExportLine] {
+        markdown.components(separatedBy: "\n").map { raw in
+            var line = raw
+            var level = 0
+            while line.hasPrefix("#") {
+                line.removeFirst()
+                level += 1
+            }
+            if line.hasPrefix(" ") { line.removeFirst() }
+            if line.hasPrefix("- [x] ") {
+                line = "✓ " + line.dropFirst(6)
+            } else if line.hasPrefix("- [ ] ") {
+                line = "□ " + line.dropFirst(6)
+            } else if line.hasPrefix("- ") {
+                line = "• " + line.dropFirst(2)
+            } else if line == "---" {
+                line = ""
+            }
+            line = line
+                .replacingOccurrences(of: "**", with: "")
+                .replacingOccurrences(of: "`", with: "")
+                .replacingOccurrences(of: "*", with: "")
+            return VoiceSummaryExportLine(text: line, headingLevel: level)
+        }
+    }
+}
+
+/// 纪要导出用：剥离 Markdown 标记后的一行（保留标题层级供 PDF 排版）
+struct VoiceSummaryExportLine {
+    let text: String
+    let headingLevel: Int
 }
 
 /// 拾音、离线引擎与可选云端接口参数配置（云端接口统一复用「视觉识图模型设置」的配置，不再单独维护）
