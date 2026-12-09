@@ -273,14 +273,14 @@ struct PetHealthView: View {
                 title: "今日睡眠",
                 value: hoursText(summary.sleepMinutesToday),
                 unit: "小时",
-                colorHex: "#4C1D95",
+                colorHex: BehaviorKind.deepSleep.colorHex,
                 symbol: "moon.zzz.fill"
             )
             kpiTile(
                 title: "今日活动",
                 value: hoursText(summary.activeMinutesToday),
                 unit: "小时",
-                colorHex: "#10B981",
+                colorHex: BehaviorKind.active.colorHex,
                 symbol: "figure.run"
             )
             kpiTile(
@@ -344,8 +344,8 @@ struct PetHealthView: View {
                 Text("近 14 天")
                     .font(.caption.weight(.semibold))
                 Spacer()
-                trendLegendDot(colorHex: "#4C1D95", text: "睡眠")
-                trendLegendDot(colorHex: "#10B981", text: "活动")
+                trendLegendDot(colorHex: BehaviorKind.deepSleep.colorHex, text: "睡眠")
+                trendLegendDot(colorHex: BehaviorKind.active.colorHex, text: "活动")
             }
 
             if summary.hasDailySleepData {
@@ -452,7 +452,7 @@ struct PetHealthView: View {
                 Text("24 小时行为时间轴")
                     .font(.subheadline.weight(.bold))
                 Spacer()
-                Text("每小时切片")
+                Text("按小时切片 · 虚线为当前时间")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

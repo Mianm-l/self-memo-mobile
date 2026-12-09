@@ -1,7 +1,9 @@
 import SwiftUI
 import Charts
 
-/// 24 小时行为时间轴：Gantt 式分段，比堆叠柱更贴近「什么时间在做什么」的阅读习惯
+/// 24 小时行为时间轴：单条 Gantt。
+/// 分段之间插 1pt 分隔线、叠 3 小时网格和「现在」游标，解决整条色带糊成一片、
+/// 看不出切分点与当前时刻的问题
 struct BehaviorTimelineChart: View {
 
     var segments: [BehaviorSegment]
@@ -9,6 +11,8 @@ struct BehaviorTimelineChart: View {
 
     private var dayStart: Date { Calendar.current.startOfDay(for: day) }
     private var dayEnd: Date { dayStart.addingTimeInterval(24 * 3600) }
+    private var now: Date { Date() }
+    private var showsNowMarker: Bool { now >= dayStart && now <= dayEnd }
 
     var body: some View {
         Group {
@@ -16,26 +20,58 @@ struct BehaviorTimelineChart: View {
                 placeholder("暂无行为数据")
             } else {
                 Chart {
+                    RectangleMark(
+                        xStart: .value("开始", dayStart),
+                        xEnd: .value("结束", dayEnd),
+                        yStart: .value("底部", 0.0),
+                        yEnd: .value("顶部", 0.8)
+                    )
+                    .foregroundStyle(Color(uiColor: .tertiarySystemFill).opacity(0.4))
+
                     ForEach(segments) { segment in
                         RectangleMark(
                             xStart: .value("开始", segment.start),
                             xEnd: .value("结束", segment.end),
                             yStart: .value("底部", 0.0),
-                            yEnd: .value("顶部", 1.0)
+                            yEnd: .value("顶部", 0.8)
                         )
                         .foregroundStyle(Color(hex: segment.kind.colorHex))
+                        .cornerRadius(2)
+                    }
+
+                    ForEach(segments.dropFirst()) { segment in
+                        RuleMark(x: .value("分界", segment.start))
+                            .foregroundStyle(Color(uiColor: .secondarySystemGroupedBackground))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                    }
+
+                    if showsNowMarker {
+                        RuleMark(
+                            x: .value("现在", now),
+                            yStart: .value("底部", 0.0),
+                            yEnd: .value("顶部", 0.8)
+                        )
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                        .annotation(position: .top, alignment: .center, spacing: 1) {
+                            Text("现在")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .chartXScale(domain: dayStart...dayEnd)
                 .chartYScale(domain: 0.0...1.0)
                 .chartYAxis(.hidden)
                 .chartXAxis {
+                    AxisMarks(values: .stride(by: .hour, count: 3)) { _ in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+                    }
                     AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                        AxisGridLine()
                         AxisValueLabel(format: .dateTime.hour())
                     }
                 }
-                .frame(height: 54)
+                .frame(height: 78)
             }
         }
     }
@@ -43,7 +79,7 @@ struct BehaviorTimelineChart: View {
     private func placeholder(_ text: String) -> some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(Color(uiColor: .tertiarySystemFill))
-            .frame(height: 54)
+            .frame(height: 78)
             .overlay(
                 Text(text)
                     .font(.caption)
@@ -199,8 +235,8 @@ struct SleepActivityTrendChart: View {
 
     var daily: [DailyBehaviorPoint]
 
-    private static let sleepColor = Color(hex: "#4C1D95")
-    private static let activeColor = Color(hex: "#10B981")
+    private static let sleepColor = Color(hex: BehaviorKind.deepSleep.colorHex)
+    private static let activeColor = Color(hex: BehaviorKind.active.colorHex)
 
     var body: some View {
         Group {

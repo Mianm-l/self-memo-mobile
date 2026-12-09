@@ -138,8 +138,8 @@ enum BehaviorKind: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .deepSleep: return "#4C1D95"
-        case .rest: return "#818CF8"
+        case .deepSleep: return "#7C3AED"
+        case .rest: return "#60A5FA"
         case .active: return "#10B981"
         case .scratch: return "#F59E0B"
         }
