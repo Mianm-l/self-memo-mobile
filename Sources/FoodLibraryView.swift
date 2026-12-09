@@ -592,6 +592,7 @@ struct FoodEditorSheet: View {
                 HStack(spacing: 8) {
                     ForEach(SingleIngredientTemplate.presets) { template in
                         Button {
+                            guard !matchesTemplate(template) else { return }
                             applyTemplate(template)
                         } label: {
                             Text("\(template.name) · \(Int(template.kcalPer100g))")
@@ -599,11 +600,11 @@ struct FoodEditorSheet: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
-                                    name == template.name ? Color(hex: "#10B981").opacity(0.18) : Color(uiColor: .tertiarySystemFill),
+                                    matchesTemplate(template) ? Color(hex: "#10B981").opacity(0.18) : Color(uiColor: .tertiarySystemFill),
                                     in: Capsule()
                                 )
                                 .overlay(
-                                    Capsule().strokeBorder(name == template.name ? Color(hex: "#10B981") : .clear, lineWidth: 1)
+                                    Capsule().strokeBorder(matchesTemplate(template) ? Color(hex: "#10B981") : .clear, lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -726,6 +727,15 @@ struct FoodEditorSheet: View {
                 .focused($isKeyboardActive)
                 .frame(width: 90)
         }
+    }
+
+    /// 仅当名称与热量/蛋白/脂肪/碳水均与模板一致时才视为「已选中」，避免同名条目被误标为选中态
+    private func matchesTemplate(_ template: SingleIngredientTemplate) -> Bool {
+        guard name == template.name else { return false }
+        return directKcalText == PetFeedingStore.formatGrams(template.kcalPer100g)
+            && proteinText == PetFeedingStore.formatDecimal(template.proteinPct)
+            && fatText == PetFeedingStore.formatDecimal(template.fatPct)
+            && directCarbText == PetFeedingStore.formatDecimal(template.carbPct)
     }
 
     private func applyTemplate(_ template: SingleIngredientTemplate) {

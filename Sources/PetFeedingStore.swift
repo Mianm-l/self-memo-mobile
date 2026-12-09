@@ -474,11 +474,23 @@ final class PetFeedingStore: ObservableObject {
         save()
     }
 
-    func updateLogEntry(id: UUID, mealSlot: MealSlot, grams: Double, note: String) {
+    func updateLogEntry(
+        id: UUID,
+        mealSlot: MealSlot,
+        grams: Double,
+        note: String,
+        nutrition: (kcalPer100g: Double, proteinPct: Double, fatPct: Double, carbPct: Double)? = nil
+    ) {
         guard let idx = logs.firstIndex(where: { $0.id == id }) else { return }
         logs[idx].mealSlot = mealSlot
         logs[idx].grams = Swift.max(0.1, grams)
         logs[idx].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let nutrition {
+            logs[idx].kcalPer100g = Swift.max(0, nutrition.kcalPer100g)
+            logs[idx].proteinPct = Swift.max(0, nutrition.proteinPct)
+            logs[idx].fatPct = Swift.max(0, nutrition.fatPct)
+            logs[idx].carbPct = Swift.max(0, nutrition.carbPct)
+        }
         save()
     }
 

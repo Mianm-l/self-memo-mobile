@@ -42,11 +42,29 @@ struct FeedingLogSheet: View {
     @State private var oneTimeProteinPctText: String = "0"
     @State private var oneTimeFatPctText: String = "0"
     @State private var oneTimeCarbPctText: String = "0"
+    /// 编辑关联项目记录时，是否改按项目库当前营养值重算（默认仍按记录时快照）
+    @State private var useCurrentNutrition = false
     @FocusState private var isKeyboardActive: Bool
 
     private var editingEntry: FeedingLogEntry? {
         if case .edit(let entry) = target { return entry }
         return nil
+    }
+
+    /// 编辑中的关联项目对应的当前项目库条目（单次识图记录没有对应条目，返回 nil）
+    private var linkedEditingFood: FoodItem? {
+        guard let entry = editingEntry, !entry.isOneTime else { return nil }
+        return store.foods.first(where: { $0.id == entry.foodID })
+    }
+
+    /// 本条记录参与计算的营养快照：默认取记录时快照，用户点「按当前值重算」后取项目库当前值
+    private var editingNutrition: (kcalPer100g: Double, proteinPct: Double, fatPct: Double, carbPct: Double) {
+        guard let entry = editingEntry else { return (0, 0, 0, 0) }
+        if useCurrentNutrition, let food = linkedEditingFood {
+            let nut = food.nutrition
+            return (nut.kcalPer100g, nut.proteinPct, nut.fatPct, nut.carbPct)
+        }
+        return (entry.kcalPer100g, entry.proteinPct, entry.fatPct, entry.carbPct)
     }
 
     private var activePet: PetProfile? {
@@ -111,12 +129,13 @@ struct FeedingLogSheet: View {
                     kcalPer100g: density
                 )
             }
+            let nut = editingNutrition
             return (
-                kcal: entry.kcalPer100g * factor,
-                proteinG: entry.proteinPct * factor,
-                fatG: entry.fatPct * factor,
-                carbG: entry.carbPct * factor,
-                kcalPer100g: entry.kcalPer100g
+                kcal: nut.kcalPer100g * factor,
+                proteinG: nut.proteinPct * factor,
+                fatG: nut.fatPct * factor,
+                carbG: nut.carbPct * factor,
+                kcalPer100g: nut.kcalPer100g
             )
         }
         if let food = selectedFood {
@@ -304,15 +323,49 @@ struct FeedingLogSheet: View {
     }
 
     private func editingFoodHeader(_ entry: FeedingLogEntry) -> some View {
-        HStack(spacing: 8) {
-            Text(entry.foodName)
-                .font(.subheadline.weight(.bold))
-                .lineLimit(1)
-            FoodCategoryBadge(category: entry.category)
-            Spacer(minLength: 6)
-            Text("\(Int(entry.kcalPer100g.rounded())) kcal/100g")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+        let currentKcal = linkedEditingFood?.nutrition.kcalPer100g ?? 0
+        let diverges = linkedEditingFood != nil && abs(currentKcal - entry.kcalPer100g) > 0.05
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(entry.foodName)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                FoodCategoryBadge(category: entry.category)
+                Spacer(minLength: 6)
+                Text("\(Int(editingNutrition.kcalPer100g.rounded())) kcal/100g")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            // 项目库值在记录后被改过：提示快照口径，并提供一键按当前值重算
+            if diverges {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.caption2.weight(.semibold))
+                    Text("项目库已更新为 \(Int(currentKcal.rounded())) kcal/100g，本条按记录时 \(Int(entry.kcalPer100g.rounded())) 计算")
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    if useCurrentNutrition {
+                        Label("已重算", systemImage: "checkmark.circle.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color(hex: "#10B981"))
+                    } else {
+                        Button {
+                            useCurrentNutrition = true
+                        } label: {
+                            Text("按当前值重算")
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color(hex: "#2563EB").opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(Color(hex: "#F59E0B"))
+            }
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -830,6 +883,7 @@ struct FeedingLogSheet: View {
             selectedFoodID = entry.foodID
             gramsText = PetFeedingStore.formatGrams(entry.grams)
             note = entry.note
+            useCurrentNutrition = false
             if entry.isOneTime {
                 oneTimeFoodName = entry.foodName
                 oneTimeCategory = entry.category
@@ -858,7 +912,13 @@ struct FeedingLogSheet: View {
                     note: note
                 )
             } else {
-                store.updateLogEntry(id: entry.id, mealSlot: mealSlot, grams: parsedGrams, note: note)
+                store.updateLogEntry(
+                    id: entry.id,
+                    mealSlot: mealSlot,
+                    grams: parsedGrams,
+                    note: note,
+                    nutrition: editingNutrition
+                )
             }
         } else if let food = selectedFood {
             store.addLogEntry(
