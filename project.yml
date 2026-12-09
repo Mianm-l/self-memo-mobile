@@ -77,7 +77,7 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: 在家庭局域网内直接读取你的宠物健康数据服务端，数据不出本机与自建服务
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "56"
+        CURRENT_PROJECT_VERSION: "57"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   MemoWidget:
     type: app-extension
@@ -113,7 +113,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "56"
+        CURRENT_PROJECT_VERSION: "57"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:

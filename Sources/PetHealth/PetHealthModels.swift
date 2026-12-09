@@ -144,6 +144,9 @@ enum BehaviorKind: String, Codable, CaseIterable, Identifiable {
         case .scratch: return "#F59E0B"
         }
     }
+
+    /// 只有深睡计入睡眠时长。静息是「清醒但不动」，不睡也不活动，单独统计
+    var isSleep: Bool { self == .deepSleep }
 }
 
 /// 24 小时行为时间轴上的一段
@@ -164,8 +167,126 @@ struct DailyBehaviorPoint: Codable, Equatable, Identifiable {
     var shakeCount: Int
     var activityMinutes: Int
     var nightWakeCount: Int
+    /// 深睡总时长（分钟），含日间小睡。老版本缓存与服务端没有该字段时按 0 处理
+    var sleepMinutes: Int
 
     var id: Date { day }
+
+    init(
+        day: Date,
+        scratchSeconds: Int,
+        shakeCount: Int,
+        activityMinutes: Int,
+        nightWakeCount: Int,
+        sleepMinutes: Int = 0
+    ) {
+        self.day = day
+        self.scratchSeconds = scratchSeconds
+        self.shakeCount = shakeCount
+        self.activityMinutes = activityMinutes
+        self.nightWakeCount = nightWakeCount
+        self.sleepMinutes = sleepMinutes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case day, scratchSeconds, shakeCount, activityMinutes, nightWakeCount, sleepMinutes
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        day = try container.decode(Date.self, forKey: .day)
+        scratchSeconds = try container.decodeIfPresent(Int.self, forKey: .scratchSeconds) ?? 0
+        shakeCount = try container.decodeIfPresent(Int.self, forKey: .shakeCount) ?? 0
+        activityMinutes = try container.decodeIfPresent(Int.self, forKey: .activityMinutes) ?? 0
+        nightWakeCount = try container.decodeIfPresent(Int.self, forKey: .nightWakeCount) ?? 0
+        sleepMinutes = try container.decodeIfPresent(Int.self, forKey: .sleepMinutes) ?? 0
+    }
+}
+
+// MARK: - 行为时长汇总
+
+/// 从分段序列聚合出的当日时长。睡眠只算深睡，静息单独成项——
+/// 白天趴着不动但清醒的时间既不是睡眠也不是活动，混进任一侧都会让统计失真
+struct BehaviorTotals: Equatable {
+    var deepSleepMinutes: Double
+    var restMinutes: Double
+    var activeMinutes: Double
+    var scratchMinutes: Double
+    var nightSleepMinutes: Double
+    var daySleepMinutes: Double
+    var sleepSessionCount: Int
+
+    init(
+        deepSleepMinutes: Double = 0,
+        restMinutes: Double = 0,
+        activeMinutes: Double = 0,
+        scratchMinutes: Double = 0,
+        nightSleepMinutes: Double = 0,
+        daySleepMinutes: Double = 0,
+        sleepSessionCount: Int = 0
+    ) {
+        self.deepSleepMinutes = deepSleepMinutes
+        self.restMinutes = restMinutes
+        self.activeMinutes = activeMinutes
+        self.scratchMinutes = scratchMinutes
+        self.nightSleepMinutes = nightSleepMinutes
+        self.daySleepMinutes = daySleepMinutes
+        self.sleepSessionCount = sleepSessionCount
+    }
+
+    /// 日间窗口 06:00–18:00。宠物白天也会睡，睡眠时长必须按时间轴全量累计，
+    /// 只把「夜间」当睡眠会漏掉午睡
+    init(segments: [BehaviorSegment], calendar: Calendar = .current) {
+        self.init()
+        let ordered = segments.sorted { $0.start < $1.start }
+
+        var lastSleepEnd: Date?
+        for segment in ordered {
+            let minutes = segment.minutes
+            switch segment.kind {
+            case .deepSleep:
+                deepSleepMinutes += minutes
+                let midpoint = segment.start.addingTimeInterval(segment.end.timeIntervalSince(segment.start) / 2)
+                if Self.isDaytime(midpoint, calendar: calendar) {
+                    daySleepMinutes += minutes
+                } else {
+                    nightSleepMinutes += minutes
+                }
+                // 间隔 10 分钟以内视为同一段睡眠，避免碎片切片把次数放大
+                if let lastSleepEnd, segment.start.timeIntervalSince(lastSleepEnd) <= 600 {
+                    // 续段，不计数
+                } else {
+                    sleepSessionCount += 1
+                }
+                lastSleepEnd = max(lastSleepEnd ?? segment.end, segment.end)
+            case .rest:
+                restMinutes += minutes
+                lastSleepEnd = nil
+            case .active:
+                activeMinutes += minutes
+                lastSleepEnd = nil
+            case .scratch:
+                scratchMinutes += minutes
+                lastSleepEnd = nil
+            }
+        }
+    }
+
+    static func isDaytime(_ date: Date, calendar: Calendar = .current) -> Bool {
+        let hour = calendar.component(.hour, from: date)
+        return hour >= 6 && hour < 18
+    }
+
+    /// 深睡占「深睡 + 静息」的比例，用来判断休息质量，不把活动时间算进分母
+    var sleepRatio: Double {
+        let denominator = deepSleepMinutes + restMinutes
+        guard denominator > 0 else { return 0 }
+        return deepSleepMinutes / denominator
+    }
+
+    var totalMinutes: Double {
+        deepSleepMinutes + restMinutes + activeMinutes + scratchMinutes
+    }
 }
 
 // MARK: - 基线
@@ -216,6 +337,21 @@ struct HealthSummary: Codable, Equatable {
     }
 
     var hasData: Bool { !segments.isEmpty || !daily.isEmpty }
+
+    // MARK: 当日时长统计（由分段实时聚合，服务端不返回也能用）
+
+    var totals: BehaviorTotals { BehaviorTotals(segments: segments) }
+
+    var sleepMinutesToday: Int { Int(totals.deepSleepMinutes.rounded()) }
+    var restMinutesToday: Int { Int(totals.restMinutes.rounded()) }
+    var activeMinutesToday: Int { Int(totals.activeMinutes.rounded()) }
+    var nightSleepMinutesToday: Int { Int(totals.nightSleepMinutes.rounded()) }
+    var daySleepMinutesToday: Int { Int(totals.daySleepMinutes.rounded()) }
+    var sleepSessionCountToday: Int { totals.sleepSessionCount }
+
+    /// 服务端老版本不返回 daily.sleepMinutes，此时 14 天趋势图没有可画的数据
+    var hasDailySleepData: Bool { daily.contains { $0.sleepMinutes > 0 } }
+    var hasDailyActivityData: Bool { daily.contains { $0.activityMinutes > 0 } }
 }
 
 // MARK: - 告警

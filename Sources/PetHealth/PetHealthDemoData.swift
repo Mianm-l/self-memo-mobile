@@ -76,17 +76,20 @@ enum PetHealthDemoData {
             let kind: BehaviorKind
             switch hour {
             case 0..<6, 22..<24:
-                kind = random.next() < 0.82 ? .deepSleep : .rest
+                kind = pick(random.next(), sleep: 0.82, rest: 0.18)
             case 6..<8:
-                kind = random.next() < 0.5 ? .rest : .active
-            case 8..<12:
-                kind = random.next() < 0.55 ? .active : .rest
+                kind = pick(random.next(), sleep: 0.05, rest: 0.45)
+            case 8..<10:
+                // 早饭后回笼觉：白天也会睡，统计必须覆盖
+                kind = pick(random.next(), sleep: 0.28, rest: 0.32)
+            case 10..<12:
+                kind = pick(random.next(), sleep: 0.12, rest: 0.33)
             case 12..<15:
-                kind = random.next() < 0.7 ? .deepSleep : .rest
+                kind = pick(random.next(), sleep: 0.55, rest: 0.32)
             case 15..<19:
-                kind = random.next() < 0.6 ? .active : .rest
+                kind = pick(random.next(), sleep: 0.14, rest: 0.36)
             default:
-                kind = random.next() < 0.55 ? .active : .rest
+                kind = pick(random.next(), sleep: 0.18, rest: 0.42)
             }
 
             // 每小时后段切出一次抓挠，形成更接近真实的碎片化时间轴
@@ -115,6 +118,13 @@ enum PetHealthDemoData {
         return segments.sorted { $0.start < $1.start }
     }
 
+    /// 按「深睡 / 静息 / 其余归活动」的累计概率取状态
+    private static func pick(_ roll: Double, sleep: Double, rest: Double) -> BehaviorKind {
+        if roll < sleep { return .deepSleep }
+        if roll < sleep + rest { return .rest }
+        return .active
+    }
+
     private static func makeDaily(now: Date, random: inout SeededRandom) -> [DailyBehaviorPoint] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
@@ -132,7 +142,9 @@ enum PetHealthDemoData {
                     scratchSeconds: max(20, base + jitter),
                     shakeCount: isSpikeDay ? 34 : random.int(in: 4...18),
                     activityMinutes: random.int(in: 120...260),
-                    nightWakeCount: random.int(in: 0...4)
+                    nightWakeCount: random.int(in: 0...4),
+                    // 犬猫全天睡眠 9–13 小时，含日间小睡；抓挠飙升日睡得更碎
+                    sleepMinutes: isSpikeDay ? random.int(in: 470...560) : random.int(in: 540...780)
                 )
             )
         }

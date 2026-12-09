@@ -113,6 +113,7 @@ struct PetHealthView: View {
 
                 if let summary = currentSummary {
                     kpiRow(summary: summary)
+                    sleepActivityCard(summary: summary)
                     timelineCard(summary: summary)
                     baselineCard(summary: summary)
                 } else {
@@ -261,7 +262,27 @@ struct PetHealthView: View {
     }
 
     private func kpiRow(summary: HealthSummary) -> some View {
-        HStack(spacing: 10) {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(), spacing: 10),
+                GridItem(.flexible(), spacing: 10)
+            ],
+            spacing: 10
+        ) {
+            kpiTile(
+                title: "今日睡眠",
+                value: hoursText(summary.sleepMinutesToday),
+                unit: "小时",
+                colorHex: "#4C1D95",
+                symbol: "moon.zzz.fill"
+            )
+            kpiTile(
+                title: "今日活动",
+                value: hoursText(summary.activeMinutesToday),
+                unit: "小时",
+                colorHex: "#10B981",
+                symbol: "figure.run"
+            )
             kpiTile(
                 title: "今日抓挠",
                 value: "\(summary.scratchSecondsToday)",
@@ -276,14 +297,129 @@ struct PetHealthView: View {
                 colorHex: "#2563EB",
                 symbol: "ear.fill"
             )
-            kpiTile(
-                title: "昨夜夜醒",
-                value: "\(summary.nightWakeCountLastNight)",
-                unit: "次",
-                colorHex: "#4C1D95",
-                symbol: "moon.zzz.fill"
-            )
         }
+    }
+
+    private func sleepActivityCard(summary: HealthSummary) -> some View {
+        let totals = summary.totals
+        let sleepMinutes = Int(totals.deepSleepMinutes.rounded())
+        let nightSleep = Int(totals.nightSleepMinutes.rounded())
+        let daySleep = Int(totals.daySleepMinutes.rounded())
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("睡眠与活动")
+                    .font(.subheadline.weight(.bold))
+                Spacer()
+                Text("昨夜夜醒 \(summary.nightWakeCountLastNight) 次")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(durationText(sleepMinutes))
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                Text("睡眠")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text("夜间 \(compactDuration(nightSleep)) · 日间 \(compactDuration(daySleep))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            BehaviorCompositionBar(totals: totals)
+
+            HStack(spacing: 10) {
+                compositionItem(.deepSleep, minutes: Int(totals.deepSleepMinutes.rounded()))
+                compositionItem(.rest, minutes: Int(totals.restMinutes.rounded()))
+                compositionItem(.active, minutes: Int(totals.activeMinutes.rounded()))
+                compositionItem(.scratch, minutes: Int(totals.scratchMinutes.rounded()))
+            }
+
+            Divider()
+
+            HStack(spacing: 12) {
+                Text("近 14 天")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                trendLegendDot(colorHex: "#4C1D95", text: "睡眠")
+                trendLegendDot(colorHex: "#10B981", text: "活动")
+            }
+
+            if summary.hasDailySleepData {
+                SleepActivityTrendChart(daily: summary.daily)
+            } else {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .frame(height: 90)
+                    .overlay(
+                        Text("服务端暂未返回历史睡眠时长")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    )
+            }
+
+            Text("睡眠只统计深睡（连续静止 ≥ 20 分钟且无体位变化），白天小睡同样计入；静息是清醒但不动，既不算睡眠也不算活动。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func compositionItem(_ kind: BehaviorKind, minutes: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color(hex: kind.colorHex))
+                    .frame(width: 6, height: 6)
+                Text(kind.label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Text(compactDuration(minutes))
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func trendLegendDot(colorHex: String, text: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(Color(hex: colorHex))
+                .frame(width: 8, height: 8)
+            Text(text)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func hoursText(_ minutes: Int) -> String {
+        String(format: "%.1f", Double(minutes) / 60)
+    }
+
+    /// 卡片标题用完整写法：7 小时 18 分
+    private func durationText(_ minutes: Int) -> String {
+        let clamped = max(0, minutes)
+        let hours = clamped / 60
+        let mins = clamped % 60
+        if hours == 0 { return "\(mins) 分" }
+        if mins == 0 { return "\(hours) 小时" }
+        return "\(hours) 小时 \(mins) 分"
+    }
+
+    /// 并排展示用紧凑写法：7h18m
+    private func compactDuration(_ minutes: Int) -> String {
+        let clamped = max(0, minutes)
+        let hours = clamped / 60
+        let mins = clamped % 60
+        if hours == 0 { return "\(mins)m" }
+        if mins == 0 { return "\(hours)h" }
+        return "\(hours)h\(mins)m"
     }
 
     private func kpiTile(title: String, value: String, unit: String, colorHex: String, symbol: String) -> some View {

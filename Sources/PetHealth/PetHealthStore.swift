@@ -223,6 +223,7 @@ final class PetHealthStore: ObservableObject {
         if resolved.baseline == nil {
             resolved.baseline = Self.makeBaseline(from: resolved.daily)
         }
+        Self.backfillDailyTotals(&resolved)
         if let index = summaries.firstIndex(where: { $0.petID == resolved.petID }) {
             summaries[index] = resolved
         } else {
@@ -245,6 +246,23 @@ final class PetHealthStore: ObservableObject {
     }
 
     // MARK: - 基线（本地兜底复算）
+
+    /// 服务端老版本不返回 daily.sleepMinutes / activityMinutes 时，用当天分段补齐「今天」，
+    /// 历史天没有原始数据就留空，不拿随机值或均值伪造趋势
+    private static func backfillDailyTotals(_ summary: inout HealthSummary) {
+        guard !summary.daily.isEmpty, !summary.segments.isEmpty else { return }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: summary.generatedAt)
+        guard let index = summary.daily.firstIndex(where: { calendar.isDate($0.day, inSameDayAs: today) }) else {
+            return
+        }
+        if summary.daily[index].sleepMinutes == 0 {
+            summary.daily[index].sleepMinutes = summary.sleepMinutesToday
+        }
+        if summary.daily[index].activityMinutes == 0 {
+            summary.daily[index].activityMinutes = summary.activeMinutesToday
+        }
+    }
 
     /// median + 1.4826×MAD，σ 设下限避免样本过于一致时阈值塌到中位数上
     static func makeBaseline(from daily: [DailyBehaviorPoint]) -> HealthBaseline? {
