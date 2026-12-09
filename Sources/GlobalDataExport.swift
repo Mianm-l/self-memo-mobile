@@ -1,6 +1,5 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import EventKit
 import UIKit
 
 // MARK: - 全量导出模型
@@ -66,29 +65,11 @@ struct VoiceExportPayload: Codable {
     var memos: [VoiceMemoRecord]
 }
 
-struct ReminderExportRow: Codable {
-    var listName: String
-    var title: String
-    var notes: String
-    var dueDate: Date?
-    var hasDueTime: Bool
-    var isCompleted: Bool
-    var completionDate: Date?
-    var priority: Int
-    var recurrence: String?
-}
-
-struct ReminderExportPayload: Codable {
-    var formatVersion: Int
-    var exportedAt: Date
-    var items: [ReminderExportRow]
-}
-
 // MARK: - 全量导出器
 
 @MainActor
 enum GlobalDataExporter {
-    static let formatVersion = 2
+    static let formatVersion = 3
 
     static func defaultFileName() -> String {
         "随手备忘-全量数据-\(PetFeedingStore.dayKey(for: Date()))"
@@ -238,48 +219,7 @@ enum GlobalDataExporter {
             ))
         }
 
-        // 4. 今日待办（系统提醒事项）
-        let reminders = await fetchAllReminders()
-        if reminders.rows.isEmpty {
-            modules.append(GlobalExportModuleInfo(
-                id: "reminders",
-                title: "待办清单",
-                itemCount: 0,
-                unit: "项待办",
-                directory: "04-待办清单",
-                files: [],
-                note: reminders.authorized ? "当前没有提醒事项" : "未授权提醒事项，已跳过"
-            ))
-        } else {
-            let payload = ReminderExportPayload(
-                formatVersion: formatVersion,
-                exportedAt: exportedAt,
-                items: reminders.rows
-            )
-            if let data = try? GlobalDataExporter.encodeJSON(payload) {
-                files.append(GlobalExportFile(
-                    archivePath: "04-待办清单/待办清单.json",
-                    data: data, sourceURL: nil, compress: true
-                ))
-                files.append(GlobalExportFile(
-                    archivePath: "04-待办清单/待办清单.csv",
-                    data: GlobalCSV.reminders(reminders.rows),
-                    sourceURL: nil, compress: true
-                ))
-                let pending = reminders.rows.filter { !$0.isCompleted }.count
-                modules.append(GlobalExportModuleInfo(
-                    id: "reminders",
-                    title: "待办清单",
-                    itemCount: reminders.rows.count,
-                    unit: "项待办",
-                    directory: "04-待办清单",
-                    files: ["待办清单.json", "待办清单.csv"],
-                    note: "未完成 \(pending) 项 · 已完成 \(reminders.rows.count - pending) 项"
-                ))
-            }
-        }
-
-        // 5. 说明文件
+        // 4. 说明文件
         let readme = GlobalCSV.readme(modules: modules, exportedAt: exportedAt)
         files.append(GlobalExportFile(
             archivePath: "导出说明.md",
@@ -341,61 +281,6 @@ enum GlobalDataExporter {
         return size
     }
 
-    private static func fetchAllReminders() async -> (rows: [ReminderExportRow], authorized: Bool) {
-        let status = RemindersStore.authorizationStatus
-        guard status == .fullAccess || status == .writeOnly else { return ([], false) }
-
-        let store = EKEventStore()
-        let calendars = store.calendars(for: .reminder)
-        guard !calendars.isEmpty else { return ([], true) }
-
-        let predicate = store.predicateForReminders(in: calendars)
-        let reminders: [EKReminder] = await withCheckedContinuation { continuation in
-            store.fetchReminders(matching: predicate) { items in
-                continuation.resume(returning: items ?? [])
-            }
-        }
-
-        let calendar = Calendar(identifier: .gregorian)
-        let rows: [ReminderExportRow] = reminders.compactMap { reminder in
-            let listName = reminder.calendar?.title ?? "未命名分类"
-            let dueDate = Self.resolveDueDate(reminder.dueDateComponents, calendar: calendar)
-            let hasDueTime = reminder.dueDateComponents?.hour != nil
-            let notes = reminder.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return ReminderExportRow(
-                listName: listName.isEmpty ? "未命名分类" : listName,
-                title: reminder.title ?? "",
-                notes: notes,
-                dueDate: dueDate,
-                hasDueTime: hasDueTime,
-                isCompleted: reminder.isCompleted,
-                completionDate: reminder.completionDate,
-                priority: reminder.priority,
-                recurrence: RecurrenceEvaluator.summaryLabel(for: reminder.recurrenceRules)
-            )
-        }
-
-        let sorted = rows.sorted { lhs, rhs in
-            if lhs.listName != rhs.listName { return lhs.listName < rhs.listName }
-            if let left = lhs.dueDate, let right = rhs.dueDate {
-                if left != right { return left < right }
-            } else if lhs.dueDate != nil {
-                return true
-            } else if rhs.dueDate != nil {
-                return false
-            }
-            return lhs.title < rhs.title
-        }
-        return (sorted, true)
-    }
-
-    private static func resolveDueDate(_ comps: DateComponents?, calendar: Calendar) -> Date? {
-        guard let comps else { return nil }
-        if comps.hour == nil, let year = comps.year, let month = comps.month, let day = comps.day {
-            return calendar.date(from: DateComponents(year: year, month: month, day: day))
-        }
-        return comps.date ?? calendar.date(from: comps)
-    }
 }
 
 // MARK: - CSV / Markdown 拼装
@@ -529,35 +414,6 @@ enum GlobalCSV {
         return sheet(rows)
     }
 
-    // MARK: 待办
-
-    static func reminders(_ items: [ReminderExportRow]) -> Data {
-        var rows: [[String]] = [[
-            "分类", "标题", "备注", "截止时间", "是否完成", "完成时间", "优先级", "重复规则"
-        ]]
-        for item in items {
-            let due: String
-            if let date = item.dueDate {
-                due = item.hasDueTime
-                    ? dateTimeFormatter.string(from: date)
-                    : dateFormatter.string(from: date)
-            } else {
-                due = ""
-            }
-            rows.append([
-                item.listName,
-                item.title,
-                item.notes,
-                due,
-                item.isCompleted ? "已完成" : "未完成",
-                item.completionDate.map { dateTimeFormatter.string(from: $0) } ?? "",
-                item.priority == 0 ? "无" : "\(item.priority)",
-                item.recurrence ?? ""
-            ])
-        }
-        return sheet(rows)
-    }
-
     // MARK: 语音备忘
 
     static func voiceMemoMarkdown(_ memo: VoiceMemoRecord) -> String {
@@ -644,7 +500,7 @@ enum GlobalCSV {
         lines.append("")
         lines.append("- `01-宠物进食/宠物进食备份.json`：可在「宠物进食 → 导出与备份」中选择「从文件选择 JSON 备份恢复」。")
         lines.append("- `02-宠物病史/宠物病史备份.json`：可在「宠物病史 → 备份」中选择导入恢复（不含图片与 PDF，附件在同目录 attachments/ 下）。")
-        lines.append("- 语音备忘与待办清单可在「今日待办 → ⋯ → 全量数据导出/导入 → 从压缩包恢复」中回导。")
+        lines.append("- 语音备忘可在「今日待办 → ⋯ → 全量数据导出/导入 → 从压缩包恢复」中回导。")
         lines.append("- CSV 文件带 UTF-8 BOM，可直接用 Excel / Numbers 打开。")
         return lines.joined(separator: "\n")
     }
@@ -695,7 +551,6 @@ struct GlobalDataExportSheet: View {
     @State private var showingImport = false
     @State private var statusMessage: String?
     @State private var statusIsError = false
-    @State private var reminderDetail: String = "统计中…"
 
     private var estimatedAttachmentText: String {
         medicalStore.attachmentsStorageSummary().sizeDescription
@@ -728,17 +583,10 @@ struct GlobalDataExportSheet: View {
                         detail: "\(voiceMemoStore.memos.count) 条备忘 · \(voiceMemoStore.storageSizeDescription())",
                         files: includeVoiceAudio ? "索引 JSON + 转写文本 + 音频" : "索引 JSON + 转写文本"
                     )
-                    moduleRow(
-                        icon: "checklist",
-                        tint: Color(hex: "#F59E0B"),
-                        title: "待办清单",
-                        detail: reminderDetail,
-                        files: "待办清单 JSON + CSV"
-                    )
                 } header: {
                     Text("将打包的模块")
                 } footer: {
-                    Text("一次生成一个 .zip，内含 4 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
+                    Text("一次生成一个 .zip，内含 3 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
                 }
 
                 Section {
@@ -824,7 +672,7 @@ struct GlobalDataExportSheet: View {
                 } header: {
                     Text("导入")
                 } footer: {
-                    Text("从之前导出的 .zip 恢复进食、病史、语音与待办。")
+                    Text("从之前导出的 .zip 恢复进食、病史与语音。")
                 }
 
                 if let statusMessage {
@@ -844,9 +692,6 @@ struct GlobalDataExportSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
-            }
-            .task {
-                reminderDetail = await loadReminderDetail()
             }
             .fileExporter(
                 isPresented: $showingExporter,
@@ -894,16 +739,6 @@ struct GlobalDataExportSheet: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 2)
-    }
-
-    private func loadReminderDetail() async -> String {
-        let status = RemindersStore.authorizationStatus
-        guard status == .fullAccess || status == .writeOnly else {
-            return "未授权提醒事项，将跳过"
-        }
-        let groups = try? await RemindersStore.fetchTodayGroups(includeEmpty: true)
-        let todayCount = groups?.reduce(0) { $0 + $1.pending.count + $1.completed.count } ?? 0
-        return "今日 \(todayCount) 项 · 导出含全部提醒事项"
     }
 
     @MainActor

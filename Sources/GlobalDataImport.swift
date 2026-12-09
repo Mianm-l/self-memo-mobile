@@ -1,22 +1,18 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import EventKit
 
 // MARK: - 全量导入：解析结果
 
 enum GlobalImportError: LocalizedError {
     case invalidArchive
     case noSupportedData
-    case remindersAccessDenied
 
     var errorDescription: String? {
         switch self {
         case .invalidArchive:
             return "无法读取该压缩包，请选择本 App 导出的全量数据 .zip。"
         case .noSupportedData:
-            return "压缩包内没有找到可恢复的模块数据（进食 / 病史 / 语音 / 待办）。"
-        case .remindersAccessDenied:
-            return "未获得提醒事项权限，待办清单未能写回系统。"
+            return "压缩包内没有找到可恢复的模块数据（进食 / 病史 / 语音）。"
         }
     }
 }
@@ -28,7 +24,6 @@ struct GlobalImportCandidate {
     let feedingData: Data?
     let medicalData: Data?
     let voiceData: Data?
-    let remindersData: Data?
     let medicalAttachmentRelativePaths: Set<String>
     let voiceAudioCount: Int
 
@@ -51,7 +46,6 @@ enum GlobalImportParser {
             var feedingData: Data?
             var medicalData: Data?
             var voiceData: Data?
-            var remindersData: Data?
             var medicalPaths = Set<String>()
             var voiceAudioCount = 0
 
@@ -77,8 +71,6 @@ enum GlobalImportParser {
                     medicalData = data
                 case "语音备忘索引.json":
                     voiceData = data
-                case "待办清单.json":
-                    remindersData = data
                 default:
                     break
                 }
@@ -111,7 +103,7 @@ enum GlobalImportParser {
                 }
             }
 
-            guard feedingData != nil || medicalData != nil || voiceData != nil || remindersData != nil else {
+            guard feedingData != nil || medicalData != nil || voiceData != nil else {
                 try fm.removeItem(at: staging)
                 throw GlobalImportError.noSupportedData
             }
@@ -123,7 +115,6 @@ enum GlobalImportParser {
                 feedingData: feedingData,
                 medicalData: medicalData,
                 voiceData: voiceData,
-                remindersData: remindersData,
                 medicalAttachmentRelativePaths: medicalPaths,
                 voiceAudioCount: voiceAudioCount
             )
@@ -203,114 +194,7 @@ enum GlobalDataImporter {
             }
         }
 
-        // 4. 待办清单（写回系统提醒事项）
-        if let data = candidate.remindersData {
-            do {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                let payload = try decoder.decode(ReminderExportPayload.self, from: data)
-                let result = try await GlobalReminderImporter.apply(payload.items, mode: mode)
-                var text = "待办清单：恢复 \(result.created) 项"
-                if result.removed > 0 { text += " · 覆盖清理 \(result.removed) 项" }
-                if result.skipped > 0 { text += " · 跳过重复 \(result.skipped) 项" }
-                stats.lines.append(text)
-            } catch {
-                stats.lines.append("待办清单：恢复失败（\(error.localizedDescription)）")
-            }
-        }
-
         return stats
-    }
-}
-
-// MARK: - 待办写回系统提醒事项
-
-enum GlobalReminderImporter {
-    struct ImportResult {
-        var created = 0
-        var removed = 0
-        var skipped = 0
-    }
-
-    @MainActor
-    static func apply(_ rows: [ReminderExportRow], mode: BackupImportMode) async throws -> ImportResult {
-        guard await RemindersStore.requestAccess() else {
-            throw GlobalImportError.remindersAccessDenied
-        }
-
-        let store = EKEventStore()
-        var calendarsByList: [String: EKCalendar] = [:]
-        for name in Set(rows.map(\.listName)) {
-            if let found = store.calendars(for: .reminder).first(where: { $0.title == name }) {
-                calendarsByList[name] = found
-            } else {
-                let calendar = EKCalendar(for: .reminder, eventStore: store)
-                calendar.title = name
-                if let source = store.defaultCalendarForNewReminders?.source {
-                    calendar.source = source
-                } else if let source = store.sources.first(where: { $0.sourceType == .local }) {
-                    calendar.source = source
-                }
-                try store.saveCalendar(calendar, commit: false)
-                calendarsByList[name] = calendar
-            }
-        }
-
-        let targetCalendars = Array(calendarsByList.values)
-        let existing: [EKReminder] = await withCheckedContinuation { continuation in
-            store.fetchReminders(matching: store.predicateForReminders(in: targetCalendars)) { items in
-                continuation.resume(returning: items ?? [])
-            }
-        }
-
-        var result = ImportResult()
-        var existingTitles = Set<String>()
-
-        for reminder in existing {
-            guard let listName = reminder.calendar?.title else { continue }
-            let key = "\(listName)\u{1F}\(reminder.title ?? "")"
-            if mode == .replaceAll {
-                try store.remove(reminder, commit: false)
-                result.removed += 1
-            } else {
-                existingTitles.insert(key)
-            }
-        }
-
-        let calendar = Calendar(identifier: .gregorian)
-        for row in rows {
-            guard let targetCalendar = calendarsByList[row.listName] else { continue }
-            let key = "\(row.listName)\u{1F}\(row.title)"
-            if mode == .mergeByID && existingTitles.contains(key) {
-                result.skipped += 1
-                continue
-            }
-
-            let reminder = EKReminder(store: store)
-            reminder.calendar = targetCalendar
-            reminder.title = row.title
-            var notes = row.notes
-            if let recurrence = row.recurrence, !recurrence.isEmpty {
-                notes = notes.isEmpty
-                    ? "原重复规则：\(recurrence)"
-                    : "\(notes)\n原重复规则：\(recurrence)"
-            }
-            reminder.notes = notes
-            reminder.priority = row.priority
-            if let date = row.dueDate {
-                let units: Set<Calendar.Component> = row.hasDueTime
-                    ? [.year, .month, .day, .hour, .minute]
-                    : [.year, .month, .day]
-                reminder.dueDateComponents = calendar.dateComponents(units, from: date)
-            }
-            reminder.isCompleted = row.isCompleted
-            if row.isCompleted { reminder.completionDate = row.completionDate ?? row.dueDate }
-            try store.add(reminder, commit: false)
-            result.created += 1
-        }
-
-        try store.commit()
-        return result
     }
 }
 
@@ -342,8 +226,7 @@ struct GlobalDataImportSheet: View {
         return [
             ModuleRow(title: "宠物进食", available: candidate.feedingData != nil),
             ModuleRow(title: "宠物病史", available: candidate.medicalData != nil),
-            ModuleRow(title: "语音备忘", available: candidate.voiceData != nil),
-            ModuleRow(title: "待办清单", available: candidate.remindersData != nil)
+            ModuleRow(title: "语音备忘", available: candidate.voiceData != nil)
         ]
     }
 
@@ -407,7 +290,7 @@ struct GlobalDataImportSheet: View {
                     } header: {
                         Text("第二步 · 选择恢复方式")
                     } footer: {
-                        Text("全量覆盖会替换对应模块的现有数据；按 ID 合并只追加新条目。待办会写回系统「提醒事项」，重复规则以备注保留。")
+                        Text("全量覆盖会替换对应模块的现有数据；按 ID 合并只追加新条目。")
                     }
                 }
 
@@ -446,7 +329,7 @@ struct GlobalDataImportSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("恢复后无法撤销。全量覆盖会清理待办清单中被恢复分类下的现有提醒事项。")
+                Text("恢复后无法撤销。全量覆盖会替换进食、病史与语音的现有数据。")
             }
             .onDisappear {
                 candidate?.cleanup()
