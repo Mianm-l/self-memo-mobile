@@ -309,7 +309,7 @@ struct HealthBaseline: Codable, Equatable {
     var scratchResetBound: Double { scratchMedian + 1.0 * scratchSigma }
 }
 
-// MARK: - 健康摘要（服务端 /api/v1/pets/{petId}/health-summary 的响应体）
+// MARK: - 健康摘要（由 PetHealthSummaryBuilder 从 BLE 分钟记录本地推导）
 
 struct HealthSummary: Codable, Equatable {
     var petID: UUID
@@ -415,42 +415,5 @@ struct HealthAlert: Codable, Equatable, Identifiable {
         self.message = message
         self.createdAt = createdAt
         self.isRead = isRead
-    }
-}
-
-// MARK: - BLE 配网下发载荷
-
-/// 通过 GATT 特征值下发给项圈的 JSON。项圈侧按字段名解析后写入 NVS
-struct CollarProvisioningRequest: Codable {
-    var deviceID: String
-    var petID: String
-    var ssid: String
-    var password: String
-    var serverURL: String
-    var token: String
-    var uploadIntervalMinutes: Int
-
-    init(
-        deviceID: String,
-        petID: UUID,
-        ssid: String,
-        password: String,
-        serverURL: String,
-        token: String,
-        uploadIntervalMinutes: Int = 120
-    ) {
-        self.deviceID = deviceID
-        self.petID = petID.uuidString
-        self.ssid = ssid
-        self.password = password
-        self.serverURL = serverURL
-        self.token = token
-        self.uploadIntervalMinutes = uploadIntervalMinutes
-    }
-
-    func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(self)
     }
 }

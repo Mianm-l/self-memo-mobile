@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// 项圈绑定 / 重新配对引导页：先让用户把项圈按进配网模式，再通过 BLE 下发 Wi-Fi 与服务器配置
+/// 项圈绑定页：搜索 → 连接 → 选宠物 → 完成绑定。
+///
+/// 没有 Wi-Fi 表单了：数据走 BLE 直连，项圈不需要联网，
+/// 所以「配网」这一步整个消失，用户只要确认是哪一个项圈即可。
 struct CollarBindingSheet: View {
 
     @ObservedObject var store: PetHealthStore
@@ -10,26 +13,19 @@ struct CollarBindingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var ble = CollarBLEClient()
 
-    @State private var ssid: String = ""
-    @State private var password: String = ""
-    @State private var serverAddress: String = ""
     @State private var targetPetID: UUID?
-    @State private var showingPassword = false
     @State private var didComplete = false
 
     private static let cobaltBlue = Color(hex: "#2563EB")
     private static let mintGreen = Color(hex: "#10B981")
 
-    private var canSend: Bool {
-        !ssid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && targetPetID != nil
-            && isReady
-    }
-
     private var isReady: Bool {
         if case .ready = ble.phase { return true }
         return false
+    }
+
+    private var canBind: Bool {
+        isReady && targetPetID != nil && !didComplete
     }
 
     var body: some View {
@@ -38,8 +34,8 @@ struct CollarBindingSheet: View {
                 VStack(spacing: 14) {
                     stepGuideCard
                     scanCard
-                    if isReady || ble.phase == .sending || didComplete {
-                        wifiFormCard
+                    if isReady || didComplete {
+                        bindFormCard
                     }
                     if didComplete {
                         successCard
@@ -56,22 +52,16 @@ struct CollarBindingSheet: View {
                     Button("关闭") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("下发配置") { sendProvisioning() }
+                    Button("完成绑定") { bindNow() }
                         .fontWeight(.semibold)
-                        .disabled(!canSend)
+                        .disabled(!canBind)
                 }
             }
             .onAppear {
-                serverAddress = store.serverAddress
                 targetPetID = pet.id
             }
             .onDisappear {
                 ble.reset()
-            }
-            .onChange(of: ble.phase) { _, newPhase in
-                if case .finished = newPhase {
-                    finishBinding()
-                }
             }
         }
     }
@@ -80,22 +70,22 @@ struct CollarBindingSheet: View {
 
     private var stepGuideCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("让项圈进入配网模式")
+            Text("把项圈连上手机")
                 .font(.subheadline.weight(.bold))
 
             VStack(alignment: .leading, spacing: 8) {
-                guideRow(index: 1, text: "长按项圈按键满 6 秒，不要松手等指示灯变化")
-                guideRow(index: 2, text: "指示灯开始 1Hz 闪烁，表示已清除旧 Wi-Fi 并进入广播")
-                guideRow(index: 3, text: "点击下方「开始搜索」，选择 PetCollar-XXXX 完成连接")
+                guideRow(index: 1, text: "短按项圈按键开机，指示灯慢闪表示正在广播")
+                guideRow(index: 2, text: "点击下方「开始搜索」，选择 PetCollar-XXXX")
+                guideRow(index: 3, text: "连上后自动校时，然后选宠物点「完成绑定」")
             }
 
             Divider()
 
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: "info.circle.fill")
                     .font(.system(size: 10))
-                    .foregroundStyle(Color(hex: "#F59E0B"))
-                Text("项圈只支持 2.4GHz Wi-Fi。若路由器开了双频合一，建议单独开一个 2.4G SSID，否则会连不上。")
+                    .foregroundStyle(Self.cobaltBlue)
+                Text("项圈不联网，数据只在手机靠近时通过蓝牙传过来。距离保持在 5 米内，中间不要隔墙。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -177,84 +167,57 @@ struct CollarBindingSheet: View {
                     .buttonStyle(.plain)
                 }
             }
-        }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
 
-    // MARK: - Wi-Fi 表单
-
-    private var wifiFormCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("写入家庭网络")
-                .font(.subheadline.weight(.bold))
-
-            VStack(spacing: 10) {
-                labeledField(title: "Wi-Fi 名称") {
-                    TextField("2.4G SSID", text: $ssid)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
+            if let info = ble.deviceInfo {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("固件 \(info.firmware) · 电量 \(batteryText(info.batteryMilliVolt))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("设备缓冲 \(info.unsynced) 条待同步")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-
-                labeledField(title: "Wi-Fi 密码") {
-                    HStack(spacing: 8) {
-                        Group {
-                            if showingPassword {
-                                TextField("密码", text: $password)
-                            } else {
-                                SecureField("密码", text: $password)
-                            }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-
-                        Button {
-                            showingPassword.toggle()
-                        } label: {
-                            Image(systemName: showingPassword ? "eye.slash" : "eye")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                labeledField(title: "服务器地址") {
-                    TextField("http://192.168.1.10:8080", text: $serverAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .multilineTextAlignment(.trailing)
-                }
-
-                HStack {
-                    Text("绑定宠物")
-                    Spacer()
-                    Picker("", selection: Binding(
-                        get: { targetPetID ?? pet.id },
-                        set: { targetPetID = $0 }
-                    )) {
-                        ForEach(allPets) { item in
-                            Text("\(item.species.emoji) \(item.name)").tag(item.id)
-                        }
-                    }
-                    .labelsHidden()
-                }
-                .font(.subheadline)
             }
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private func labeledField<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack {
-            Text(title)
-                .font(.subheadline)
-                .frame(width: 88, alignment: .leading)
-            content()
+    private func batteryText(_ millivolt: Int) -> String {
+        guard millivolt > 0 else { return "--" }
+        return String(format: "%.2fV", Double(millivolt) / 1000.0)
+    }
+
+    // MARK: - 绑定表单
+
+    private var bindFormCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("这只项圈戴在谁身上")
+                .font(.subheadline.weight(.bold))
+
+            HStack {
+                Text("绑定宠物")
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { targetPetID ?? pet.id },
+                    set: { targetPetID = $0 }
+                )) {
+                    ForEach(allPets) { item in
+                        Text("\(item.species.emoji) \(item.name)").tag(item.id)
+                    }
+                }
+                .labelsHidden()
+            }
+            .font(.subheadline)
+
+            Text("绑定后每次打开健康页会自动同步一次，也可以随时点右上角刷新手动拉取。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var successCard: some View {
@@ -264,7 +227,7 @@ struct CollarBindingSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("绑定完成")
                     .font(.subheadline.weight(.semibold))
-                Text("项圈正在重启并尝试联网，首次上报通常在 2 分钟内到达。")
+                Text("项圈已连上，之后每次靠近手机都会自动同步。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -281,31 +244,13 @@ struct CollarBindingSheet: View {
 
     // MARK: - 动作
 
-    private func sendProvisioning() {
+    private func bindNow() {
         guard let targetPetID else { return }
-        let deviceID = ble.connectedName ?? "PetCollar-UNKNOWN"
-
-        store.serverAddress = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let request = CollarProvisioningRequest(
-            deviceID: deviceID,
-            petID: targetPetID,
-            ssid: ssid.trimmingCharacters(in: .whitespacesAndNewlines),
-            password: password,
-            serverURL: serverAddress.trimmingCharacters(in: .whitespacesAndNewlines),
-            token: store.accessToken
-        )
-        ble.sendProvisioning(request)
-    }
-
-    private func finishBinding() {
-        guard let targetPetID else { return }
-        let deviceID = ble.connectedName ?? "PetCollar-UNKNOWN"
+        let deviceID = ble.connectedName ?? ble.deviceInfo?.name ?? "PetCollar-UNKNOWN"
         store.bind(deviceID: deviceID, to: targetPetID, displayName: deviceID)
         store.persistSettings()
         didComplete = true
         // 绑定成功是请求通知权限的自然时机，用户此刻对「异常提醒」有明确预期
         PetHealthPushBridge.shared.requestAuthorization()
-        store.refresh(petID: targetPetID)
     }
 }

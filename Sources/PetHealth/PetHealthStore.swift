@@ -1,11 +1,13 @@
 import Foundation
 import SwiftUI
+import Combine
 import WidgetKit
 
-/// 项圈健康数据本地缓存与服务端中转层客户端。
+/// 项圈健康数据仓库：BLE 直连拉取 → 本地分钟记录 → 派生统计与告警。
 ///
 /// 设计要点：
-/// - 服务端算基线、App 端只做展示与兜底复算；断网时用本地缓存的 14 天序列自算基线，保证图表可用。
+/// - 数据源只有一个：BLE 拉到的 12 字节分钟记录。分段、日聚合、基线、当日 KPI 全部本地推导，
+///   不依赖服务端，也就不存在「服务端算法与本地算法不一致」的漂移。
 /// - 告警按「同宠同类型 24h 冷却 + 迟滞回退」去重，避免阈值附近反复推送。
 /// - 首次启动无设备时进入演示模式，界面不空转；顶部常驻「演示数据」标识，接入真机后自动关闭。
 final class PetHealthStore: ObservableObject {
@@ -16,9 +18,9 @@ final class PetHealthStore: ObservableObject {
         var devices: [CollarDevice]
         var summaries: [HealthSummary]
         var alerts: [HealthAlert]
-        var serverAddress: String
-        var accessToken: String
         var demoMode: Bool
+        /// 按 petID 分桶的分钟记录。旧缓存没有这个字段，解码为 nil
+        var minuteRecords: [String: [CollarMinuteRecord]]?
     }
 
     enum SyncState: Equatable {
@@ -35,28 +37,25 @@ final class PetHealthStore: ObservableObject {
     @Published private(set) var devices: [CollarDevice] = []
     @Published private(set) var summaries: [HealthSummary] = []
     @Published private(set) var alerts: [HealthAlert] = []
-    @Published var serverAddress: String = ""
-    @Published var accessToken: String = ""
     @Published var demoMode: Bool = false
     @Published private(set) var syncState: SyncState = .idle
     @Published var lastErrorMessage: String?
 
+    /// BLE 同步客户端。前台按需连接，拉完即断
+    let syncClient = CollarBLEClient()
+
+    private var minuteRecords: [String: [CollarMinuteRecord]] = [:]
+    private var cancellables = Set<AnyCancellable>()
     private var lastLoadedFileModDate: Date?
-
-    private static let iso8601: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-
-    private static let iso8601Plain: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
 
     init() {
         load()
+        // 把 BLE 客户端的状态变化转发给界面，同步进度才能实时刷新
+        syncClient.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: - 查询
@@ -110,6 +109,7 @@ final class PetHealthStore: ObservableObject {
     func unbind(petID: UUID) {
         devices.removeAll { $0.petID == petID }
         summaries.removeAll { $0.petID == petID }
+        minuteRecords.removeValue(forKey: petID.uuidString)
         save()
     }
 
@@ -122,9 +122,12 @@ final class PetHealthStore: ObservableObject {
         if changed { save() }
     }
 
-    // MARK: - 拉取数据
+    // MARK: - 同步（BLE）
 
-    /// 拉取指定宠物的聚合数据。演示模式直接生成本地数据，不访问网络。
+    /// 同步指定宠物的项圈数据。演示模式直接生成本地数据，不碰蓝牙。
+    ///
+    /// 流程：扫描 `PetCollar-XXXX` → 连接 → 校时 → `SYNC` → 收二进制帧 → `CLEAR` → 断开。
+    /// 失败不清空已有缓存，界面继续展示上次的数据，只把错误挂在 syncState 上。
     func refresh(petID: UUID) {
         if demoMode {
             applyDemo(petID: petID)
@@ -136,86 +139,79 @@ final class PetHealthStore: ObservableObject {
             return
         }
 
-        guard let url = summaryURL(petID: petID) else {
-            syncState = .failed("服务器地址无效，请在设置中填写完整地址")
+        guard !syncState.isBusy else { return }
+        syncState = .loading
+
+        syncClient.syncSession { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let payload):
+                self.applySync(payload, petID: petID)
+                self.syncState = .success(Date())
+                self.lastErrorMessage = nil
+            case .failure(let error):
+                let message = error.localizedDescription
+                self.syncState = .failed(message)
+                self.lastErrorMessage = message
+            }
+        }
+    }
+
+    /// 界面用的同步进度文案，来自 BLE 客户端当前阶段
+    var syncStatusText: String { syncClient.phase.text }
+
+    var connectedCollarName: String? { syncClient.connectedName }
+
+    private func applySync(_ result: CollarSyncResult, petID: UUID) {
+        let key = petID.uuidString
+        let incoming = PetHealthSummaryBuilder.minutes(from: result)
+
+        let merged = PetHealthSummaryBuilder.merge(
+            existing: minuteRecords[key] ?? [],
+            incoming: incoming
+        )
+
+        // 项圈刚开机还没攒满一分钟：只更新设备状态，不拿空摘要覆盖已有曲线
+        guard !merged.isEmpty else {
+            if let index = devices.firstIndex(where: { $0.petID == petID }) {
+                devices[index].lastSeen = Date()
+                if let info = result.info, info.batteryMilliVolt > 0 {
+                    devices[index].batteryMilliVolt = info.batteryMilliVolt
+                }
+                if let info = result.info, !info.firmware.isEmpty {
+                    devices[index].firmwareVersion = info.firmware
+                }
+                if devices[index].powerState == .unknown {
+                    devices[index].powerState = .on
+                }
+            }
+            save()
             return
         }
 
-        syncState = .loading
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 12
-        if !accessToken.isEmpty {
-            request.setValue(accessToken, forHTTPHeaderField: "X-Device-Token")
+        minuteRecords[key] = merged
+
+        var battery: Int?
+        if let info = result.info, info.batteryMilliVolt > 0 {
+            battery = info.batteryMilliVolt
         }
 
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            guard let self else { return }
+        let summary = PetHealthSummaryBuilder.summary(
+            petID: petID,
+            minutes: merged,
+            batteryMilliVolt: battery
+        )
+        apply(summary)
 
-            if let error {
-                DispatchQueue.main.async {
-                    self.syncState = .failed(error.localizedDescription)
-                    self.lastErrorMessage = error.localizedDescription
-                }
-                return
-            }
-
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                DispatchQueue.main.async {
-                    self.syncState = .failed("服务端返回 \(http.statusCode)")
-                }
-                return
-            }
-
-            guard let data else {
-                DispatchQueue.main.async { self.syncState = .failed("响应为空") }
-                return
-            }
-
-            guard let summary = Self.decodeSummary(data, petID: petID) else {
-                DispatchQueue.main.async { self.syncState = .failed("响应格式无法解析") }
-                return
-            }
-
-            DispatchQueue.main.async {
-                self.apply(summary)
-                self.syncState = .success(Date())
-            }
-        }.resume()
+        if let info = result.info, let index = devices.firstIndex(where: { $0.petID == petID }) {
+            if !info.firmware.isEmpty { devices[index].firmwareVersion = info.firmware }
+        }
+        save()
     }
 
-    private func summaryURL(petID: UUID) -> URL? {
-        let trimmed = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        var base = trimmed
-        if !base.lowercased().hasPrefix("http") {
-            base = "http://" + base
-        }
-        while base.hasSuffix("/") { base.removeLast() }
-        return URL(string: "\(base)/api/v1/pets/\(petID.uuidString)/health-summary?days=14")
-    }
-
-    private static func decodeSummary(_ data: Data, petID: UUID) -> HealthSummary? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let container = try decoder.singleValueContainer()
-            let text = try container.decode(String.self)
-            if let date = iso8601.date(from: text) { return date }
-            if let date = iso8601Plain.date(from: text) { return date }
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "无法解析时间：\(text)"
-            )
-        }
-        if let summary = try? decoder.decode(HealthSummary.self, from: data) {
-            return summary
-        }
-        // 兼容服务端只返回 { "summary": {...} } 包一层的写法
-        struct Envelope: Codable { var summary: HealthSummary }
-        if let envelope = try? decoder.decode(Envelope.self, from: data) {
-            return envelope.summary
-        }
-        return nil
+    /// 已缓存的分钟记录，供设置页展示「本机存了多少」
+    func minuteRecordCount(for petID: UUID) -> Int {
+        minuteRecords[petID.uuidString]?.count ?? 0
     }
 
     private func apply(_ summary: HealthSummary) {
@@ -247,8 +243,8 @@ final class PetHealthStore: ObservableObject {
 
     // MARK: - 基线（本地兜底复算）
 
-    /// 服务端老版本不返回 daily.sleepMinutes / activityMinutes 时，用当天分段补齐「今天」，
-    /// 历史天没有原始数据就留空，不拿随机值或均值伪造趋势
+    /// 当天分段有数据、但日聚合桶里睡眠/活动为 0 时，用分段补齐，
+    /// 避免「今日有分段、14 天趋势却缺这一天」的视觉断层
     private static func backfillDailyTotals(_ summary: inout HealthSummary) {
         guard !summary.daily.isEmpty, !summary.segments.isEmpty else { return }
         let calendar = Calendar.current
@@ -337,7 +333,7 @@ final class PetHealthStore: ObservableObject {
                 enqueueAlert(
                     petID: petID,
                     kind: .deviceOffline,
-                    message: "项圈超过 8 小时没有上报，且未收到关机包。请检查佩戴与电量。"
+                    message: "项圈超过 8 小时没有同步，且未收到关机包。请把手机靠近项圈同步一次，或检查佩戴与电量。"
                 )
             }
             if state == .lowBattery {
@@ -417,9 +413,8 @@ final class PetHealthStore: ObservableObject {
         self.devices = payload.devices
         self.summaries = payload.summaries
         self.alerts = payload.alerts
-        self.serverAddress = payload.serverAddress
-        self.accessToken = payload.accessToken
         self.demoMode = payload.demoMode
+        self.minuteRecords = payload.minuteRecords ?? [:]
         self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
@@ -429,9 +424,8 @@ final class PetHealthStore: ObservableObject {
             devices: devices,
             summaries: summaries,
             alerts: alerts,
-            serverAddress: serverAddress,
-            accessToken: accessToken,
-            demoMode: demoMode
+            demoMode: demoMode,
+            minuteRecords: minuteRecords
         )
         guard let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: url, options: .atomic)

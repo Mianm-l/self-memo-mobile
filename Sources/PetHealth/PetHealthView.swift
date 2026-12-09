@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 宠物健康监测主视图：项圈状态、24 小时行为时间轴、14 天抓挠基线、异常告警。
-/// 数据全部来自 PetHealthStore（服务端中转 + 本地缓存），无设备时走演示模式。
+/// 数据全部来自 PetHealthStore（BLE 直连项圈 + 本地分钟记录），无设备时走演示模式。
 struct PetHealthView: View {
 
     @ObservedObject var feedingStore: PetFeedingStore
@@ -355,7 +355,7 @@ struct PetHealthView: View {
                     .fill(Color(uiColor: .tertiarySystemFill))
                     .frame(height: 90)
                     .overlay(
-                        Text("服务端暂未返回历史睡眠时长")
+                        Text("项圈记录不足 2 天，趋势图还没法画")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     )

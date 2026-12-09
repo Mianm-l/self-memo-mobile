@@ -1,33 +1,47 @@
 import SwiftUI
 
-/// 健康监测设置：服务器地址、演示模式、通知权限、已绑定设备管理
+/// 健康监测设置：同步状态、演示模式、通知权限、已绑定设备管理
 struct PetHealthSettingsSheet: View {
 
     @ObservedObject var store: PetHealthStore
     var pets: [PetProfile]
 
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var pushBridge = PetHealthPushBridge.shared
 
-    @State private var draftServerAddress: String = ""
-    @State private var draftToken: String = ""
+    @ObservedObject private var pushBridge = PetHealthPushBridge.shared
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("http://192.168.1.10:8080", text: $draftServerAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
+                    HStack {
+                        Text("蓝牙状态")
+                        Spacer()
+                        Text(store.syncStatusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
 
-                    TextField("设备令牌（可选）", text: $draftToken)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    if case .success(let date) = store.syncState {
+                        HStack {
+                            Text("上次同步")
+                            Spacer()
+                            Text(Self.timeFormatter.string(from: date))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if case .failed(let message) = store.syncState {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(Color(hex: "#EF4444"))
+                    }
                 } header: {
-                    Text("服务端")
+                    Text("同步")
                 } footer: {
-                    Text("指向你的轻量服务端（NAS Docker 或云端单机）。局域网内可用明文 HTTP，外网访问建议走 Cloudflare Tunnel 或 Tailscale，避免自签证书在项圈侧校验失败。")
+                    Text("项圈不联网。打开健康页时 App 会主动连一次，把设备里攒的分钟记录拉到手机上；拉完立刻断开，不维持连接。")
                 }
 
                 Section {
@@ -56,17 +70,10 @@ struct PetHealthSettingsSheet: View {
                             pushBridge.requestAuthorization()
                         }
                     }
-                    HStack {
-                        Text("APNs Token")
-                        Spacer()
-                        Text(pushBridge.deviceTokenHex.isEmpty ? "未获取" : String(pushBridge.deviceTokenHex.prefix(12)) + "…")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
                 } header: {
-                    Text("远程告警")
+                    Text("异常提醒")
                 } footer: {
-                    Text("需要把设备 Token 上报给服务端，服务端才能通过 APNs 推送锁屏提醒。未拿到 Token 时，App 仍会在本机弹出本地通知。")
+                    Text("没有服务端，所以提醒只能在本机弹：App 在前台或刚同步完时会立即提示，App 完全退出时收不到推送。")
                 }
 
                 Section {
@@ -87,6 +94,11 @@ struct PetHealthSettingsSheet: View {
                                 Text("\(device.id) · 固件 \(device.firmwareVersion) · \(device.batteryText)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                if let petID = device.petID {
+                                    Text("本机缓存 \(store.minuteRecordCount(for: petID)) 分钟记录（约 \(store.minuteRecordCount(for: petID) / 60) 小时）")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                             .padding(.vertical, 2)
                         }
@@ -101,15 +113,16 @@ struct PetHealthSettingsSheet: View {
                 } header: {
                     Text("已绑定设备")
                 } footer: {
-                    Text("左滑可解绑。解绑只清除本机记录，项圈需要长按 6 秒重新配对才会更换 Wi-Fi。")
+                    Text("左滑可解绑。解绑只清除本机记录，项圈里的数据不受影响，重新绑定后能再拉回来。")
                 }
 
                 Section {
                     infoRow("BLE 服务", "FFE0")
-                    infoRow("配网特征", "FFE1（写入）")
-                    infoRow("状态特征", "FFE2（通知）")
-                    infoRow("上报接口", "POST /api/v1/collar/telemetry")
-                    infoRow("查询接口", "GET /api/v1/pets/{petId}/health-summary")
+                    infoRow("命令特征", "FFE1（写入文本）")
+                    infoRow("状态特征", "FFE2（通知文本）")
+                    infoRow("数据特征", "FFE3（通知二进制）")
+                    infoRow("帧格式", "[0xA5][seq:2][n:1][rec×n]")
+                    infoRow("记录长度", "12 字节 / 分钟")
                 } header: {
                     Text("协议对照")
                 }
@@ -120,22 +133,15 @@ struct PetHealthSettingsSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("关闭") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
-                        store.serverAddress = draftServerAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-                        store.accessToken = draftToken.trimmingCharacters(in: .whitespacesAndNewlines)
-                        store.persistSettings()
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                }
-            }
-            .onAppear {
-                draftServerAddress = store.serverAddress
-                draftToken = store.accessToken
             }
         }
     }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm:ss"
+        return formatter
+    }()
 
     private func petName(for petID: UUID?) -> String {
         guard let petID, let pet = pets.first(where: { $0.id == petID }) else {
