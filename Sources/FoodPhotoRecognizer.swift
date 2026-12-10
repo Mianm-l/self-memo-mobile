@@ -992,7 +992,7 @@ enum FoodPhotoRecognizer {
                     depth += 1
                 } else if char == "}" {
                     depth -= 1
-                    if depth == 0 { return start...index }
+                    if depth == 0 { return start..<text.index(after: index) }
                 }
             }
             index = text.index(after: index)
