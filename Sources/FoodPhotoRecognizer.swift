@@ -798,14 +798,13 @@ enum FoodPhotoRecognizer {
                     ]
                 ]
             ],
-            "temperature": 0.2,
-            "max_tokens": 1200
+            "temperature": 0.2
         ]
 
         let payload = try JSONSerialization.data(withJSONObject: body)
         var request = URLRequest(url: endpointURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 35
+        request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = payload
@@ -822,14 +821,14 @@ enum FoodPhotoRecognizer {
         let contentText = try extractAssistantMessageContent(from: data)
         let parsed = try parseVisionPayload(from: contentText)
 
-        let scaleReading = parsed.scaleReadingGrams?.value
+        let scaleReading = parsed.scaleReadingGrams
         var recognizedItems: [RecognizedFoodItem] = parsed.items.compactMap { rawItem in
-            let cleanName = rawItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanName = (rawItem.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanName.isEmpty else { return nil }
 
-            let resolvedGrams = Swift.max(0.5, rawItem.grams?.value ?? scaleReading ?? 30.0)
-            var resolvedKcalPer100g = rawItem.kcalPer100g?.value ?? 0
-            if resolvedKcalPer100g <= 0, let totalKcal = rawItem.totalKcal?.value, totalKcal > 0 {
+            let resolvedGrams = Swift.max(0.5, rawItem.grams ?? scaleReading ?? 30.0)
+            var resolvedKcalPer100g = rawItem.kcalPer100g ?? 0
+            if resolvedKcalPer100g <= 0, let totalKcal = rawItem.totalKcal, totalKcal > 0 {
                 resolvedKcalPer100g = totalKcal / resolvedGrams * 100.0
             }
 
@@ -838,10 +837,10 @@ enum FoodPhotoRecognizer {
                 category: mapCategory(rawItem.category),
                 grams: resolvedGrams,
                 kcalPer100g: Swift.max(0, resolvedKcalPer100g),
-                proteinPct: Swift.max(0, rawItem.proteinPct?.value ?? 0),
-                fatPct: Swift.max(0, rawItem.fatPct?.value ?? 0),
-                carbPct: Swift.max(0, rawItem.carbPct?.value ?? 0),
-                confidenceLabel: rawItem.confidence?.isEmpty == false ? (rawItem.confidence ?? "视觉模型") : "视觉模型",
+                proteinPct: Swift.max(0, rawItem.proteinPct ?? 0),
+                fatPct: Swift.max(0, rawItem.fatPct ?? 0),
+                carbPct: Swift.max(0, rawItem.carbPct ?? 0),
+                confidenceLabel: rawItem.confidence ?? "视觉模型",
                 reason: rawItem.reason ?? "",
                 safetyWarning: nil
             )
@@ -864,15 +863,15 @@ enum FoodPhotoRecognizer {
             ]
         }
 
-        let safety = parsed.petSafetyNote?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let summary = parsed.overallSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safety = parsed.petSafetyNote
+        let summary = parsed.overallSummary
 
         return FoodPhotoRecognitionResult(
             engine: .visionLLM(model: model),
             items: recognizedItems,
             detectedScaleGrams: scaleReading,
-            summaryText: (summary?.isEmpty == false) ? summary! : "已识别 \(recognizedItems.count) 项食物，可微调克重与热量后单次记入",
-            petSafetyWarning: (safety?.isEmpty == false) ? safety : nil,
+            summaryText: summary ?? "已识别 \(recognizedItems.count) 项食物，可微调克重与热量后单次记入",
+            petSafetyWarning: safety,
             fallbackReason: nil,
             alternativeCandidates: FoodCalorieReferenceCatalog.quickSuggestionEntries(),
             rawOCRText: ""
@@ -907,14 +906,23 @@ enum FoodPhotoRecognizer {
             throw NSError(domain: "FoodPhotoRecognizer", code: -3, userInfo: [NSLocalizedDescriptionKey: "模型返回格式不可解析"])
         }
 
-        if let contentString = message["content"] as? String {
+        if let contentString = message["content"] as? String,
+           !contentString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return contentString
         }
         if let contentArray = message["content"] as? [[String: Any]] {
             let texts = contentArray.compactMap { $0["text"] as? String }
-            if !texts.isEmpty {
-                return texts.joined(separator: "\n")
+            let joined = texts.joined(separator: "\n")
+            if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return joined
             }
+        }
+        // 推理模型（如 DeepSeek Flash）思维链可能占满输出预算导致正文为空，此时退回思维链内容里提取 JSON
+        let reasoningText = (message["reasoning_content"] as? String)
+            ?? (message["reasoning"] as? String)
+        if let reasoning = reasoningText,
+           !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return reasoning
         }
         throw NSError(domain: "FoodPhotoRecognizer", code: -4, userInfo: [NSLocalizedDescriptionKey: "模型未返回文本内容"])
     }
@@ -926,19 +934,136 @@ enum FoodPhotoRecognizer {
             .replacingOccurrences(of: "```", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if let start = cleaned.firstIndex(of: "{"),
-           let end = cleaned.lastIndex(of: "}") {
-            cleaned = String(cleaned[start...end])
+        // 思维链未闭合时（如推理中途被截断），只保留 </think> 之后的正文
+        if let closedRange = cleaned.range(of: "</think>") {
+            cleaned = String(cleaned[closedRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        guard let data = cleaned.data(using: .utf8) else {
-            throw NSError(domain: "FoodPhotoRecognizer", code: -5, userInfo: [NSLocalizedDescriptionKey: "识别结果编码无效"])
+        guard let jsonRange = firstJSONObjectRange(in: cleaned), !jsonRange.isEmpty else {
+            throw jsonParseError(raw: rawContent, detail: "未找到 JSON 对象")
         }
-        do {
-            return try JSONDecoder().decode(VisionLLMPayload.self, from: data)
-        } catch {
-            throw NSError(domain: "FoodPhotoRecognizer", code: -6, userInfo: [NSLocalizedDescriptionKey: "模型未返回规范 JSON 数据"])
+        var jsonText = String(cleaned[jsonRange])
+        // 容忍模型常见的尾逗号（如 "a": 1,}）
+        jsonText = jsonText.replacingOccurrences(of: #",\s*([}\]])"#, with: "$1", options: .regularExpression)
+
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any] else {
+            throw jsonParseError(raw: rawContent, detail: "JSON 解析失败")
         }
+
+        let rawItems = (root["items"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+        return VisionLLMPayload(
+            items: rawItems.map { rawItem in
+                VisionLLMItem(
+                    name: flexibleText(rawItem["name"]),
+                    category: flexibleText(rawItem["category"]),
+                    grams: flexibleNumber(rawItem["grams"]),
+                    kcalPer100g: flexibleNumber(rawItem["kcalPer100g"]),
+                    totalKcal: flexibleNumber(rawItem["totalKcal"]),
+                    proteinPct: flexibleNumber(rawItem["proteinPct"]),
+                    fatPct: flexibleNumber(rawItem["fatPct"]),
+                    carbPct: flexibleNumber(rawItem["carbPct"]),
+                    confidence: flexibleText(rawItem["confidence"]),
+                    reason: flexibleText(rawItem["reason"])
+                )
+            },
+            scaleReadingGrams: flexibleNumber(root["scaleReadingGrams"]),
+            overallSummary: flexibleText(root["overallSummary"]),
+            petSafetyNote: flexibleText(root["petSafetyNote"])
+        )
+    }
+
+    /// 括号配平地提取首个完整 JSON 对象（避免 prose 中出现 `}` 时截断）
+    private static func firstJSONObjectRange(in text: String) -> Range<String.Index>? {
+        guard let start = text.firstIndex(of: "{") else { return nil }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var index = start
+        while index < text.endIndex {
+            let char = text[index]
+            if escaped {
+                escaped = false
+            } else if char == "\\" {
+                escaped = true
+            } else if char == "\"" {
+                inString.toggle()
+            } else if !inString {
+                if char == "{" {
+                    depth += 1
+                } else if char == "}" {
+                    depth -= 1
+                    if depth == 0 { return start...index }
+                }
+            }
+            index = text.index(after: index)
+        }
+        return start..<text.endIndex
+    }
+
+    private static func jsonParseError(raw: String, detail: String) -> NSError {
+        let snippet = raw
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let short = snippet.count > 80 ? String(snippet.prefix(80)) + "…" : snippet
+        let shown = short.isEmpty ? "无内容" : short
+        return NSError(
+            domain: "FoodPhotoRecognizer",
+            code: -6,
+            userInfo: [NSLocalizedDescriptionKey: "模型未返回规范 JSON 数据（\(detail)）：\(shown)"]
+        )
+    }
+
+    /// 字段级宽容转换：数值字段允许字符串（如 "45克"、"约45g"），坏字段仅置空而不拖垮整个识别结果
+    private static func flexibleNumber(_ raw: Any?) -> Double? {
+        if let number = raw as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
+            return number.doubleValue
+        }
+        if let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            let cleaned = text
+                .replacingOccurrences(of: "g", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "kcal", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "克", with: "")
+                .replacingOccurrences(of: "大卡", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if let direct = Double(cleaned) {
+                return direct
+            }
+            return cleaned.range(of: #"-?[0-9]+(?:\.[0-9]+)?"#, options: .regularExpression)
+                .flatMap { Double(cleaned[$0]) }
+        }
+        return nil
+    }
+
+    private static func flexibleText(_ raw: Any?) -> String? {
+        if let text = raw as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            return "\(number)"
+        }
+        return nil
+    }
+
+    private struct VisionLLMPayload {
+        let items: [VisionLLMItem]
+        let scaleReadingGrams: Double?
+        let overallSummary: String?
+        let petSafetyNote: String?
+    }
+
+    private struct VisionLLMItem {
+        let name: String?
+        let category: String?
+        let grams: Double?
+        let kcalPer100g: Double?
+        let totalKcal: Double?
+        let proteinPct: Double?
+        let fatPct: Double?
+        let carbPct: Double?
+        let confidence: String?
+        let reason: String?
     }
 
     private static func mapCategory(_ raw: String?) -> FoodCategory {
@@ -955,58 +1080,6 @@ enum FoodPhotoRecognizer {
         default:
             return .single
         }
-    }
-
-    private struct FlexibleDouble: Decodable {
-        let value: Double
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.singleValueContainer()
-            if let d = try? container.decode(Double.self) {
-                value = d
-                return
-            }
-            if let i = try? container.decode(Int.self) {
-                value = Double(i)
-                return
-            }
-            if let s = try? container.decode(String.self) {
-                let cleaned = s
-                    .replacingOccurrences(of: "g", with: "", options: .caseInsensitive)
-                    .replacingOccurrences(of: "kcal", with: "", options: .caseInsensitive)
-                    .replacingOccurrences(of: "克", with: "")
-                    .replacingOccurrences(of: "大卡", with: "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if let parsed = Double(cleaned) {
-                    value = parsed
-                    return
-                }
-            }
-            throw DecodingError.typeMismatch(
-                Double.self,
-                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Expected numeric value")
-            )
-        }
-    }
-
-    private struct VisionLLMPayload: Decodable {
-        let items: [VisionLLMItem]
-        let scaleReadingGrams: FlexibleDouble?
-        let overallSummary: String?
-        let petSafetyNote: String?
-    }
-
-    private struct VisionLLMItem: Decodable {
-        let name: String
-        let category: String?
-        let grams: FlexibleDouble?
-        let kcalPer100g: FlexibleDouble?
-        let totalKcal: FlexibleDouble?
-        let proteinPct: FlexibleDouble?
-        let fatPct: FlexibleDouble?
-        let carbPct: FlexibleDouble?
-        let confidence: String?
-        let reason: String?
     }
 }
 
