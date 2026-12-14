@@ -36,8 +36,8 @@ struct PetWeightEntrySheet: View {
         let context: WeightFeedingContext
         /// 称重时刻（不含本条）的有效体重
         let baselineKg: Double?
-        let verdict: WeightReadingVerdict
-        let factor: Double
+        /// 本次读数的判定；还没输入体重时为 nil，此时不下判定
+        let verdict: WeightReadingVerdict?
         /// 保存后的有效体重
         let effectiveKg: Double
         let rerKcal: Int
@@ -126,13 +126,16 @@ struct PetWeightEntrySheet: View {
             factors: factors,
             asOf: measuredAt
         )
-        let liveVerdict = PetWeightAnalyzer.verdict(
-            weightKg: parsedWeight ?? 0,
-            measuredAt: measuredAt,
-            context: resolvedContext,
-            baselineKg: baseline?.value,
-            dailyTargetKcal: pet.dailyTargetKcal
-        )
+        // 还没输入体重时不下判定，否则会拿 0 kg 去比、恒为「偏低」
+        let liveVerdict = parsedWeight.map { weight in
+            PetWeightAnalyzer.verdict(
+                weightKg: weight,
+                measuredAt: measuredAt,
+                context: resolvedContext,
+                baselineKg: baseline?.value,
+                dailyTargetKcal: pet.dailyTargetKcal
+            )
+        }
 
         let projected: EffectiveWeightResult
         if parsedWeight != nil,
@@ -155,7 +158,6 @@ struct PetWeightEntrySheet: View {
             context: resolvedContext,
             baselineKg: baseline?.value,
             verdict: liveVerdict,
-            factor: PetWeightAnalyzer.weightFactor(condition: resolvedContext.condition, verdict: liveVerdict),
             effectiveKg: projected.value,
             rerKcal: Int(PetSpecies.calculateRER(weightKg: projected.value).rounded()),
             suggestedKcal: suggested,
@@ -434,15 +436,25 @@ struct PetWeightEntrySheet: View {
 
     // MARK: - Verdict
 
+    /// 还没输入体重时不下判定，只说明会跟谁比
+    @ViewBuilder
     private func verdictSection(model: DraftModel) -> some View {
-        let color = model.verdict.color
+        if let verdict = model.verdict {
+            readingVerdictSection(model: model, verdict: verdict)
+        } else {
+            emptyVerdictSection(model: model)
+        }
+    }
+
+    private func readingVerdictSection(model: DraftModel, verdict: WeightReadingVerdict) -> some View {
+        let color = verdict.color
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("实时解读")
                     .font(.caption.weight(.semibold))
                 Spacer()
-                Text(model.verdict.label)
+                Text(verdict.label)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(color)
                     .padding(.horizontal, 7)
@@ -450,6 +462,7 @@ struct PetWeightEntrySheet: View {
                     .background(color.opacity(0.18), in: Capsule())
             }
 
+            // 走到这里说明已经输入了体重，取不到差值只会是因为没有可比的记录
             if let baselineKg = model.baselineKg, let deltaKg = parsedWeight.map({ $0 - baselineKg }) {
                 let deltaPct = baselineKg > 0 ? deltaKg / baselineKg * 100.0 : 0
                 Text("比有效体重 \(WeightFormat.kg(baselineKg)) kg \(deltaKg >= 0 ? "高" : "低") \(WeightFormat.kg(abs(deltaKg))) kg（\(WeightFormat.signedPct(deltaPct))）")
@@ -459,16 +472,16 @@ struct PetWeightEntrySheet: View {
                     .font(.subheadline.monospacedDigit())
             }
 
-            Text(verdictExplanation(model))
+            Text(verdictExplanation(model, verdict: verdict))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Divider()
 
-            Text(verdictHeadline(model))
+            Text(verdictHeadline(verdict))
                 .font(.caption.weight(.semibold))
-            Text(verdictFooter(model))
+            Text(verdictFooter(model, verdict: verdict))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -477,8 +490,39 @@ struct PetWeightEntrySheet: View {
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func verdictExplanation(_ model: DraftModel) -> String {
-        switch model.verdict {
+    /// 没输入体重时的占位：有历史记录就提示会跟谁比，没有就说明这条会是起点
+    private func emptyVerdictSection(model: DraftModel) -> some View {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("实时解读")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Text("待输入")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+            }
+
+            Text(emptyVerdictHint(model.baselineKg))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func emptyVerdictHint(_ baselineKg: Double?) -> String {
+        if let baselineKg = baselineKg {
+            return "输入体重后，与有效体重 \(WeightFormat.kg(baselineKg)) kg 比较给出解读"
+        }
+        return "这是第一条体重记录，保存后作为有效体重的起点"
+    }
+
+    private func verdictExplanation(model: DraftModel, verdict: WeightReadingVerdict) -> String {
+        switch verdict {
         case .baseline:
             return "之前没有可比的称重记录，保存后作为有效体重的起点。"
         case .normal:
@@ -496,8 +540,8 @@ struct PetWeightEntrySheet: View {
         }
     }
 
-    private func verdictHeadline(_ model: DraftModel) -> String {
-        switch model.verdict {
+    private func verdictHeadline(_ verdict: WeightReadingVerdict) -> String {
+        switch verdict {
         case .baseline: return "首次记录"
         case .normal: return "判定：正常波动"
         case .postMealSpike: return "判定：只是吃撑了，不是真的变重"
@@ -507,9 +551,10 @@ struct PetWeightEntrySheet: View {
         }
     }
 
-    private func verdictFooter(_ model: DraftModel) -> String {
-        let weightNote = "本次读数按 \(Int((model.factor * 100).rounded()))% 权重计入有效体重"
-        switch model.verdict {
+    private func verdictFooter(model: DraftModel, verdict: WeightReadingVerdict) -> String {
+        let factor = PetWeightAnalyzer.weightFactor(condition: model.context.condition, verdict: verdict)
+        let weightNote = "本次读数按 \(Int((factor * 100).rounded()))% 权重计入有效体重"
+        switch verdict {
         case .baseline:
             return "之后的读数将与有效体重比较"
         case .normal, .postMealSpike:
