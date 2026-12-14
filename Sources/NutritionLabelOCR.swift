@@ -322,7 +322,8 @@ enum NutritionLabelOCR {
             guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             observations.append(
                 TextObservation(text: raw, box: observation.boundingBox) { range in
-                    guard let swiftRange = Range(range, in: raw), let rect = try? candidate.boundingBox(for: swiftRange) else {
+                    // 接口返回的是带四个角点的矩形观测，这里只取它的外接框
+                    guard let swiftRange = Range(range, in: raw), let rect = try? candidate.boundingBox(for: swiftRange).boundingBox else {
                         return nil
                     }
                     return rect
@@ -481,7 +482,7 @@ enum NutritionLabelOCR {
     ) -> [TextBox] {
         var lineRanges: [NSRange] = []
         var rest = rawText.startIndex..<rawText.endIndex
-        while let newline = rest.range(of: "\n") {
+        while let newline = rawText[rest].firstIndex(of: "\n") {
             lineRanges.append(NSRange(rest.lowerBound..<newline.lowerBound, in: rawText))
             rest = newline.upperBound..<rawText.endIndex
         }
