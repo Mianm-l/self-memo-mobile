@@ -521,7 +521,7 @@ struct PetWeightEntrySheet: View {
         return "这是第一条体重记录，保存后作为有效体重的起点"
     }
 
-    private func verdictExplanation(model: DraftModel, verdict: WeightReadingVerdict) -> String {
+    private func verdictExplanation(_ model: DraftModel, verdict: WeightReadingVerdict) -> String {
         switch verdict {
         case .baseline:
             return "之前没有可比的称重记录，保存后作为有效体重的起点。"
@@ -551,7 +551,7 @@ struct PetWeightEntrySheet: View {
         }
     }
 
-    private func verdictFooter(model: DraftModel, verdict: WeightReadingVerdict) -> String {
+    private func verdictFooter(_ model: DraftModel, verdict: WeightReadingVerdict) -> String {
         let factor = PetWeightAnalyzer.weightFactor(condition: model.context.condition, verdict: verdict)
         let weightNote = "本次读数按 \(Int((factor * 100).rounded()))% 权重计入有效体重"
         switch verdict {
