@@ -45,6 +45,9 @@ struct FoodLibraryView: View {
     @State private var searchText: String = ""
     @State private var editorTarget: FoodEditorTarget?
     @State private var pendingDeleteFood: FoodItem?
+    @State private var showingRecalcSheet = false
+    @State private var recalcScope = FeedingRecalcScope.all
+    @State private var recalcOutcome: FeedingRecalcOutcome?
 
     private var speciesAndSearchFoods: [FoodItem] {
         let bySpecies = store.foods.filter { item in
@@ -126,10 +129,35 @@ struct FoodLibraryView: View {
                 } label: {
                     Label("新建", systemImage: "plus")
                 }
+
+                Menu {
+                    Button {
+                        openRecalcSheet(scope: .all)
+                    } label: {
+                        Label("按最新数据重算历史记录…", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } label: {
+                    Label("更多", systemImage: "ellipsis.circle")
+                }
             }
         }
         .sheet(item: $editorTarget) { target in
-            FoodEditorSheet(store: store, target: target)
+            FoodEditorSheet(
+                store: store,
+                target: target,
+                onOpenRecalcSheet: { food, outcome in
+                    // 等编辑页收起后再弹出重算页，避免同一视图同时呈现两个 sheet
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        recalcScope = FeedingRecalcScope(foodID: food.id)
+                        recalcOutcome = outcome
+                        showingRecalcSheet = true
+                    }
+                }
+            )
+        }
+        .sheet(isPresented: $showingRecalcSheet) {
+            FeedingRecalcSheet(store: store, initialScope: recalcScope, initialOutcome: recalcOutcome)
         }
         .alert("删除进食项目？", isPresented: Binding(
             get: { pendingDeleteFood != nil },
@@ -147,6 +175,12 @@ struct FoodLibraryView: View {
         } message: {
             Text("删除「\(pendingDeleteFood?.name ?? "")」不会影响过去已经记录的每日热量数据。")
         }
+    }
+
+    private func openRecalcSheet(scope: FeedingRecalcScope) {
+        recalcScope = scope
+        recalcOutcome = nil
+        showingRecalcSheet = true
     }
 
     private var emptyStateView: some View {
@@ -299,7 +333,22 @@ struct FoodLibraryView: View {
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .contextMenu {
+            if store.hasLinkedLogEntries(foodID: item.id) {
+                Button {
+                    openRecalcSheet(scope: FeedingRecalcScope(foodID: item.id))
+                } label: {
+                    Label("按项目最新数据重算历史记录…", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+        }
     }
+}
+
+/// 编辑保存后的待确认重算：项目成分或热量有变化，且存在仍按旧数据计算的历史记录
+private struct PendingFoodRecalc {
+    let food: FoodItem
+    let plan: FeedingRecalcPlan
 }
 
 /// 新建 / 编辑进食项目弹窗（支持粗蛋白/粗脂肪比例自动换算 & 水煮/蒸制单一原料模板）
@@ -307,6 +356,9 @@ struct FoodEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: PetFeedingStore
     let target: FoodEditorTarget
+    /// 编辑保存后请求父视图打开按范围重算页：outcome 非空表示已经直接重算过，重算页只展示结果并提供撤销。
+    /// 与 onSaved 同为可选闭包：调用点一律显式写参数标签，不要用尾随闭包，避免两个闭包参数被匹配错
+    var onOpenRecalcSheet: ((_ food: FoodItem, _ outcome: FeedingRecalcOutcome?) -> Void)? = nil
     var onSaved: ((FoodItem) -> Void)? = nil
 
     @State private var name: String = ""
@@ -339,6 +391,8 @@ struct FoodEditorSheet: View {
     @State private var ocrRawText: String = ""
     @State private var showingRawTextSheet = false
     @State private var didTriggerAutoScan = false
+    @State private var pendingRecalc: PendingFoodRecalc?
+    @State private var showingRecalcAlert = false
 
     @FocusState private var isKeyboardActive: Bool
 
@@ -433,6 +487,28 @@ struct FoodEditorSheet: View {
             }
             .sheet(isPresented: $showingRawTextSheet) {
                 rawOCRTextSheet
+            }
+            .alert(
+                "按新数据重算历史记录？",
+                isPresented: $showingRecalcAlert
+            ) {
+                Button("重算全部 \(pendingRecalc?.plan.entryCount ?? 0) 条") {
+                    recalcAllAndClose()
+                }
+                if onOpenRecalcSheet != nil {
+                    Button("指定范围重算…") {
+                        closeAndOpenRecalcSheet()
+                    }
+                }
+                Button("保留历史记录", role: .cancel) {
+                    pendingRecalc = nil
+                    dismiss()
+                }
+            } message: {
+                Text(
+                    "「\(pendingRecalc?.food.name ?? "")」的成分或热量已修改，"
+                        + "\(pendingRecalc?.plan.entryCount ?? 0) 条历史进食记录仍按旧数据计算。"
+                )
             }
         }
     }
@@ -883,15 +959,64 @@ struct FoodEditorSheet: View {
 
         let summaryList = matchedLabels.joined(separator: "、")
         let dmbHint = result.isDryMatterBasis ? "（检测到按干物质计，已自动开启折算）" : ""
-        ocrMessage = "已识别 \(summaryList)\(dmbHint)，请核对后保存"
+        // 没识别出的营养项保持表单原值，点明是哪几项，避免被当成识别结果直接保存
+        let missing = result.missingNutrientLabels
+        let missingHint = missing.isEmpty ? "" : "；未识别 \(missing.joined(separator: "、"))（保留原值，请手动核对）"
+        ocrMessage = "已识别 \(summaryList)\(dmbHint)\(missingHint)，请核对后保存"
         ocrMessageIsError = false
     }
 
     private func saveAndClose() {
         let item = previewItem
+        let previous = existingItem
         store.saveFood(item)
         onSaved?(item)
+
+        // 成分或热量有变化：新值已存入项目库，再询问是否按新数据重算该项目的历史记录
+        if let previous {
+            let nutritionChanged = LogNutritionSnapshot(food: previous).differs(from: LogNutritionSnapshot(food: item))
+            if nutritionChanged {
+                let plan = store.recalcPlan(scope: FeedingRecalcScope(foodID: item.id))
+                if !plan.isEmpty {
+                    pendingRecalc = PendingFoodRecalc(food: item, plan: plan)
+                    showingRecalcAlert = true
+                    return
+                }
+            }
+        }
         dismiss()
+    }
+
+    /// 「重算全部」：直接按新数据重算该项目全部历史记录，再打开重算页展示结果（可撤销）
+    private func recalcAllAndClose() {
+        guard let pending = pendingRecalc else {
+            dismiss()
+            return
+        }
+        let originals = store.applyRecalcPlan(pending.plan)
+        var outcome: FeedingRecalcOutcome? = nil
+        if !originals.isEmpty {
+            outcome = FeedingRecalcOutcome(
+                entryCount: originals.count,
+                previousKcal: pending.plan.previousKcal,
+                updatedKcal: pending.plan.updatedKcal,
+                originals: originals
+            )
+        }
+        pendingRecalc = nil
+        dismiss()
+        onOpenRecalcSheet?(pending.food, outcome)
+    }
+
+    /// 「指定范围重算」：关闭编辑页并打开重算页，由用户选范围后再执行
+    private func closeAndOpenRecalcSheet() {
+        guard let pending = pendingRecalc else {
+            dismiss()
+            return
+        }
+        pendingRecalc = nil
+        dismiss()
+        onOpenRecalcSheet?(pending.food, nil)
     }
 
     private func parseNumber(_ text: String) -> Double? {

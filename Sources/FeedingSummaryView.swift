@@ -548,6 +548,7 @@ struct FeedingSummaryView: View {
     @State private var expandedFoodID: String? = nil
     @State private var showingDatePicker = false
     @State private var showingPDFExport = false
+    @State private var showingRecalcSheet = false
     @State private var didInitialize = false
 
     private static let cobaltBlue = Color(hex: "#2563EB")
@@ -590,7 +591,13 @@ struct FeedingSummaryView: View {
                 }
                 .background(Color(uiColor: .systemGroupedBackground))
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            showingRecalcSheet = true
+                        } label: {
+                            Label("重算", systemImage: "arrow.triangle.2.circlepath")
+                        }
+
                         Button {
                             showingPDFExport = true
                         } label: {
@@ -600,6 +607,16 @@ struct FeedingSummaryView: View {
                 }
                 .sheet(isPresented: $showingDatePicker) {
                     dateJumpSheet
+                }
+                .sheet(isPresented: $showingRecalcSheet) {
+                    FeedingRecalcSheet(
+                        store: store,
+                        initialScope: FeedingRecalcScope(
+                            petID: pet.id,
+                            from: report.period.start,
+                            to: report.period.end
+                        )
+                    )
                 }
                 .sheet(isPresented: $showingPDFExport) {
                     FeedingReportExportSheet(

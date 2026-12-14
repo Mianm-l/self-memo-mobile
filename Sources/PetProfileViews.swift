@@ -154,6 +154,7 @@ struct PetEditorSheet: View {
     @State private var hasBirthDate: Bool = false
     @State private var birthDate: Date = Date()
     @State private var showDeleteConfirm = false
+    @State private var weightLogTarget: WeightLogTarget?
     @FocusState private var focusedField: Field?
 
     private enum Field {
@@ -165,8 +166,23 @@ struct PetEditorSheet: View {
         return nil
     }
 
+    /// 档案的最新值：记录体重后档案体重会被同步，这里不能读打开编辑器时的快照
+    private var livePet: PetProfile? {
+        guard let pet = existingPet else { return nil }
+        return store.pets.first(where: { $0.id == pet.id }) ?? pet
+    }
+
+    /// 已有称重记录时，档案体重由体重记录自动同步，这里不再手动填写
+    private var usesWeightLogs: Bool {
+        guard let pet = existingPet else { return false }
+        return store.weightLogs.contains { $0.petID == pet.id }
+    }
+
     private var parsedWeight: Double {
-        Swift.max(0.2, parseNumber(weightText) ?? 4.0)
+        if usesWeightLogs, let pet = livePet {
+            return Swift.max(0.2, pet.weightKg)
+        }
+        return Swift.max(0.2, parseNumber(weightText) ?? 4.0)
     }
 
     private var parsedTarget: Double {
@@ -228,17 +244,36 @@ struct PetEditorSheet: View {
                 }
 
                 Section {
-                    HStack {
-                        Text("体重")
-                        Spacer()
-                        TextField("4.0", text: $weightText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .monospacedDigit()
-                            .focused($focusedField, equals: .weight)
-                            .frame(width: 80)
-                        Text("kg")
-                            .foregroundStyle(.secondary)
+                    if usesWeightLogs, let pet = livePet {
+                        HStack(spacing: 10) {
+                            Text("体重")
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("\(WeightFormat.kg(pet.weightKg)) kg")
+                                    .font(.body.weight(.semibold).monospacedDigit())
+                                Text("按体重记录自动更新")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Button("记体重") {
+                                weightLogTarget = .create(petID: pet.id)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    } else {
+                        HStack {
+                            Text("体重")
+                            Spacer()
+                            TextField("4.0", text: $weightText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .monospacedDigit()
+                                .focused($focusedField, equals: .weight)
+                                .frame(width: 80)
+                            Text("kg")
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     Picker("生理阶段系数", selection: $merFactor) {
@@ -267,7 +302,7 @@ struct PetEditorSheet: View {
                 } header: {
                     Text("\(species.emoji) \(species.shortLabel)用 RER / MER 热量估算助手")
                 } footer: {
-                    Text("公式：RER = 70 × 体重(kg)^0.75，再乘以绝育与活跃度系数。实际食量请结合体态与便便情况微调。")
+                    Text("公式：RER = 70 × 体重(kg)^0.75，再乘以绝育与活跃度系数。有称重记录后，体重取最近记录算出的有效体重；实际食量请结合体态与便便情况微调。")
                 }
 
                 Section("病史基础信息（可选）") {
@@ -338,7 +373,12 @@ struct PetEditorSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("删除后将同时清除「\(name)」的按天喂食明细，已设定的食物项目库会保留。")
+                Text("删除后将同时清除「\(name)」的按天喂食明细和体重记录，已设定的食物项目库会保留。")
+            }
+            .sheet(item: $weightLogTarget) { target in
+                if let pet = livePet {
+                    PetWeightEntrySheet(store: store, pet: pet, target: target)
+                }
             }
         }
     }

@@ -100,14 +100,19 @@ enum GlobalDataExporter {
                 archivePath: "01-宠物进食/喂食明细.csv",
                 data: csv, sourceURL: nil, compress: true
             ))
+            files.append(GlobalExportFile(
+                archivePath: "01-宠物进食/体重记录.csv",
+                data: GlobalCSV.weightLogs(pets: feeding.pets, logs: feeding.weightLogs),
+                sourceURL: nil, compress: true
+            ))
             modules.append(GlobalExportModuleInfo(
                 id: "feeding",
                 title: "宠物进食",
                 itemCount: feeding.logs.count,
                 unit: "条记录",
                 directory: "01-宠物进食",
-                files: ["宠物进食备份.json（可回导）", "喂食明细.csv"],
-                note: "\(feeding.pets.count) 只宠物 · \(feeding.foods.count) 个进食项目"
+                files: ["宠物进食备份.json（可回导）", "喂食明细.csv", "体重记录.csv"],
+                note: "\(feeding.pets.count) 只宠物 · \(feeding.foods.count) 个进食项目 · \(feeding.weightLogs.count) 次称重"
             ))
         } catch {
             modules.append(GlobalExportModuleInfo(
@@ -354,6 +359,25 @@ enum GlobalCSV {
         return sheet(rows)
     }
 
+    // MARK: 体重
+
+    static func weightLogs(pets: [PetProfile], logs: [PetWeightEntry]) -> Data {
+        var rows: [[String]] = [[
+            "宠物", "称重时间", "体重(kg)", "称重条件", "条件来源", "备注"
+        ]]
+        for log in logs.sorted(by: { $0.measuredAt < $1.measuredAt }) {
+            rows.append([
+                petName(pets, log.petID),
+                dateTimeFormatter.string(from: log.measuredAt),
+                String(format: "%.2f", log.weightKg),
+                log.condition.label,
+                log.isManualCondition ? "手动指定" : "按进食记录推断",
+                log.note
+            ])
+        }
+        return sheet(rows)
+    }
+
     // MARK: 病史
 
     static func medicalVisits(pets: [PetProfile], visits: [MedicalVisit]) -> Data {
@@ -565,7 +589,7 @@ struct GlobalDataExportSheet: View {
                         tint: Color(hex: "#2563EB"),
                         title: "宠物进食",
                         detail: "\(feedingStore.logs.count) 条记录 · \(feedingStore.pets.count) 只宠物",
-                        files: "备份 JSON + 喂食明细 CSV"
+                        files: "备份 JSON + 喂食明细 / 体重记录 CSV"
                     )
                     moduleRow(
                         icon: "cross.case.fill",

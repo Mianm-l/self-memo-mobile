@@ -160,6 +160,8 @@ struct FeedingLogSheet: View {
     }
 
     private var deficitFillGrams: Double? {
+        // 与主页的缺口喂食建议同一规则：只在今天 17 点后出现，历史日期不提示
+        guard PetFeedingStore.shouldShowDeficitSuggestion(isTodaySelected: store.isTodaySelected) else { return nil }
         guard remainingDeficitKcal >= 1.0, previewMetrics.kcalPer100g > 0.1 else { return nil }
         let grams = FeedingDeficitAdvisor.practicalGrams(
             forExact: remainingDeficitKcal / previewMetrics.kcalPer100g * 100.0
@@ -222,12 +224,16 @@ struct FeedingLogSheet: View {
                 }
             }
             .sheet(item: $newFoodTarget) { editorTarget in
-                FoodEditorSheet(store: store, target: editorTarget) { savedFood in
-                    selectedFoodID = savedFood.id
-                    if savedFood.servingGrams > 0 {
-                        gramsText = PetFeedingStore.formatGrams(savedFood.servingGrams)
+                FoodEditorSheet(
+                    store: store,
+                    target: editorTarget,
+                    onSaved: { savedFood in
+                        selectedFoodID = savedFood.id
+                        if savedFood.servingGrams > 0 {
+                            gramsText = PetFeedingStore.formatGrams(savedFood.servingGrams)
+                        }
                     }
-                }
+                )
             }
             .sheet(isPresented: $showingFoodPickerSheet) {
                 FoodPickerFloatingSheet(
@@ -324,7 +330,12 @@ struct FeedingLogSheet: View {
 
     private func editingFoodHeader(_ entry: FeedingLogEntry) -> some View {
         let currentKcal = linkedEditingFood?.nutrition.kcalPer100g ?? 0
-        let diverges = linkedEditingFood != nil && abs(currentKcal - entry.kcalPer100g) > 0.05
+        // 与进食主页行内的「旧数据」标记同一口径：热量或任一项营养成分与项目库当前值不一致即视为已更新
+        let diverges = store.isNutritionStale(entry)
+        let kcalChanged = abs(currentKcal - entry.kcalPer100g) > 0.05
+        let divergeText = kcalChanged
+            ? "项目库已更新为 \(Int(currentKcal.rounded())) kcal/100g，本条按记录时 \(Int(entry.kcalPer100g.rounded())) 计算"
+            : "项目库的蛋白/脂肪/碳水已更新，本条仍按记录时的数值计算"
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -343,7 +354,7 @@ struct FeedingLogSheet: View {
                 HStack(spacing: 6) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.caption2.weight(.semibold))
-                    Text("项目库已更新为 \(Int(currentKcal.rounded())) kcal/100g，本条按记录时 \(Int(entry.kcalPer100g.rounded())) 计算")
+                    Text(divergeText)
                         .lineLimit(2)
                     Spacer(minLength: 4)
                     if useCurrentNutrition {

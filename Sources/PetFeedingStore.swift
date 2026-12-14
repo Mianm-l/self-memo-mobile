@@ -10,6 +10,8 @@ struct PetFeedingBackupPayload: Codable {
     var foods: [FoodItem]
     var logs: [FeedingLogEntry]
     var selectedPetID: UUID?
+    /// 称重记录；旧版备份没有该字段，解码为 nil
+    var weightLogs: [PetWeightEntry]?
 }
 
 enum BackupImportMode {
@@ -28,6 +30,74 @@ enum PetFeedingBackupError: LocalizedError {
     }
 }
 
+/// 进食记录重算范围：宠物 / 进食项目 / 日期区间（含首尾日），nil 表示不限
+struct FeedingRecalcScope: Equatable {
+    var petID: UUID?
+    var foodID: UUID?
+    var from: Date?
+    var to: Date?
+
+    static let all = FeedingRecalcScope()
+
+    /// 归一化后的日期区间 dayKey（起止倒置时自动交换）
+    var dayKeyBounds: (lower: String?, upper: String?) {
+        if let fromDate = from, let toDate = to {
+            return (
+                PetFeedingStore.dayKey(for: Swift.min(fromDate, toDate)),
+                PetFeedingStore.dayKey(for: Swift.max(fromDate, toDate))
+            )
+        }
+        if let fromDate = from {
+            return (PetFeedingStore.dayKey(for: fromDate), nil)
+        }
+        if let toDate = to {
+            return (nil, PetFeedingStore.dayKey(for: toDate))
+        }
+        return (nil, nil)
+    }
+}
+
+/// 重算预览行：同一进食项目下「记录时快照相同」的记录归为一组
+struct FeedingRecalcGroup: Identifiable {
+    let food: FoodItem
+    /// 记录时保存的旧快照
+    let previous: LogNutritionSnapshot
+    /// 项目库当前值
+    let updated: LogNutritionSnapshot
+    let entryIDs: [UUID]
+    /// 组内记录重算前 / 重算后的热量合计
+    let previousKcal: Double
+    let updatedKcal: Double
+
+    var id: UUID { entryIDs.first ?? food.id }
+}
+
+/// 一份可执行的重算计划：预览与执行使用同一份数据，保证所见即所改
+struct FeedingRecalcPlan {
+    let scope: FeedingRecalcScope
+    let groups: [FeedingRecalcGroup]
+
+    var isEmpty: Bool { groups.isEmpty }
+
+    var entryCount: Int {
+        groups.reduce(0) { $0 + $1.entryIDs.count }
+    }
+
+    var previousKcal: Double {
+        groups.reduce(0) { $0 + $1.previousKcal }
+    }
+
+    var updatedKcal: Double {
+        groups.reduce(0) { $0 + $1.updatedKcal }
+    }
+}
+
+private struct FeedingRecalcGroupAccumulator {
+    var entryIDs: [UUID] = []
+    var previousKcal: Double = 0
+    var updatedKcal: Double = 0
+}
+
 /// 本地持久化存储：管理多宠物档案、进食项目库（比例换算 / 单一原料）以及按天×餐次的进食记录
 final class PetFeedingStore: ObservableObject {
 
@@ -36,11 +106,14 @@ final class PetFeedingStore: ObservableObject {
         var foods: [FoodItem]
         var logs: [FeedingLogEntry]
         var selectedPetID: UUID?
+        /// 旧版本写出的文件没有该字段，解码为 nil
+        var weightLogs: [PetWeightEntry]?
     }
 
     @Published var pets: [PetProfile] = []
     @Published var foods: [FoodItem] = []
     @Published var logs: [FeedingLogEntry] = []
+    @Published var weightLogs: [PetWeightEntry] = []
     @Published var selectedPetID: UUID?
     @Published var selectedDate: Date
 
@@ -335,6 +408,7 @@ final class PetFeedingStore: ObservableObject {
     func deletePet(id: UUID) {
         pets.removeAll { $0.id == id }
         logs.removeAll { $0.petID == id }
+        weightLogs.removeAll { $0.petID == id }
         if selectedPetID == id {
             selectedPetID = pets.first?.id
         }
@@ -548,6 +622,192 @@ final class PetFeedingStore: ObservableObject {
         return true
     }
 
+    // MARK: - Weight Tracking
+
+    /// 缺口喂食建议从当天的这个钟点开始显示
+    static let deficitSuggestionStartHour = 17
+
+    /// 缺口喂食建议只在「今天」且已过 17 点时显示；历史日期不显示
+    static func shouldShowDeficitSuggestion(isTodaySelected: Bool, now: Date = Date()) -> Bool {
+        guard isTodaySelected else { return false }
+        return Calendar.current.component(.hour, from: now) >= deficitSuggestionStartHour
+    }
+
+    /// 某只宠物的称重记录（按时间升序）
+    func weightEntries(for petID: UUID) -> [PetWeightEntry] {
+        weightLogs
+            .filter { $0.petID == petID }
+            .sorted { $0.measuredAt < $1.measuredAt }
+    }
+
+    func weightAnalysis(for pet: PetProfile, now: Date = Date()) -> PetWeightAnalysis {
+        PetWeightAnalyzer.analyze(entries: weightLogs, feedingLogs: logs, pet: pet, now: now)
+    }
+
+    /// 新增或更新一条称重记录，并把档案体重同步为最新的有效体重；
+    /// syncDailyTargetKcal 不为 nil 时同时把每日目标更新为该值
+    func saveWeightLog(_ entry: PetWeightEntry, syncDailyTargetKcal: Double? = nil) {
+        var cleaned = entry
+        cleaned.weightKg = (Swift.max(0.2, entry.weightKg) * 100).rounded() / 100
+        cleaned.note = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let idx = weightLogs.firstIndex(where: { $0.id == cleaned.id }) {
+            weightLogs[idx] = cleaned
+        } else {
+            weightLogs.append(cleaned)
+        }
+        syncProfileWeight(forPetID: cleaned.petID)
+
+        if let targetKcal = syncDailyTargetKcal, let idx = pets.firstIndex(where: { $0.id == cleaned.petID }) {
+            pets[idx].dailyTargetKcal = Swift.max(1.0, targetKcal).rounded()
+        }
+        save()
+    }
+
+    func deleteWeightLog(id: UUID) {
+        guard let removed = weightLogs.first(where: { $0.id == id }) else { return }
+        weightLogs.removeAll { $0.id == id }
+        syncProfileWeight(forPetID: removed.petID)
+        save()
+    }
+
+    func updateDailyTarget(petID: UUID, kcal: Double) {
+        guard let idx = pets.firstIndex(where: { $0.id == petID }) else { return }
+        pets[idx].dailyTargetKcal = Swift.max(1.0, kcal).rounded()
+        save()
+    }
+
+    /// 把档案体重同步为当前有效体重：热量环、缺口建议、小组件与导出都读档案体重，无需各自改
+    private func syncProfileWeight(forPetID petID: UUID) {
+        guard let idx = pets.firstIndex(where: { $0.id == petID }) else { return }
+        let effective = weightAnalysis(for: pets[idx]).effective
+        if !effective.usesProfileFallback {
+            pets[idx].weightKg = (effective.value * 100).rounded() / 100
+        }
+    }
+
+    // MARK: - Nutrition Recalculation
+
+    /// 是否有关联到该进食项目的进食记录（单次识图记录不算）
+    func hasLinkedLogEntries(foodID: UUID) -> Bool {
+        logs.contains { !$0.isOneTime && $0.foodID == foodID }
+    }
+
+    /// 某条关联项目的记录是否仍在按旧营养数据计算（项目的成分或热量在记录后被修改过）
+    func isNutritionStale(_ entry: FeedingLogEntry) -> Bool {
+        guard !entry.isOneTime,
+              let food = foods.first(where: { $0.id == entry.foodID }) else {
+            return false
+        }
+        return LogNutritionSnapshot(entry: entry).differs(from: LogNutritionSnapshot(food: food))
+    }
+
+    /// 仍按旧营养数据计算的记录总数（不限宠物与日期）
+    var staleNutritionEntryCount: Int {
+        Self.makeRecalcPlan(in: logs, foods: foods, scope: .all).entryCount
+    }
+
+    func recalcPlan(scope: FeedingRecalcScope) -> FeedingRecalcPlan {
+        Self.makeRecalcPlan(in: logs, foods: foods, scope: scope)
+    }
+
+    /// 找出范围内「关联项目仍在库中，且营养值与项目库当前值不一致」的记录，按项目 + 记录时快照归组。
+    /// 单次识图记录没有关联项目，已删除项目的记录没有最新数据可依，均不参与重算
+    static func makeRecalcPlan(
+        in logs: [FeedingLogEntry],
+        foods: [FoodItem],
+        scope: FeedingRecalcScope
+    ) -> FeedingRecalcPlan {
+        let foodByID = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let bounds = scope.dayKeyBounds
+        var buckets: [UUID: [LogNutritionSnapshot: FeedingRecalcGroupAccumulator]] = [:]
+
+        for entry in logs {
+            guard !entry.isOneTime else { continue }
+            if let petID = scope.petID, entry.petID != petID { continue }
+            if let foodID = scope.foodID, entry.foodID != foodID { continue }
+            if let lower = bounds.lower, entry.dayKey < lower { continue }
+            if let upper = bounds.upper, entry.dayKey > upper { continue }
+            guard let food = foodByID[entry.foodID] else { continue }
+
+            let previous = LogNutritionSnapshot(entry: entry)
+            let updated = LogNutritionSnapshot(food: food)
+            guard previous.differs(from: updated) else { continue }
+
+            var bucket = buckets[food.id]?[previous] ?? FeedingRecalcGroupAccumulator()
+            bucket.entryIDs.append(entry.id)
+            bucket.previousKcal += entry.kcal
+            bucket.updatedKcal += updated.kcalPer100g * entry.grams / 100.0
+            buckets[food.id, default: [:]][previous] = bucket
+        }
+
+        // 按项目库顺序输出，同一项目的多组按记录时热量升序，保证预览顺序稳定
+        var groups: [FeedingRecalcGroup] = []
+        for food in foods {
+            guard let bySnapshot = buckets[food.id] else { continue }
+            let updated = LogNutritionSnapshot(food: food)
+            let sortedSnapshots = bySnapshot.sorted { lhs, rhs in
+                if lhs.key.kcalPer100g != rhs.key.kcalPer100g {
+                    return lhs.key.kcalPer100g < rhs.key.kcalPer100g
+                }
+                return lhs.key.proteinPct < rhs.key.proteinPct
+            }
+            for (previous, bucket) in sortedSnapshots {
+                groups.append(
+                    FeedingRecalcGroup(
+                        food: food,
+                        previous: previous,
+                        updated: updated,
+                        entryIDs: bucket.entryIDs,
+                        previousKcal: bucket.previousKcal,
+                        updatedKcal: bucket.updatedKcal
+                    )
+                )
+            }
+        }
+
+        return FeedingRecalcPlan(scope: scope, groups: groups)
+    }
+
+    /// 执行重算计划，返回被覆盖前的原始记录（供撤销）；返回空数组表示没有记录需要更新
+    @discardableResult
+    func applyRecalcPlan(_ plan: FeedingRecalcPlan) -> [FeedingLogEntry] {
+        var targets: [UUID: (snapshot: LogNutritionSnapshot, mode: FoodCalculationMode, category: FoodCategory)] = [:]
+        for group in plan.groups {
+            for entryID in group.entryIDs {
+                targets[entryID] = (group.updated, group.food.mode, group.food.category)
+            }
+        }
+        guard !targets.isEmpty else { return [] }
+
+        var originals: [FeedingLogEntry] = []
+        for index in logs.indices {
+            guard let target = targets[logs[index].id] else { continue }
+            originals.append(logs[index])
+            logs[index].applyNutrition(target.snapshot, mode: target.mode, category: target.category)
+        }
+        if !originals.isEmpty {
+            save()
+        }
+        return originals
+    }
+
+    /// 撤销重算：把 applyRecalcPlan 返回的原始记录写回
+    func restoreLogEntries(_ originals: [FeedingLogEntry]) {
+        let originalByID = Dictionary(originals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard !originalByID.isEmpty else { return }
+
+        var restoredCount = 0
+        for index in logs.indices {
+            guard let original = originalByID[logs[index].id] else { continue }
+            logs[index] = original
+            restoredCount += 1
+        }
+        if restoredCount > 0 {
+            save()
+        }
+    }
+
     // MARK: - Formatting Helpers
 
     static func formatGrams(_ grams: Double) -> String {
@@ -582,7 +842,8 @@ final class PetFeedingStore: ObservableObject {
             pets: pets,
             foods: foods,
             logs: logs,
-            selectedPetID: selectedPetID
+            selectedPetID: selectedPetID,
+            weightLogs: weightLogs
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -621,7 +882,8 @@ final class PetFeedingStore: ObservableObject {
                 pets: rawISO.pets,
                 foods: rawISO.foods,
                 logs: rawISO.logs,
-                selectedPetID: rawISO.selectedPetID
+                selectedPetID: rawISO.selectedPetID,
+                weightLogs: rawISO.weightLogs
             )
         }
 
@@ -632,7 +894,8 @@ final class PetFeedingStore: ObservableObject {
                 pets: rawDefault.pets,
                 foods: rawDefault.foods,
                 logs: rawDefault.logs,
-                selectedPetID: rawDefault.selectedPetID
+                selectedPetID: rawDefault.selectedPetID,
+                weightLogs: rawDefault.weightLogs
             )
         }
 
@@ -645,6 +908,7 @@ final class PetFeedingStore: ObservableObject {
             pets = payload.pets
             foods = payload.foods
             logs = payload.logs
+            weightLogs = payload.weightLogs ?? []
             if let targetID = payload.selectedPetID, pets.contains(where: { $0.id == targetID }) {
                 selectedPetID = targetID
             } else {
@@ -667,6 +931,12 @@ final class PetFeedingStore: ObservableObject {
             for entry in payload.logs where !existingLogIDs.contains(entry.id) {
                 logs.append(entry)
                 existingLogIDs.insert(entry.id)
+            }
+
+            var existingWeightLogIDs = Set(weightLogs.map(\.id))
+            for entry in payload.weightLogs ?? [] where !existingWeightLogIDs.contains(entry.id) {
+                weightLogs.append(entry)
+                existingWeightLogIDs.insert(entry.id)
             }
 
             if selectedPetID == nil {
@@ -758,6 +1028,7 @@ final class PetFeedingStore: ObservableObject {
         self.pets = payload.pets
         self.foods = payload.foods
         self.logs = payload.logs
+        self.weightLogs = payload.weightLogs ?? []
         self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
         self.lastLoadedFileModDate = modDate
     }
@@ -789,6 +1060,7 @@ final class PetFeedingStore: ObservableObject {
         self.pets = payload.pets
         self.foods = payload.foods
         self.logs = payload.logs
+        self.weightLogs = payload.weightLogs ?? []
         self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
         self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
@@ -805,7 +1077,8 @@ final class PetFeedingStore: ObservableObject {
             pets: pets,
             foods: foods,
             logs: logs,
-            selectedPetID: selectedPetID
+            selectedPetID: selectedPetID,
+            weightLogs: weightLogs
         )
         guard let data = try? JSONEncoder().encode(payload) else { return }
         try? data.write(to: url, options: .atomic)

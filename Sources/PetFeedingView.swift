@@ -11,6 +11,13 @@ struct PetFeedingView: View {
     @State private var logSheetTarget: FeedingLogSheetTarget?
     @State private var photoQuickLogTarget: FoodPhotoQuickLogTarget?
     @State private var suggestionSheetPet: PetProfile?
+    @State private var showingRecalcSheet = false
+    /// 界面显示用的时间；只在「缺口喂食建议该不该显示」翻转时更新，避免每分钟重绘
+    @State private var clockNow = Date()
+
+    /// 每分钟对一次表：跨过 17 点时让当天的缺口喂食建议自动出现。
+    /// 用静态常量保证始终是同一个发布者，页面重建时不会重新计时
+    private static let clockTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     private static let cobaltBlue = Color(hex: "#2563EB")
     private static let mintGreen = Color(hex: "#10B981")
@@ -83,6 +90,15 @@ struct PetFeedingView: View {
             .sheet(isPresented: $showingDatePicker) {
                 datePickerSheet
             }
+            .sheet(isPresented: $showingRecalcSheet) {
+                FeedingRecalcSheet(store: store)
+            }
+            .onReceive(Self.clockTimer) { now in
+                let shouldShow = PetFeedingStore.shouldShowDeficitSuggestion(isTodaySelected: store.isTodaySelected, now: now)
+                if shouldShow != showsDeficitSuggestion {
+                    clockNow = now
+                }
+            }
         }
     }
 
@@ -117,7 +133,14 @@ struct PetFeedingView: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 petSwitcherStrip(activePet: pet)
                 dateSwitcherBar
+
+                let staleNutritionCount = store.staleNutritionEntryCount
+                if staleNutritionCount > 0 {
+                    staleNutritionBanner(count: staleNutritionCount)
+                }
+
                 heroCard(for: pet, summary: summary)
+                PetWeightCard(store: store, pet: pet)
                 deficitSuggestionSection(for: pet, summary: summary)
 
                 ForEach(MealSlot.mainMeals) { slot in
@@ -249,6 +272,34 @@ struct PetFeedingView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    // MARK: - Stale Nutrition Banner
+
+    /// 有进食记录关联的项目在记录后改过成分/热量，这些记录仍按旧数据计算：提示并可一键按最新数据重算
+    private func staleNutritionBanner(count: Int) -> some View {
+        Button {
+            showingRecalcSheet = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Self.amberOrange)
+                Text("\(count) 条进食记录仍按旧营养数据计算")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text("按最新数据重算 →")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Self.cobaltBlue)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Hero Card
@@ -387,6 +438,11 @@ struct PetFeedingView: View {
 
     // MARK: - Deficit Suggestion Section
 
+    /// 缺口喂食建议只在今天 17 点后显示；历史日期不显示
+    private var showsDeficitSuggestion: Bool {
+        PetFeedingStore.shouldShowDeficitSuggestion(isTodaySelected: store.isTodaySelected, now: clockNow)
+    }
+
     @ViewBuilder
     private func deficitSuggestionSection(for pet: PetProfile, summary: DailyFeedingSummary) -> some View {
         let defaultSlot = defaultMealSlotForCurrentTime()
@@ -398,7 +454,7 @@ struct PetFeedingView: View {
             mealSlot: defaultSlot
         )
 
-        if advice.hasDeficit {
+        if showsDeficitSuggestion, advice.hasDeficit {
             if advice.isBelowTargetRange {
                 deficitFullSuggestionCard(pet: pet, advice: advice, defaultSlot: defaultSlot)
             } else {
@@ -712,6 +768,12 @@ struct PetFeedingView: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
                             .background(entry.isOneTime ? Self.mintGreen.opacity(0.14) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+
+                        if store.isNutritionStale(entry) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Self.amberOrange)
+                        }
                     }
 
                     HStack(spacing: 6) {

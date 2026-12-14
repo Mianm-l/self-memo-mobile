@@ -680,7 +680,42 @@ struct SingleIngredientTemplate: Identifiable {
     }
 }
 
-/// 单条进食记录（记录时快照热量与营养密度，后续修改配方不影响历史数据；支持拍照识图单次记入，不写入进食项目库）
+/// 进食记录上保存的营养密度快照（每 100g 热量与三大营养），记入时取自进食项目；用于比对项目库当前值是否已被修改
+struct LogNutritionSnapshot: Hashable {
+    var kcalPer100g: Double
+    var proteinPct: Double
+    var fatPct: Double
+    var carbPct: Double
+
+    init(kcalPer100g: Double, proteinPct: Double, fatPct: Double, carbPct: Double) {
+        self.kcalPer100g = kcalPer100g
+        self.proteinPct = proteinPct
+        self.fatPct = fatPct
+        self.carbPct = carbPct
+    }
+
+    /// 进食项目库当前的营养值
+    init(food: FoodItem) {
+        let nut = food.nutrition
+        self.init(kcalPer100g: nut.kcalPer100g, proteinPct: nut.proteinPct, fatPct: nut.fatPct, carbPct: nut.carbPct)
+    }
+
+    /// 进食记录上保存的快照
+    init(entry: FeedingLogEntry) {
+        self.init(kcalPer100g: entry.kcalPer100g, proteinPct: entry.proteinPct, fatPct: entry.fatPct, carbPct: entry.carbPct)
+    }
+
+    /// 容差内的差异视为一致（与记录编辑页「项目库已更新」的判定同口径）
+    func differs(from other: LogNutritionSnapshot) -> Bool {
+        abs(kcalPer100g - other.kcalPer100g) > 0.05
+            || abs(proteinPct - other.proteinPct) > 0.05
+            || abs(fatPct - other.fatPct) > 0.05
+            || abs(carbPct - other.carbPct) > 0.05
+    }
+}
+
+/// 单条进食记录（记录时快照热量与营养密度，默认不随项目修改而变化；可在项目保存时或按范围用项目库最新值重算。
+/// 支持拍照识图单次记入，不写入进食项目库）
 struct FeedingLogEntry: Identifiable, Codable, Equatable {
     var id: UUID
     var petID: UUID
@@ -769,6 +804,16 @@ struct FeedingLogEntry: Identifiable, Codable, Equatable {
 
     var carbG: Double {
         carbPct * grams / 100.0
+    }
+
+    /// 用新的营养密度快照覆盖本条记录的计算口径，并同步项目的计算方式与分类标签（克重、餐次、备注不变）
+    mutating func applyNutrition(_ snapshot: LogNutritionSnapshot, mode: FoodCalculationMode, category: FoodCategory) {
+        self.mode = mode
+        self.category = category
+        kcalPer100g = snapshot.kcalPer100g
+        proteinPct = snapshot.proteinPct
+        fatPct = snapshot.fatPct
+        carbPct = snapshot.carbPct
     }
 }
 
