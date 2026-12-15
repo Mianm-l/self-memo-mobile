@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var showingFeedingPDFExport = false
     @State private var showingSlicePicker = false
     @State private var showingModelSettings = false
+    @State private var showingWalkProbe = false
     @State private var dismissedUnreadableNotices = false
 
     var body: some View {
@@ -80,6 +81,13 @@ struct SettingsView: View {
                     }
                 }
 
+                // 遛狗方案阶段 0：只验证侧载后能不能读 Apple 健康里的训练和路线
+                Section("遛狗") {
+                    entryRow("手表读取验证（阶段 0）", icon: "figure.walk") {
+                        showingWalkProbe = true
+                    }
+                }
+
                 Section("模型与云端") {
                     entryRow("云端模型设置（识图 / 语音共用）", icon: "sparkles") {
                         showingModelSettings = true
@@ -116,6 +124,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showingModelSettings) {
             FoodVisionSettingsSheet()
+        }
+        .sheet(isPresented: $showingWalkProbe) {
+            WalkHealthKitProbeView()
         }
     }
 

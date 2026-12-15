@@ -4,6 +4,7 @@ import UIKit
 private enum AppTab: Hashable {
     case today
     case feeding
+    case walk
     case medical
     case voiceMemo
     case settings
@@ -35,6 +36,13 @@ struct MouseMemoApp: App {
                         Label("宠物进食", systemImage: "pawprint.fill")
                     }
                     .tag(AppTab.feeding)
+
+                // 遛狗方案阶段 0：先放一个空页签，看系统标签栏怎么排第 6 个
+                WalkTabPlaceholderView()
+                    .tabItem {
+                        Label("遛狗", systemImage: "figure.walk")
+                    }
+                    .tag(AppTab.walk)
 
                 PetMedicalView(feedingStore: feedingStore, medicalStore: medicalStore)
                     .tabItem {

@@ -43,6 +43,8 @@ targets:
         # 运行时读取,用来区分正式版与测试版(见 TransparentBackgroundStore)
         MouseMemoAppGroupID: $(MOUSEMEMO_APP_GROUP)
         MouseMemoURLScheme: $(MOUSEMEMO_URL_SCHEME)
+        # 只读健康里的体能训练和路线,用来导入狗戴手表记的遛狗;不写入
+        NSHealthShareUsageDescription: 读取 Apple 健康里的体能训练和运动路线，用来把狗戴手表记录的遛狗距离和路线导入本 App；只读，不写入
         LSSupportsOpeningDocumentsInPlace: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -72,6 +74,7 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.mouse.memo.MouseMemo
+        com.apple.developer.healthkit: true
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
