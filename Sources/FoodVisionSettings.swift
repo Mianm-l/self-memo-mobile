@@ -2,9 +2,10 @@ import Foundation
 import Security
 import SwiftUI
 
-/// 支持的视觉大模型接口预设（均走 OpenAI Chat Completions Vision 兼容协议）
+/// 支持的视觉大模型接口预设（Claude 走 Anthropic 原生 Messages API，其余走 OpenAI Chat Completions Vision 兼容协议）
 enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
     case qwen
+    case anthropic
     case openai
     case zhipu
     case deepseek
@@ -15,6 +16,7 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .qwen: return "阿里千问 (百炼)"
+        case .anthropic: return "Claude (Anthropic)"
         case .openai: return "OpenAI"
         case .zhipu: return "智谱 GLM-4V"
         case .deepseek: return "DeepSeek"
@@ -25,6 +27,7 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
     var defaultBaseURL: String {
         switch self {
         case .qwen: return "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        case .anthropic: return ClaudeMessagesClient.defaultBaseURL
         case .openai: return "https://api.openai.com/v1"
         case .zhipu: return "https://open.bigmodel.cn/api/paas/v4"
         case .deepseek: return "https://api.deepseek.com/v1"
@@ -35,6 +38,7 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
     var defaultModelName: String {
         switch self {
         case .qwen: return "qwen-vl-max-latest"
+        case .anthropic: return ClaudeMessagesClient.defaultModel
         case .openai: return "gpt-4o-mini"
         case .zhipu: return "glm-4v-flash"
         case .deepseek: return "deepseek-chat"
@@ -45,12 +49,16 @@ enum FoodVisionProviderPreset: String, Codable, CaseIterable, Identifiable {
     var modelPlaceholder: String {
         switch self {
         case .qwen: return "如 qwen-vl-max-latest / qwen-vl-plus"
+        case .anthropic: return "如 claude-opus-5-5 / claude-sonnet-5-5 / claude-haiku-5-5"
         case .openai: return "如 gpt-4o-mini / gpt-4.1-mini"
         case .zhipu: return "如 glm-4v-flash / glm-4v-plus"
         case .deepseek: return "如 deepseek-chat / deepseek-reasoner"
         case .custom: return "如 qwen2.5-vl-7b-instruct"
         }
     }
+
+    /// 是否走 Anthropic 原生 Messages API
+    var usesClaudeMessagesAPI: Bool { self == .anthropic }
 }
 
 /// 食物拍照识图视觉大模型配置
@@ -80,6 +88,14 @@ struct FoodVisionSettings: Codable, Equatable {
         modelName = try c.decodeIfPresent(String.self, forKey: .modelName) ?? FoodVisionProviderPreset.qwen.defaultModelName
     }
 
+    /// 实际发起推理请求的地址：Claude 预设为 `{base}/messages`，其余为 `{base}/chat/completions`
+    func normalizedInferenceURL() -> URL? {
+        if preset.usesClaudeMessagesAPI {
+            return ClaudeMessagesClient.messagesURL(baseURL: baseURL)
+        }
+        return normalizedChatCompletionsURL()
+    }
+
     func normalizedChatCompletionsURL() -> URL? {
         let trimmed = baseURL
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -103,8 +119,11 @@ struct FoodVisionSettings: Codable, Equatable {
         return parsed.appendingPathComponent("chat").appendingPathComponent("completions")
     }
 
-    /// 推导 OpenAI 兼容的模型列表接口地址（GET {base}/models）
+    /// 推导模型列表接口地址（GET {base}/models）
     func normalizedModelsListURL() -> URL? {
+        if preset.usesClaudeMessagesAPI {
+            return ClaudeMessagesClient.modelsURL(baseURL: baseURL)
+        }
         guard let completionsURL = normalizedChatCompletionsURL() else { return nil }
         let text = completionsURL.absoluteString
         let suffix = "/chat/completions"
@@ -122,7 +141,7 @@ enum FoodVisionSettingsError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidEndpoint:
-            return "接口 Base URL 无效，请填写以 https:// 开头的兼容地址"
+            return "接口 Base URL 无效，请填写以 https:// 开头的接口地址"
         case .missingAPIKey:
             return "请先填写 API Key"
         case .missingModelName:
@@ -164,7 +183,7 @@ final class FoodVisionSettingsStore: ObservableObject {
     var isConfiguredAndEnabled: Bool {
         settings.isOnlineEnabled
             && hasAPIKey
-            && settings.normalizedChatCompletionsURL() != nil
+            && settings.normalizedInferenceURL() != nil
             && !settings.modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -176,7 +195,7 @@ final class FoodVisionSettingsStore: ObservableObject {
         if !settings.isOnlineEnabled {
             return "已暂停视觉模型 · 当前纯本地离线识别"
         }
-        if settings.normalizedChatCompletionsURL() == nil || model.isEmpty {
+        if settings.normalizedInferenceURL() == nil || model.isEmpty {
             return "模型配置不完整 · 当前纯本地离线识别"
         }
         return "视觉大模型就绪 (\(model))"
@@ -198,7 +217,7 @@ final class FoodVisionSettingsStore: ObservableObject {
     }
 
     func testConnection(settings testSettings: FoodVisionSettings, apiKey testKey: String) async throws -> String {
-        guard let url = testSettings.normalizedChatCompletionsURL() else {
+        guard let url = testSettings.normalizedInferenceURL() else {
             throw FoodVisionSettingsError.invalidEndpoint
         }
         let cleanedKey = testKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -208,6 +227,15 @@ final class FoodVisionSettingsStore: ObservableObject {
         let cleanedModel = testSettings.modelName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedModel.isEmpty else {
             throw FoodVisionSettingsError.missingModelName
+        }
+
+        if testSettings.preset.usesClaudeMessagesAPI {
+            let payload: [String: Any] = [
+                "model": cleanedModel,
+                "messages": [["role": "user", "content": "请只回复 OK"]]
+            ]
+            _ = try await ClaudeMessagesClient.send(url: url, apiKey: cleanedKey, openAIStylePayload: payload, timeout: 30)
+            return "连接成功，模型「\(cleanedModel)」可正常响应"
         }
 
         let body: [String: Any] = [
@@ -251,7 +279,11 @@ final class FoodVisionSettingsStore: ObservableObject {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
-        request.setValue("Bearer \(cleanedKey)", forHTTPHeaderField: "Authorization")
+        if listSettings.preset.usesClaudeMessagesAPI {
+            ClaudeMessagesClient.applyHeaders(to: &request, apiKey: cleanedKey)
+        } else {
+            request.setValue("Bearer \(cleanedKey)", forHTTPHeaderField: "Authorization")
+        }
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {

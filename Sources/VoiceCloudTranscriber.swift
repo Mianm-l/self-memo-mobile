@@ -38,14 +38,20 @@ struct VoiceResolvedCloudEndpoint: Equatable, Sendable {
     let asrModel: String
     let llmModel: String
     let isSiliconFlowStyle: Bool
+    /// 走 Anthropic 原生 Messages API（Claude 预设）
+    var usesClaudeMessagesAPI: Bool = false
 
     var hasValidKeyAndURL: Bool {
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         chatCompletionsURL != nil
     }
 
+    /// 大模型推理地址：Claude 为 `{base}/messages`，其余为 `{base}/chat/completions`
     var chatCompletionsURL: URL? {
-        Self.normalizeEndpoint(baseURL: baseURL, suffix: ["chat", "completions"])
+        if usesClaudeMessagesAPI {
+            return ClaudeMessagesClient.messagesURL(baseURL: baseURL)
+        }
+        return Self.normalizeEndpoint(baseURL: baseURL, suffix: ["chat", "completions"])
     }
 
     var audioTranscriptionsURL: URL? {
@@ -103,6 +109,18 @@ enum VoiceCloudTranscriber {
                 asrModel: "qwen3-asr-flash",
                 llmModel: llmModel.isEmpty ? "qwen-plus" : llmModel,
                 isSiliconFlowStyle: false
+            )
+        case .anthropic:
+            // Claude 没有语音转写接口：转写走本地模型，校对与重点提炼用 Claude
+            return VoiceResolvedCloudEndpoint(
+                sourceLabel: "共用识图配置 · Claude",
+                baseURL: shared.baseURL,
+                apiKey: key,
+                asrTransport: .none,
+                asrModel: "",
+                llmModel: llmModel.isEmpty ? ClaudeMessagesClient.defaultModel : llmModel,
+                isSiliconFlowStyle: false,
+                usesClaudeMessagesAPI: true
             )
         case .openai:
             return VoiceResolvedCloudEndpoint(
@@ -463,7 +481,7 @@ enum VoiceCloudTranscriber {
             "temperature": 0.1
         ]
 
-        let rawContent = try await postChatCompletion(url: url, apiKey: endpoint.apiKey, payload: payload, timeout: 180)
+        let rawContent = try await postChatCompletion(endpoint: endpoint, url: url, payload: payload, timeout: 180)
         let clean = VoiceSenseVoiceEngine.cleanSenseVoiceText(rawContent)
         guard !clean.isEmpty else { throw VoiceCloudError.emptyResponse }
         return alignPlainTranscriptToSegments(
@@ -521,7 +539,7 @@ enum VoiceCloudTranscriber {
                 ],
                 "temperature": 0.1
             ]
-            if let out = try? await postChatCompletion(url: url, apiKey: endpoint.apiKey, payload: payload, timeout: 60) {
+            if let out = try? await postChatCompletion(endpoint: endpoint, url: url, payload: payload, timeout: 60) {
                 let candidate = out.trimmingCharacters(in: .whitespacesAndNewlines)
                 let ratio = Double(candidate.count) / Double(max(1, chunk.count))
                 if !candidate.isEmpty && ratio >= 0.72 && ratio <= 1.28 {
@@ -583,7 +601,7 @@ enum VoiceCloudTranscriber {
             "temperature": 0.15
         ]
 
-        guard let raw = try? await postChatCompletion(url: url, apiKey: endpoint.apiKey, payload: payload, timeout: 60) else {
+        guard let raw = try? await postChatCompletion(endpoint: endpoint, url: url, payload: payload, timeout: 60) else {
             return nil
         }
 
@@ -683,18 +701,26 @@ enum VoiceCloudTranscriber {
             "max_tokens": 10,
             "temperature": 0
         ]
-        _ = try await postChatCompletion(url: url, apiKey: endpoint.apiKey, payload: payload, timeout: 20)
+        _ = try await postChatCompletion(endpoint: endpoint, url: url, payload: payload, timeout: endpoint.usesClaudeMessagesAPI ? 30 : 20)
         return "连接成功（\(endpoint.sourceLabel) · \(model)）"
     }
 
     // MARK: - Helpers
 
     private static func postChatCompletion(
+        endpoint: VoiceResolvedCloudEndpoint,
         url: URL,
-        apiKey: String,
         payload: [String: Any],
         timeout: TimeInterval
     ) async throws -> String {
+        let apiKey = endpoint.apiKey
+        if endpoint.usesClaudeMessagesAPI {
+            do {
+                return try await ClaudeMessagesClient.send(url: url, apiKey: apiKey, openAIStylePayload: payload, timeout: timeout)
+            } catch let FoodVisionSettingsError.invalidServerResponse(code, message) {
+                throw VoiceCloudError.httpError(code, message)
+            }
+        }
         let dataBody = try JSONSerialization.data(withJSONObject: payload)
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

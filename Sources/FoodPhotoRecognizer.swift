@@ -697,7 +697,7 @@ enum FoodPhotoRecognizer {
     ) async -> FoodPhotoRecognitionResult {
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanModel = settings.modelName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let endpointURL = settings.normalizedChatCompletionsURL()
+        let endpointURL = settings.normalizedInferenceURL()
 
         if preferOnline,
            settings.isOnlineEnabled,
@@ -711,7 +711,8 @@ enum FoodPhotoRecognizer {
                     userHint: userHint,
                     endpointURL: url,
                     model: cleanModel,
-                    apiKey: cleanKey
+                    apiKey: cleanKey,
+                    usesClaudeMessagesAPI: settings.preset.usesClaudeMessagesAPI
                 )
                 return llmResult
             } catch {
@@ -740,7 +741,8 @@ enum FoodPhotoRecognizer {
         userHint: String,
         endpointURL: URL,
         model: String,
-        apiKey: String
+        apiKey: String,
+        usesClaudeMessagesAPI: Bool
     ) async throws -> FoodPhotoRecognitionResult {
         guard let jpegData = encodedJPEGData(from: image) else {
             throw NSError(domain: "FoodPhotoRecognizer", code: -1, userInfo: [NSLocalizedDescriptionKey: "无法编码照片图像"])
@@ -801,24 +803,33 @@ enum FoodPhotoRecognizer {
             "temperature": 0.2
         ]
 
-        let payload = try JSONSerialization.data(withJSONObject: body)
-        var request = URLRequest(url: endpointURL)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 60
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = payload
+        let contentText: String
+        if usesClaudeMessagesAPI {
+            contentText = try await ClaudeMessagesClient.send(
+                url: endpointURL,
+                apiKey: apiKey,
+                openAIStylePayload: body,
+                timeout: 90
+            )
+        } else {
+            let payload = try JSONSerialization.data(withJSONObject: body)
+            var request = URLRequest(url: endpointURL)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 60
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            request.httpBody = payload
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw NSError(domain: "FoodPhotoRecognizer", code: -2, userInfo: [NSLocalizedDescriptionKey: "网络响应异常"])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw NSError(domain: "FoodPhotoRecognizer", code: -2, userInfo: [NSLocalizedDescriptionKey: "网络响应异常"])
+            }
+            guard (200...299).contains(http.statusCode) else {
+                let msg = FoodVisionSettingsStore.extractErrorMessage(from: data)
+                throw FoodVisionSettingsError.invalidServerResponse(statusCode: http.statusCode, message: msg)
+            }
+            contentText = try extractAssistantMessageContent(from: data)
         }
-        guard (200...299).contains(http.statusCode) else {
-            let msg = FoodVisionSettingsStore.extractErrorMessage(from: data)
-            throw FoodVisionSettingsError.invalidServerResponse(statusCode: http.statusCode, message: msg)
-        }
-
-        let contentText = try extractAssistantMessageContent(from: data)
         let parsed = try parseVisionPayload(from: contentText)
 
         let scaleReading = parsed.scaleReadingGrams
