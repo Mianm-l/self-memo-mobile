@@ -1,0 +1,101 @@
+name: 单元测试
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+# 同一分支上新一次推送会取消还没跑完的旧任务
+concurrency:
+  group: unit-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 查看 Xcode 版本
+        run: xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 选择可用的 iPhone 模拟器
+        id: simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              match = re.search(r"\.iOS-(\d+)-(\d+)", runtime)
+              version = (int(match.group(1)), int(match.group(2))) if match else (-1, -1)
+              for device in devices:
+                  if device.get("isAvailable") and device["name"].startswith("iPhone"):
+                      candidates.append((version, device["name"], device["udid"]))
+          if not candidates:
+              listing = {name: [d["name"] for d in devices] for name, devices in data.get("devices", {}).items()}
+              sys.exit("没有可用的 iPhone 模拟器：" + json.dumps(listing, ensure_ascii=False)[:600])
+          candidates.sort(reverse=True)
+          print(candidates[0][2])
+          ')
+          if [ -z "$udid" ]; then
+            echo "::error::没有选出模拟器"
+            exit 1
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$udid"
+
+      - name: 编译测试
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MouseMemo.xcodeproj \
+            -scheme MouseMemo \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build \
+            build-for-testing \
+            -quiet 2>&1 | tee /tmp/xcodebuild.log || {
+              grep -E "error:|fatal error:" /tmp/xcodebuild.log | head -n 20 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              exit 65
+            }
+
+      - name: 运行测试
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MouseMemo.xcodeproj \
+            -scheme MouseMemo \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build \
+            test-without-building 2>&1 | tee /tmp/xctest.log || {
+              grep -E "error:|failed \(" /tmp/xctest.log | tail -n 40 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              tail -n 40 /tmp/xctest.log
+              exit 65
+            }
+          grep -E "Executed [0-9]+ tests" /tmp/xctest.log | tail -n 1
+
+      - name: 测试宿主崩溃时打印崩溃报告
+        if: failure()
+        run: |
+          report=$(ls -t ~/Library/Logs/DiagnosticReports/MouseMemo-*.ips 2>/dev/null | head -n 1)
+          if [ -n "$report" ]; then
+            echo "崩溃报告：$report"
+            head -c 6000 "$report"
+          else
+            echo "没有找到 MouseMemo 的崩溃报告"
+          fi
