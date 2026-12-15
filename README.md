@@ -106,7 +106,7 @@
 
 识图(拍照识食、营养标签)和语音(转写、精校、纪要)共用一份配置。API Key 存在 Keychain 里,其余设置存本机。没启用就不会发起任何请求。
 
-所有预设都走 OpenAI Chat Completions 兼容协议:
+除 Claude 外,预设都走 OpenAI Chat Completions 兼容协议(`/chat/completions`):
 
 | 预设 | 默认 Base URL | 默认模型 |
 |---|---|---|
@@ -114,7 +114,14 @@
 | OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
 | 智谱 GLM-4V | `https://open.bigmodel.cn/api/paas/v4` | `glm-4v-flash` |
 | DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
+| Claude(Anthropic) | `https://api.anthropic.com/v1` | `claude-opus-5-5` |
 | 自定义兼容接口 | 自填 | 自填 |
+
+Claude 走 Anthropic 原生 Messages API(`Sources/ClaudeMessagesClient.swift`):
+- 请求发到 `/messages`,用 `x-api-key` 鉴权。系统提示放在顶层 `system` 字段,图片用 base64 image 块。
+- 不发 `temperature`:所用的 API 版本 `anthropic-version: 2026-10-21` 遇到这个参数会直接返回 400。
+- Base URL 是 `api.anthropic.com` 时,开启服务端拒答回退(`fallbacks: "default"`)。
+- Claude 不支持音频输入,所以语音的云端转写不走 Claude,只用它做精校和纪要。
 
 设置页可以测试连接,也可以从 `/models` 拉取可选的模型列表。新增预设改 `Sources/FoodVisionSettings.swift` 里的 `FoodVisionProviderPreset`;语音这边怎么复用这份配置,在 `Sources/VoiceCloudTranscriber.swift` 的 `resolveEndpoint` 里。
 
