@@ -115,12 +115,18 @@ struct WalkMedicationPeriod: Equatable {
     var endedAt: Date?
 }
 
+/// 一次开始或停用
+struct WalkMedicationChange: Equatable {
+    var name: String
+    var date: Date
+}
+
 /// 用药上下文（方案 §10.2）：只并列陈述，不做因果推断
 struct WalkMedicationContext: Equatable {
     /// 近 14 天内开始的药，按日期倒序
-    var started: [(name: String, date: Date)]
+    var started: [WalkMedicationChange]
     /// 近 14 天内停用的药，按日期倒序
-    var stopped: [(name: String, date: Date)]
+    var stopped: [WalkMedicationChange]
     /// 目前用药中的药名
     var ongoing: [String]
 }
@@ -301,16 +307,16 @@ enum WalkActivityAnalyzer {
     /// 近 14 天内开始和停用的药，以及目前用药中的药名
     static func medicationContext(_ periods: [WalkMedicationPeriod], now: Date = Date()) -> WalkMedicationContext {
         let cutoff = now.addingTimeInterval(-Double(medicationContextDays) * secondsPerDay)
-        var started: [(name: String, date: Date)] = []
-        var stopped: [(name: String, date: Date)] = []
+        var started: [WalkMedicationChange] = []
+        var stopped: [WalkMedicationChange] = []
         var ongoing: [String] = []
         for period in periods {
             if period.startedAt >= cutoff {
-                started.append((period.name, period.startedAt))
+                started.append(WalkMedicationChange(name: period.name, date: period.startedAt))
             }
             if let endedAt = period.endedAt {
                 if endedAt >= cutoff {
-                    stopped.append((period.name, endedAt))
+                    stopped.append(WalkMedicationChange(name: period.name, date: endedAt))
                 }
             } else {
                 ongoing.append(period.name)
