@@ -14,9 +14,6 @@ struct WalkHomeView: View {
     private static let amberOrange = Color(hex: "#F59E0B")
     private static let coralRed = Color(hex: "#EF4444")
 
-    /// 每分钟跳一次，让「今天」的时长和提示跟着时间走
-    private static let clockTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
-
     @State private var showingDatePicker = false
     @State private var entryTarget: WalkEntryTarget?
     @State private var showingWatchSettings = false
@@ -90,6 +87,11 @@ struct WalkHomeView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                NavigationLink {
+                    WalkStatsView(store: store, medicalStore: medicalStore)
+                } label: {
+                    Label("统计", systemImage: "chart.bar")
+                }
                 Menu {
                     Button {
                         showingWatchSettings = true
@@ -154,7 +156,7 @@ struct WalkHomeView: View {
             let minutes = min(240, max(1, Int((handoff.durationSeconds / 60).rounded())))
             entryTarget = WalkEntryTarget(mode: .create(petID: handoff.petID, date: handoff.startedAt, prefillDurationMinutes: minutes))
         }
-        .onReceive(Self.clockTimer) { now in
+        .onReceive(WalkHomeClock.timer) { now in
             clockNow = now
         }
         .onAppear {
