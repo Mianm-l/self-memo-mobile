@@ -141,11 +141,13 @@ struct MouseMemoApp: App {
 
     private func tabPage<Content: View>(_ content: Content, tab: AppTab) -> some View {
         let isActive = selectedTab == tab
-        return content
-            .opacity(isActive ? 1 : 0)
-            .allowsHitTesting(isActive)
-            .accessibilityHidden(!isActive)
-            .zIndex(isActive ? 1 : 0)
+        return NavigationStack {
+            content
+        }
+        .opacity(isActive ? 1 : 0)
+        .allowsHitTesting(isActive)
+        .accessibilityHidden(!isActive)
+        .zIndex(isActive ? 1 : 0)
     }
 
     private func selectTab(_ tab: AppTab) {
@@ -194,6 +196,10 @@ private struct AppTabBar: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 5)
+        // 高度必须写死：栏在 safeAreaInset 里没有任何高度约束时会被提案撑到整屏高，
+        // 材质胶囊跟着变成盖住全屏的大椭圆（139 测试包真机翻车现场）；写死后提案再大也不受影响
+        .frame(height: 58)
+        .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay {
             Capsule()
@@ -232,7 +238,7 @@ private struct AppTabBar: View {
                 .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                 .padding(.vertical, 8)
                 .padding(.horizontal, 2)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .contentShape(Capsule())
         }
