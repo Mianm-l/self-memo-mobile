@@ -281,18 +281,18 @@ struct RestDayMark: Identifiable, Codable, Equatable, Hashable {
 struct WalkLossyArray<Element: Decodable>: Decodable {
     var elements: [Element]
 
+    /// 每个元素先包一层不会抛错的壳再解：直接 try? 解单个元素的话，失败后下标不一定前进，
+    /// 第二个元素一坏后面的就全丢了
     init(from decoder: Decoder) throws {
-        var container = try decoder.unkeyedContainer()
-        var result: [Element] = []
-        while !container.isAtEnd {
-            let indexBefore = container.currentIndex
-            if let element = try? container.decode(Element.self) {
-                result.append(element)
-            } else if container.currentIndex == indexBefore {
-                // 解码失败却没前进时剩下的不要了，避免死循环
-                break
-            }
+        elements = (try? decoder.singleValueContainer().decode([LossyElement<Element>].self))?
+            .compactMap(\.value) ?? []
+    }
+
+    private struct LossyElement<Value: Decodable>: Decodable {
+        var value: Value?
+
+        init(from decoder: Decoder) throws {
+            value = try? Value(from: decoder)
         }
-        elements = result
     }
 }

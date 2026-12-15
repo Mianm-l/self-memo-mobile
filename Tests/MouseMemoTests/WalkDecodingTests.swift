@@ -38,7 +38,7 @@ final class WalkDecodingTests: XCTestCase {
           "movingSeconds": 1680,
           "stopSeconds": 240,
           "stopCount": 2,
-          "speedHistogram": [0, 120, 300, 60],
+          "speedHistogram": [0, 120, 300, 0, 0, 0, 60],
           "speedByMinute": [1.2, 1.3, 0],
           "vehicleMinutes": [],
           "excludedDistanceM": 0,
@@ -87,9 +87,9 @@ final class WalkDecodingTests: XCTestCase {
         XCTAssertEqual(watch.dayKey, "2026-06-09")
         XCTAssertEqual(watch.distanceM, 1620, accuracy: 0.001)
         XCTAssertEqual(watch.stopCount, 2)
-        XCTAssertEqual(watch.speedHistogram, [0, 120, 300, 60])
+        XCTAssertEqual(watch.speedHistogram, [0, 120, 300, 0, 0, 0, 60])
         XCTAssertEqual(watch.lowSpeedSeconds, 420, accuracy: 0.001)
-        XCTAssertEqual(watch.moderatePlusSeconds, 360, accuracy: 0.001)
+        XCTAssertEqual(watch.moderatePlusSeconds, 60, accuracy: 0.001)
         // 标记里不认识的值丢掉
         XCTAssertEqual(watch.flags, [.suspectedVehicle])
         XCTAssertNil(watch.manualDistanceM)
