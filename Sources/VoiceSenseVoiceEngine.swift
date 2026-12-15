@@ -111,11 +111,20 @@ enum VoiceSenseVoiceEngine {
         guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        let dir = appSupport
-            .appendingPathComponent("MouseMemoModels", isDirectory: true)
-            .appendingPathComponent(modelFolderName, isDirectory: true)
+        let modelsRoot = appSupport.appendingPathComponent("MouseMemoModels", isDirectory: true)
+        let dir = modelsRoot.appendingPathComponent(modelFolderName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        excludeFromBackup(modelsRoot)
+        excludeFromBackup(dir)
         return dir
+    }
+
+    /// 可重新下载的大型离线模型排除在 iCloud 备份之外
+    private static func excludeFromBackup(_ url: URL) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
     }
 
     static var isModelInstalled: Bool {
@@ -189,6 +198,8 @@ enum VoiceSenseVoiceEngine {
                 onProgress(0.03 + fraction * 0.96, String(format: "正在下载模型 %.1f / 226 MB...", mb))
             }
         }
+        excludeFromBackup(tokensDest)
+        excludeFromBackup(modelDest)
         onProgress(1.0, "SenseVoice 本地语音大模型已就绪")
     }
 

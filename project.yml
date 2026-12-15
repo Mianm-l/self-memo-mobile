@@ -1,6 +1,7 @@
 name: MouseMemo
 options:
-  bundleIdPrefix: com.mouse.memo
+  bundleIdPrefix: com.weizhesoft
+  developmentLanguage: zh-Hans
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -13,13 +14,15 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: TGDH5H52UA
     # 正式版的标识,写进 Info.plist;Test 配置在下面换成测试版的值
-    MOUSEMEMO_APP_GROUP: group.com.mouse.memo.MouseMemo
+    MOUSEMEMO_APP_GROUP: group.com.weizhesoft.mousememo
     MOUSEMEMO_URL_SCHEME: mousememo
     MOUSEMEMO_DISPLAY_NAME: MouseMemo
   configs:
     Test:
-      MOUSEMEMO_APP_GROUP: group.com.mouse.memo.MouseMemo.test
+      MOUSEMEMO_APP_GROUP: group.com.weizhesoft.mousememo.test
       MOUSEMEMO_URL_SCHEME: mousememo-test
       MOUSEMEMO_DISPLAY_NAME: MouseMemo Test
 packages:
@@ -37,6 +40,25 @@ targets:
       - target: MemoWidget
       - package: SherpaOnnx
         product: sherpa-onnx
+    postBuildScripts:
+      - name: Fix onnxruntime.framework MinimumOSVersion for App Store Connect
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          FW="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/onnxruntime.framework"
+          PLIST="${FW}/Info.plist"
+          if [ -f "${PLIST}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion ${IPHONEOS_DEPLOYMENT_TARGET}" "${PLIST}" \
+              || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string ${IPHONEOS_DEPLOYMENT_TARGET}" "${PLIST}"
+            if [ "${PLATFORM_NAME:-}" = "iphoneos" ]; then
+              /usr/libexec/PlistBuddy -c "Delete :CFBundleSupportedPlatforms" "${PLIST}" 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :CFBundleSupportedPlatforms array" "${PLIST}"
+              /usr/libexec/PlistBuddy -c "Add :CFBundleSupportedPlatforms:0 string iPhoneOS" "${PLIST}"
+            fi
+            if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+              /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --preserve-metadata=identifier,entitlements --timestamp=none "${FW}"
+            fi
+          fi
     info:
       path: Sources/Info.plist
       properties:
@@ -44,6 +66,7 @@ targets:
         MouseMemoAppGroupID: $(MOUSEMEMO_APP_GROUP)
         MouseMemoURLScheme: $(MOUSEMEMO_URL_SCHEME)
         LSSupportsOpeningDocumentsInPlace: false
+        ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIBackgroundModes:
@@ -71,9 +94,10 @@ targets:
       path: MouseMemo.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.mouse.memo.MouseMemo
+          - group.com.weizhesoft.mousememo
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleName: MouseMemo
         INFOPLIST_KEY_CFBundleDisplayName: $(MOUSEMEMO_DISPLAY_NAME)
@@ -95,7 +119,7 @@ targets:
           ENABLE_TESTABILITY: YES
         # 测试版 App:与正式版并存、数据隔离
         Test:
-          PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.test
+          PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo.test
           CODE_SIGN_ENTITLEMENTS: MouseMemo-Test.entitlements
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Test
   MemoWidget:
@@ -120,6 +144,8 @@ targets:
       properties:
         CFBundleName: MouseMemo
         CFBundleDisplayName: $(MOUSEMEMO_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # 小组件跳回所属 App 时要用同一个 scheme 和 App Group
         MouseMemoAppGroupID: $(MOUSEMEMO_APP_GROUP)
         MouseMemoURLScheme: $(MOUSEMEMO_URL_SCHEME)
@@ -131,10 +157,10 @@ targets:
       path: WidgetSources/MemoWidget.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.mouse.memo.MouseMemo
+          - group.com.weizhesoft.mousememo
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
         CURRENT_PROJECT_VERSION: "75"
@@ -143,7 +169,7 @@ targets:
       configs:
         # 测试版 App 的小组件:bundle ID 必须以所属 App 的 bundle ID 开头
         Test:
-          PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.test.widget
+          PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo.test.widget
           CODE_SIGN_ENTITLEMENTS: MemoWidget-Test.entitlements
   MouseMemoTests:
     type: bundle.unit-test
