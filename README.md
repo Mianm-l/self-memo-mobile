@@ -10,7 +10,7 @@
 | 工程 | XcodeGen(`project.yml`),生成的 `MouseMemo.xcodeproj` 不入库。共三个 target:主 App `MouseMemo`、小组件扩展 `MemoWidget`、单元测试 `MouseMemoTests` |
 | 三方依赖 | 只有 `sherpa-onnx`(SPM,端侧语音识别)。模型在 App 里按需下载,不占安装包 |
 | 最低系统 | iOS 17.0(可配置小组件依赖 iOS 17 的 AppIntents) |
-| 出包 | GitHub Actions 免签名出 ipa,在 Windows 上用 AltStore 侧载 |
+| 发布 | 在 `testflight` 分支开发;推 `testflight-*` tag,由 GitHub Actions 签名并上传 TestFlight |
 
 ---
 
@@ -157,7 +157,7 @@ xcodebuild test -project MouseMemo.xcodeproj -scheme MouseMemo \
   - entitlements 在根目录的 `MouseMemo-Test.entitlements` 和 `MemoWidget-Test.entitlements`。
   - App Group 和 scheme 由构建变量 `MOUSEMEMO_APP_GROUP` / `MOUSEMEMO_URL_SCHEME` 写进 Info.plist,代码再从 Info.plist 读(见 `TransparentBackgroundStore`)。
   - 要改测试版的标识,构建变量和 entitlements 两处一起改。
-- **分支命名**:`feature/YYYYMMDD-描述`。
+- **分支**:日常开发直接在 `testflight` 分支上做。`main` 停在切换 bundle ID 之前的旧版本(`com.mouse.memo.*`),不再合入。
 
 ### 目录结构
 
@@ -183,33 +183,61 @@ self-memo-mobile/
 ├── Tests/MouseMemoTests/              # 单元测试,在 iPhone 模拟器上的 App 里运行
 ├── Resources/Assets.xcassets/         # 图标:正式版 AppIcon,测试版 AppIcon-Test
 └── .github/workflows/
-    ├── build.yml                      # 出包:任意分支 push 都触发,功能分支另出测试版 ipa
+    ├── testflight.yml                 # 签名并上传 TestFlight:推 testflight-* tag 触发
+    ├── build.yml                      # 免签名 ipa:任意分支 push 都触发,非 main 分支另出测试版 ipa
     └── test.yml                       # 单元测试:任意分支 push 都触发,与出包互不影响
 ```
 
 ---
 
-## 发布流程
-
-iOS App 的编译和签名只能在 macOS 的 Xcode 上做。代码在哪台机器上写都行,出 ipa 交给 GitHub Actions 的免费 macOS 机器,最后回到 Windows 用 AltStore 侧载到手机。
+## 发布流程(TestFlight)
 
 ```
-功能分支 push → Actions 编译 + 单元测试 → 测试版 ipa 上真机验证
-             → 升构建号,推 main → 正式版 ipa → AltStore 覆盖安装
+testflight 分支 push → Actions 自动跑编译 + 单元测试
+                     → 打 testflight-* tag 并推送 → 签名上传 TestFlight → 手机上的 TestFlight App 安装
 ```
 
-1. **推功能分支**:仓库是 `Mianm-l/self-memo-mobile`(public,Actions 免费)。
-   - push 到任意分支,都会触发 `build.yml`(出包)和 `test.yml`(单元测试)。
-   - 只改了 `*.md` 不会触发。
-2. **装测试版**:功能分支编译通过后,那次运行的 artifact 里除了 `MouseMemo-unsigned-ipa`,还有一个 `MouseMemo-test-unsigned-ipa`。
-   - 它是独立的 App:名字带「测试」,图标有「测试版」色带,bundle ID 和 App Group 都和正式版不同。
-   - 和正式版同装在一台手机上,数据互不相通。
-   - 构建号取工作流的运行序号,可以直接覆盖安装上一版测试版。
-3. **出正式版**:真机验过之后,升 `project.yml` 里的 `CURRENT_PROJECT_VERSION`,再推 main。
-   - 只有 main 的包用来覆盖正式版。没验过的改动进不了正式版,编译错误也不会白白占掉构建号。
-4. **下载**:在 Actions 页打开 main 最新一次运行,在底部下载 `MouseMemo-unsigned-ipa`,解压得到 ipa。也可以手动 Run workflow 补跑一次。
+1. **开发**:改动直接提交到 `testflight` 分支并 push。`build.yml` 和 `test.yml` 会自动跑编译和单元测试;只改 `*.md` 的提交不会触发。
+2. **上传**:确认构建和测试都通过后,打 tag 推送:
+   ```sh
+   git tag testflight-$(date +%Y%m%d-%H%M) && git push origin --tags
+   ```
+   `testflight.yml` 会正式签名打包,然后直接上传 App Store Connect。
+   - 构建号 = 1000 + 这个工作流的运行序号,每次自动递增,不用改 `project.yml`。
+   - 版本号沿用 `project.yml` 里的 `MARKETING_VERSION`。发新版本时手动改它,主 App 和小组件两处一起改。
+   - 签名用云端管理的分发证书,不需要在 CI 上放证书和描述文件。
+3. **安装**:App Store Connect 处理大约 10 到 30 分钟,之后内部测试员就能在 TestFlight App 里安装或更新。Info.plist 已声明 `ITSAppUsesNonExemptEncryption: false`,不会再问出口合规问题。给外部测试员要先过 Beta 审核。
 
-## 安装:Windows + AltStore(自动续签)
+### 所需配置
+
+| 项 | 内容 |
+|---|---|
+| Apple 团队 | `TGDH5H52UA`(付费开发者账号) |
+| App Store Connect | 已建好 bundle ID 为 `com.weizhesoft.mousememo` 的 App;小组件是 `com.weizhesoft.mousememo.widget` |
+| 仓库 Secrets | `ASC_KEY_ID`、`ASC_ISSUER_ID`、`ASC_KEY_P8`(.p8 私钥全文) |
+| API Key 角色 | 必须是 **Admin**。权限不够时,导出那一步会报 `Cloud signing permission error` |
+
+换 Key 时重新设置 Secrets,在本机终端运行:
+
+```sh
+gh secret set ASC_KEY_ID --body '<Key ID>'
+gh secret set ASC_KEY_P8 < <.p8 文件路径>
+```
+
+推送 `.github/workflows/` 下的文件,需要 gh 令牌带 `workflow` 权限:`gh auth refresh -h github.com -s workflow`。
+
+`workflow_dispatch` 只对默认分支 `main` 上的工作流生效,所以 `testflight.yml` 在 Actions 页没有手动运行按钮,只能推 tag 触发。
+
+## 备用:免签名 ipa + AltStore 侧载
+
+`build.yml` 每次 push 都会出 `MouseMemo-unsigned-ipa`,非 main 分支还会多出一个测试版 `MouseMemo-test-unsigned-ipa`,在那次运行页面底部下载。
+
+- **测试版**:用 `project.yml` 的 `Test` 构建配置打包,是独立的 App。
+  - 名字带「测试」,图标有「测试版」色带。
+  - bundle ID 和 App Group 都和正式版不同,两者可以装在同一台手机上,数据互不相通。
+  - 构建号取运行序号,可以直接覆盖安装上一版测试版。
+
+在 Windows 上用 AltStore 侧载:
 
 1. **装驱动**:电脑要有 Apple 设备驱动。这里装的是官网版 iTunes(在 D 盘)。新版 iTunes 不含 Bonjour,要用 Wi-Fi 发现设备得另装 Bonjour;走 USB 不受影响。
 2. **装 AltServer**:装在 `D:\Program Files\AltServer`,开机自启(用 Startup 快捷方式)。
