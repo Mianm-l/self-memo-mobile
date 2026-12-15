@@ -61,7 +61,7 @@ final class WalkActivityAnalyzerTests: XCTestCase {
         XCTAssertEqual(stat.sessionCount, 2)
         XCTAssertEqual(stat.trackedSessionCount, 1)
         XCTAssertEqual(stat.distanceM, 1500, accuracy: 0.001)
-        XCTAssertEqual(stat.moderatePlusSeconds, 300, accuracy: 0.001)
+        XCTAssertEqual(stat.moderatePlusSeconds!, 300, accuracy: 0.001)
         XCTAssertEqual(stat.stopShare!, 0, accuracy: 1e-9)
         XCTAssertEqual(stat.peakSpeedMps!, 1.625, accuracy: 1e-9)
 
@@ -168,7 +168,7 @@ final class WalkActivityAnalyzerTests: XCTestCase {
         XCTAssertEqual(comparison?.baselineAverageKcal ?? 0, 600, accuracy: 0.001)
         XCTAssertEqual(comparison?.ratio ?? 0, 0.8333, accuracy: 0.001)
         // 近期只有 3 天有进食记录：不下结论
-        XCTAssertNil(WalkActivityAnalyzer.intakeComparison(feedingLogs: logs.dropFirst(2), now: now))
+        XCTAssertNil(WalkActivityAnalyzer.intakeComparison(feedingLogs: Array(logs.dropFirst(2)), now: now))
     }
 
     // MARK: 提示

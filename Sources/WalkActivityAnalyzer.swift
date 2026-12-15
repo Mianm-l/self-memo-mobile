@@ -116,7 +116,7 @@ struct WalkMedicationPeriod: Equatable {
 }
 
 /// 一次开始或停用
-struct WalkMedicationChange: Equatable {
+struct WalkMedicationChange: Hashable {
     var name: String
     var date: Date
 }

@@ -15,15 +15,17 @@ struct MouseMemoApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var feedingStore: PetFeedingStore
     @StateObject private var walkImporter: HealthWorkoutImporter
+    @StateObject private var walkTracking: WalkTrackingManager
     @StateObject private var medicalStore = PetMedicalStore()
     @StateObject private var voiceMemoStore = VoiceMemoStore()
     @State private var selectedTab: AppTab = .today
 
     init() {
-        // 手表导入器要跟着进食 store 走（遛狗记录存在同一份数据里），两个 StateObject 在这里一起建
+        // 手表导入器和定位跟踪器都挂在进食 store 上（遛狗记录存在同一份数据里），在这里一起建
         let store = PetFeedingStore()
         _feedingStore = StateObject(wrappedValue: store)
         _walkImporter = StateObject(wrappedValue: HealthWorkoutImporter(store: store))
+        _walkTracking = StateObject(wrappedValue: WalkTrackingManager(store: store))
     }
 
     var body: some Scene {
@@ -45,8 +47,12 @@ struct MouseMemoApp: App {
                     }
                     .tag(AppTab.feeding)
 
-                // 遛狗方案阶段 0：先放一个空页签，看系统标签栏怎么排第 6 个
-                WalkTabPlaceholderView()
+                WalkHomeView(
+                    store: feedingStore,
+                    medicalStore: medicalStore,
+                    tracking: walkTracking,
+                    importer: walkImporter
+                )
                     .tabItem {
                         Label("遛狗", systemImage: "figure.walk")
                     }

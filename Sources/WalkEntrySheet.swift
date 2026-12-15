@@ -306,30 +306,8 @@ struct WalkEntrySheet: View {
         }
 
         var removedRestMark = false
-        if let editing {
-            let targets: [WalkSession] = (applyToGroup == true && editing.groupID != nil)
-                ? store.walkSessions.filter { $0.groupID == editing.groupID }
-                : [editing]
-            for original in targets {
-                var session = original
-                session.startedAt = date
-                session.dayKey = PetFeedingStore.dayKey(for: date)
-                if session.source == .manual {
-                    session.endedAt = date.addingTimeInterval(durationSeconds)
-                    session.distanceM = resolvedDistance(petID: petID)
-                    session.flags.removeAll { $0 == .estimatedDistance }
-                    if distanceKm == nil { session.flags.append(.estimatedDistance) }
-                } else {
-                    // 时长锁住：结束时间跟着开始时间挪
-                    session.endedAt = date.addingTimeInterval(original.durationSeconds())
-                    session.manualDistanceM = distanceKm
-                    if !session.flags.contains(.manuallyEdited) { session.flags.append(.manuallyEdited) }
-                }
-                session.note = note
-                store.saveWalkSession(session)
-                if removeRestMarkIfNeeded(petID: session.petID, dayKey: session.dayKey) { removedRestMark = true }
-            }
-        } else if isRecovery, let editing {
+        if isRecovery, let editing {
+            // 上次没有正常结束：补上结束时间和距离
             var recovered = editing
             recovered.endedAt = recovered.startedAt.addingTimeInterval(durationSeconds)
             recovered.distanceM = resolvedDistance(petID: petID)
@@ -338,6 +316,32 @@ struct WalkEntrySheet: View {
             recovered.note = note
             store.saveWalkSession(recovered)
             removedRestMark = removeRestMarkIfNeeded(petID: petID, dayKey: recovered.dayKey)
+        } else if let editing {
+            // 同一次遛狗的一组记录一起改时，各自按同一个偏移量挪，不是都改成同一个时间
+            let startShift = date.timeIntervalSince(editing.startedAt)
+            let targets: [WalkSession] = (applyToGroup == true && editing.groupID != nil)
+                ? store.walkSessions.filter { $0.groupID == editing.groupID }
+                : [editing]
+            for original in targets {
+                var session = original
+                session.startedAt = original.startedAt.addingTimeInterval(startShift)
+                session.dayKey = PetFeedingStore.dayKey(for: session.startedAt)
+                if session.source == .manual {
+                    session.endedAt = session.startedAt.addingTimeInterval(durationSeconds)
+                    session.distanceM = resolvedDistance(petID: petID)
+                    session.flags.removeAll { $0 == .estimatedDistance }
+                    if distanceKm == nil { session.flags.append(.estimatedDistance) }
+                } else {
+                    // 时长锁住：结束时间跟着开始时间挪
+                    session.endedAt = session.startedAt.addingTimeInterval(original.durationSeconds())
+                    session.manualDistanceM = distanceKm
+                    if !session.flags.contains(.manuallyEdited) { session.flags.append(.manuallyEdited) }
+                }
+                session.note = note
+                store.saveWalkSession(session, reloadWidget: false)
+                if removeRestMarkIfNeeded(petID: session.petID, dayKey: session.dayKey) { removedRestMark = true }
+            }
+            store.saveWalkData()
         } else {
             var flags: [WalkSessionFlag] = []
             if distanceKm == nil { flags.append(.estimatedDistance) }
