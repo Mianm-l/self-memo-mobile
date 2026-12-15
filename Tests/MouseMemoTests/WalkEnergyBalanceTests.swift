@@ -35,22 +35,30 @@ final class WalkEnergyBalanceTests: XCTestCase {
         return PetWeightEntry(petID: pet.id, measuredAt: measuredAt, weightKg: kg, condition: .fasted)
     }
 
-    /// 基线窗口 20 天各 2.4 km（D̄ = 2.4），近期 14 天每天 2.4 km、摄入 630 kcal；
-    /// 数组元素为 nil 的日子当天没有会话，unknownIntakeOffsets 里那几天的粮热量未知
+    /// 近期 14 天每天 2.4 km、摄入 630 kcal。基线会话放在 15–42 天前：
+    /// 避开近期 14 天，不然那几天一天两条会话（4.8 km）；D̄ 仍取窗口 8–35 的已知日中位数 = 2.4
+    /// （15–35 有会话，8–14 是 unknown，不参与）。calibrationSpan 再把会话补到 43–56 天前、摄入补到 15–56，
+    /// 让校准有 56 天可用
     private func analysis(
         recentDistances: [Double?]? = nil,
         recentIntakes: [Double?]? = nil,
         unknownIntakeOffsets: Set<Int> = [],
         merFactor: Double = 1.6,
         weightEntries: [PetWeightEntry] = [],
-        species: PetSpecies = .dog
+        species: PetSpecies = .dog,
+        calibrationSpan: Bool = false
     ) -> WalkEnergyAnalysis {
         var updatedPet = pet
         updatedPet.merFactor = merFactor
         updatedPet.species = species
         var sessions: [WalkSession] = []
-        for offset in 8...35 {
+        for offset in 15...42 {
             sessions.append(session(daysAgo: offset, distanceM: 2400))
+        }
+        if calibrationSpan {
+            for offset in 43...56 {
+                sessions.append(session(daysAgo: offset, distanceM: 2400))
+            }
         }
         var marks: [RestDayMark] = []
         var logs: [FeedingLogEntry] = []
@@ -66,6 +74,11 @@ final class WalkEnergyBalanceTests: XCTestCase {
             let grams = recentIntakes.flatMap { $0[index] } ?? (recentIntakes == nil ? 210 : nil)
             if let grams {
                 logs.append(log(daysAgo: offset, grams: grams, kcalPer100g: unknownIntakeOffsets.contains(offset) ? 0.05 : 300))
+            }
+        }
+        if calibrationSpan {
+            for offset in 15...56 {
+                logs.append(log(daysAgo: offset, grams: 210, kcalPer100g: 300))
             }
         }
         return WalkEnergyBalanceAnalyzer.analyze(
@@ -154,8 +167,9 @@ final class WalkEnergyBalanceTests: XCTestCase {
     /// 结余折算的体重变化：近 7 天累计结余 ÷ 7500
     func testEstimatedWeightChange() {
         var distances = Array(repeating: 2400.0, count: 14)
-        for index in 0..<7 {
-            distances[index] = 4400   // 近 7 天（图表里的后 7 格）每天多遛 2 km，多扣 22 kcal/天
+        // 图表按日期升序（后 7 格 = 近 7 天），距离数组同序：下标 7 到 13 对应 7 到 1 天前
+        for index in 7..<14 {
+            distances[index] = 4400   // 近 7 天每天多遛 2 km，多扣 22 kcal/天
         }
         let analysis = analysis(recentDistances: distances)
         let expected = analysis.recent7BalanceKcal! / 7500
@@ -172,13 +186,14 @@ final class WalkEnergyBalanceTests: XCTestCase {
         XCTAssertEqual(thin.walkCoefficient, 1.1, accuracy: 1e-9)
         XCTAssertEqual(thin.walkCoefficientStd, 0.2, accuracy: 1e-9)
 
-        // 50 天里每天都有读数和距离：够格校准（c 的方向被数据拉动）
+        // 56 天里每天都有读数、会话和进食：校准日够多，但体重纹丝不动、距离没有波动，
+        // c 的标准差压不到 0.15 以内：如实显示没校准
         var entries: [PetWeightEntry] = []
         for offset in 1...56 {
             entries.append(weight(daysAgo: offset, kg: 10))
         }
-        let rich = analysis(weightEntries: entries)
-        XCTAssertFalse(rich.isCalibrated)   // 体重纹丝不动，c 的标准差压不到 0.15 以内：如实显示没校准
+        let rich = analysis(weightEntries: entries, calibrationSpan: true)
+        XCTAssertFalse(rich.isCalibrated)
         XCTAssertGreaterThan(rich.calibrationDayCount, 30)
     }
 
@@ -189,13 +204,13 @@ final class WalkEnergyBalanceTests: XCTestCase {
         for offset in 1...56 {
             entries.append(weight(daysAgo: offset, kg: 10))
         }
-        let analysis = analysis(weightEntries: entries)
+        let analysis = analysis(weightEntries: entries, calibrationSpan: true)
         XCTAssertFalse(analysis.isCalibrated)
         XCTAssertGreaterThan(analysis.calibrationDayCount, 30)
-        // 全程 2.4 km 没有距离波动，x₂ 列全 0，c 保持先验
-        XCTAssertEqual(analysis.walkCoefficient, 1.1, accuracy: 1e-9)
+        // 全程 2.4 km 没有距离波动，x₂ 列全 0，c 基本留在先验上（浮点序可能带来极小偏差）
+        XCTAssertEqual(analysis.walkCoefficient, 1.1, accuracy: 1e-6)
         XCTAssertGreaterThan(analysis.walkCoefficientStd, 0)
-        // k 有数据可依：支出对得上「摄入恒定、体重不变」的情形，k 收敛到维持系数 − 1 附近
+        // k 有数据可依：维持摄入估计是正数
         XCTAssertGreaterThan(analysis.maintenanceIntakeKcal!, 0)
     }
 
