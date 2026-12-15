@@ -12,7 +12,8 @@ struct WalkSwipeableRow<Content: View>: View {
 
     @State private var offsetX: CGFloat = 0
 
-    private static let revealWidth: CGFloat = 72
+    // 注意不能用 static：泛型类型不支持静态存储属性
+    private let revealWidth: CGFloat = 72
     private var isOpen: Bool { openRowID == rowID }
 
     var body: some View {
