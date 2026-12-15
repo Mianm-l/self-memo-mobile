@@ -154,7 +154,15 @@ enum GlobalDataImporter {
             do {
                 let payload = try feeding.parseBackup(from: data)
                 feeding.applyBackup(payload, mode: mode)
-                stats.lines.append("宠物进食：\(payload.pets.count) 只宠物 · \(payload.logs.count) 条记录")
+                var feedingLine = "宠物进食：\(payload.pets.count) 只宠物 · \(payload.logs.count) 条记录"
+                let walkCount = payload.walkSessions?.count ?? 0
+                if walkCount > 0 {
+                    feedingLine += " · \(walkCount) 次遛狗"
+                }
+                if feeding.lastWalkRouteSnapshotName != nil {
+                    feedingLine += " · 导入前的路线已留存快照（7 天）"
+                }
+                stats.lines.append(feedingLine)
             } catch {
                 stats.lines.append("宠物进食：恢复失败（\(error.localizedDescription)）")
             }

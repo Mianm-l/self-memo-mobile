@@ -12,6 +12,62 @@ struct PetFeedingBackupPayload: Codable {
     var selectedPetID: UUID?
     /// 称重记录；旧版备份没有该字段，解码为 nil
     var weightLogs: [PetWeightEntry]?
+    /// 遛狗记录、没遛标记、忽略过的手表训练编号；旧版备份没有，解码为 nil
+    var walkSessions: [WalkSession]?
+    var restDayMarks: [RestDayMark]?
+    var dismissedHealthWorkoutIDs: [UUID]?
+    /// 路线平时另存小文件（小组件内存有限，不进共享的数据文件），备份时内联在这里
+    var walkRoutes: [WalkRouteRecord]?
+
+    init(
+        formatVersion: Int,
+        exportedAt: Date,
+        pets: [PetProfile],
+        foods: [FoodItem],
+        logs: [FeedingLogEntry],
+        selectedPetID: UUID?,
+        weightLogs: [PetWeightEntry]? = nil,
+        walkSessions: [WalkSession]? = nil,
+        restDayMarks: [RestDayMark]? = nil,
+        dismissedHealthWorkoutIDs: [UUID]? = nil,
+        walkRoutes: [WalkRouteRecord]? = nil
+    ) {
+        self.formatVersion = formatVersion
+        self.exportedAt = exportedAt
+        self.pets = pets
+        self.foods = foods
+        self.logs = logs
+        self.selectedPetID = selectedPetID
+        self.weightLogs = weightLogs
+        self.walkSessions = walkSessions
+        self.restDayMarks = restDayMarks
+        self.dismissedHealthWorkoutIDs = dismissedHealthWorkoutIDs
+        self.walkRoutes = walkRoutes
+    }
+
+    /// 原有字段照旧严格解码（格式不对整份判为无法识别）；遛狗相关的数组逐个元素解码，坏的那一条跳过
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try container.decode(Int.self, forKey: .formatVersion)
+        exportedAt = try container.decode(Date.self, forKey: .exportedAt)
+        pets = try container.decode([PetProfile].self, forKey: .pets)
+        foods = try container.decode([FoodItem].self, forKey: .foods)
+        logs = try container.decode([FeedingLogEntry].self, forKey: .logs)
+        selectedPetID = try container.decodeIfPresent(UUID.self, forKey: .selectedPetID)
+        weightLogs = try container.decodeIfPresent([PetWeightEntry].self, forKey: .weightLogs)
+        walkSessions = lossyWalkArray(container, .walkSessions)
+        restDayMarks = lossyWalkArray(container, .restDayMarks)
+        dismissedHealthWorkoutIDs = lossyWalkArray(container, .dismissedHealthWorkoutIDs)
+        walkRoutes = lossyWalkArray(container, .walkRoutes)
+    }
+}
+
+/// 解一个逐元素有损的数组字段；字段缺失或整个字段不是数组时为 nil
+private func lossyWalkArray<Element: Decodable, Key: CodingKey>(
+    _ container: KeyedDecodingContainer<Key>,
+    _ key: Key
+) -> [Element]? {
+    (try? container.decodeIfPresent(WalkLossyArray<Element>.self, forKey: key))?.elements
 }
 
 enum BackupImportMode {
@@ -108,12 +164,53 @@ final class PetFeedingStore: ObservableObject {
         var selectedPetID: UUID?
         /// 旧版本写出的文件没有该字段，解码为 nil
         var weightLogs: [PetWeightEntry]?
+        /// 遛狗记录、没遛标记、忽略过的手表训练编号；路线另存小文件，不在这里
+        var walkSessions: [WalkSession]?
+        var restDayMarks: [RestDayMark]?
+        var dismissedHealthWorkoutIDs: [UUID]?
+
+        init(
+            pets: [PetProfile],
+            foods: [FoodItem],
+            logs: [FeedingLogEntry],
+            selectedPetID: UUID?,
+            weightLogs: [PetWeightEntry]? = nil,
+            walkSessions: [WalkSession]? = nil,
+            restDayMarks: [RestDayMark]? = nil,
+            dismissedHealthWorkoutIDs: [UUID]? = nil
+        ) {
+            self.pets = pets
+            self.foods = foods
+            self.logs = logs
+            self.selectedPetID = selectedPetID
+            self.weightLogs = weightLogs
+            self.walkSessions = walkSessions
+            self.restDayMarks = restDayMarks
+            self.dismissedHealthWorkoutIDs = dismissedHealthWorkoutIDs
+        }
+
+        /// 和备份结构一样：原有字段严格解码，遛狗相关的数组逐个元素解码
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            pets = try container.decode([PetProfile].self, forKey: .pets)
+            foods = try container.decode([FoodItem].self, forKey: .foods)
+            logs = try container.decode([FeedingLogEntry].self, forKey: .logs)
+            selectedPetID = try container.decodeIfPresent(UUID.self, forKey: .selectedPetID)
+            weightLogs = try container.decodeIfPresent([PetWeightEntry].self, forKey: .weightLogs)
+            walkSessions = lossyWalkArray(container, .walkSessions)
+            restDayMarks = lossyWalkArray(container, .restDayMarks)
+            dismissedHealthWorkoutIDs = lossyWalkArray(container, .dismissedHealthWorkoutIDs)
+        }
     }
 
     @Published var pets: [PetProfile] = []
     @Published var foods: [FoodItem] = []
     @Published var logs: [FeedingLogEntry] = []
     @Published var weightLogs: [PetWeightEntry] = []
+    @Published var walkSessions: [WalkSession] = []
+    @Published var restDayMarks: [RestDayMark] = []
+    /// 撤销、删除或忽略过的手表训练编号，不再自动导入
+    @Published var dismissedHealthWorkoutIDs: [UUID] = []
     @Published var selectedPetID: UUID?
     @Published var selectedDate: Date
 
@@ -142,9 +239,13 @@ final class PetFeedingStore: ObservableObject {
         return formatter
     }()
 
+    /// 最近一次「全量覆盖」导入前留存的路线快照目录名；合并导入或没有路线时为 nil
+    private(set) var lastWalkRouteSnapshotName: String?
+
     init() {
         self.selectedDate = Calendar.current.startOfDay(for: Date())
         load()
+        purgeExpiredWalkRouteSnapshots()
     }
 
     // MARK: - Active Selection
@@ -409,6 +510,12 @@ final class PetFeedingStore: ObservableObject {
         pets.removeAll { $0.id == id }
         logs.removeAll { $0.petID == id }
         weightLogs.removeAll { $0.petID == id }
+        let walkIDs = walkSessions.filter { $0.petID == id }.map(\.id)
+        walkSessions.removeAll { $0.petID == id }
+        restDayMarks.removeAll { $0.petID == id }
+        for walkID in walkIDs {
+            Self.removeWalkRouteFile(for: walkID)
+        }
         if selectedPetID == id {
             selectedPetID = pets.first?.id
         }
@@ -843,7 +950,11 @@ final class PetFeedingStore: ObservableObject {
             foods: foods,
             logs: logs,
             selectedPetID: selectedPetID,
-            weightLogs: weightLogs
+            weightLogs: weightLogs,
+            walkSessions: walkSessions,
+            restDayMarks: restDayMarks,
+            dismissedHealthWorkoutIDs: dismissedHealthWorkoutIDs,
+            walkRoutes: allWalkRouteRecords()
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -883,7 +994,10 @@ final class PetFeedingStore: ObservableObject {
                 foods: rawISO.foods,
                 logs: rawISO.logs,
                 selectedPetID: rawISO.selectedPetID,
-                weightLogs: rawISO.weightLogs
+                weightLogs: rawISO.weightLogs,
+                walkSessions: rawISO.walkSessions,
+                restDayMarks: rawISO.restDayMarks,
+                dismissedHealthWorkoutIDs: rawISO.dismissedHealthWorkoutIDs
             )
         }
 
@@ -895,7 +1009,10 @@ final class PetFeedingStore: ObservableObject {
                 foods: rawDefault.foods,
                 logs: rawDefault.logs,
                 selectedPetID: rawDefault.selectedPetID,
-                weightLogs: rawDefault.weightLogs
+                weightLogs: rawDefault.weightLogs,
+                walkSessions: rawDefault.walkSessions,
+                restDayMarks: rawDefault.restDayMarks,
+                dismissedHealthWorkoutIDs: rawDefault.dismissedHealthWorkoutIDs
             )
         }
 
@@ -914,6 +1031,12 @@ final class PetFeedingStore: ObservableObject {
             } else {
                 selectedPetID = pets.first?.id
             }
+            walkSessions = payload.walkSessions ?? []
+            restDayMarks = payload.restDayMarks ?? []
+            dismissedHealthWorkoutIDs = payload.dismissedHealthWorkoutIDs ?? []
+            // 现有路线先整体挪进快照再恢复：包里没带路线时原文件还在快照里
+            lastWalkRouteSnapshotName = makeWalkRouteSnapshot()
+            restoreWalkRoutes(payload.walkRoutes ?? [])
         case .mergeByID:
             var existingPetIDs = Set(pets.map(\.id))
             for pet in payload.pets where !existingPetIDs.contains(pet.id) {
@@ -938,6 +1061,23 @@ final class PetFeedingStore: ObservableObject {
                 weightLogs.append(entry)
                 existingWeightLogIDs.insert(entry.id)
             }
+
+            // 遛狗记录只补本机没有的；路线也只为这些新补进来的记录写文件
+            var existingWalkIDs = Set(walkSessions.map(\.id))
+            var addedWalkIDs = Set<UUID>()
+            for session in payload.walkSessions ?? [] where !existingWalkIDs.contains(session.id) {
+                walkSessions.append(session)
+                existingWalkIDs.insert(session.id)
+                addedWalkIDs.insert(session.id)
+            }
+            var existingMarkIDs = Set(restDayMarks.map(\.id))
+            for mark in payload.restDayMarks ?? [] where !existingMarkIDs.contains(mark.id) {
+                restDayMarks.append(mark)
+                existingMarkIDs.insert(mark.id)
+            }
+            dismissedHealthWorkoutIDs = Array(Set(dismissedHealthWorkoutIDs).union(payload.dismissedHealthWorkoutIDs ?? []))
+            lastWalkRouteSnapshotName = nil
+            restoreWalkRoutes((payload.walkRoutes ?? []).filter { addedWalkIDs.contains($0.sessionID) })
 
             if selectedPetID == nil {
                 selectedPetID = payload.selectedPetID ?? pets.first?.id
@@ -1029,8 +1169,193 @@ final class PetFeedingStore: ObservableObject {
         self.foods = payload.foods
         self.logs = payload.logs
         self.weightLogs = payload.weightLogs ?? []
+        self.walkSessions = payload.walkSessions ?? []
+        self.restDayMarks = payload.restDayMarks ?? []
+        self.dismissedHealthWorkoutIDs = payload.dismissedHealthWorkoutIDs ?? []
         self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
         self.lastLoadedFileModDate = modDate
+    }
+
+    // MARK: - 遛狗（数据层）
+
+    /// 某只宠物的全部遛狗记录，按开始时间升序
+    func walkSessions(for petID: UUID) -> [WalkSession] {
+        walkSessions
+            .filter { $0.petID == petID }
+            .sorted { $0.startedAt < $1.startedAt }
+    }
+
+    /// 某只宠物某一天的遛狗记录，按会话自己记的 dayKey 归日
+    func walkSessions(for petID: UUID, on date: Date) -> [WalkSession] {
+        let key = Self.dayKey(for: date)
+        return walkSessions(for: petID).filter { $0.dayKey == key }
+    }
+
+    func walkSession(id: UUID) -> WalkSession? {
+        walkSessions.first { $0.id == id }
+    }
+
+    /// 新增或覆盖一条遛狗记录；带路线时同时写路线文件
+    func saveWalkSession(_ session: WalkSession, route: WalkRoute? = nil, reloadWidget: Bool = true) {
+        var cleaned = session
+        cleaned.note = session.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = walkSessions.firstIndex(where: { $0.id == cleaned.id }) {
+            walkSessions[index] = cleaned
+        } else {
+            walkSessions.append(cleaned)
+        }
+        if let route {
+            writeWalkRoute(route, for: cleaned.id)
+        }
+        save(reloadWidget: reloadWidget)
+    }
+
+    /// 删除一条遛狗记录和它的路线文件。手表导入的记录删掉后，训练编号进忽略列表，不会再自动导入
+    func deleteWalkSession(id: UUID) {
+        guard let removed = walkSessions.first(where: { $0.id == id }) else { return }
+        walkSessions.removeAll { $0.id == id }
+        Self.removeWalkRouteFile(for: id)
+        if let workoutUUID = removed.healthWorkoutUUID, !dismissedHealthWorkoutIDs.contains(workoutUUID) {
+            dismissedHealthWorkoutIDs.append(workoutUUID)
+        }
+        save()
+    }
+
+    /// 供别的文件里的扩展调用：只保存遛狗相关的改动
+    func saveWalkData(reloadWidget: Bool = true) {
+        save(reloadWidget: reloadWidget)
+    }
+
+    // MARK: 没遛标记与忽略的手表训练
+
+    func restDayMark(for petID: UUID, on date: Date) -> RestDayMark? {
+        let key = Self.dayKey(for: date)
+        return restDayMarks.first { $0.petID == petID && $0.dayKey == key }
+    }
+
+    /// 给没有记录的一天打「没遛」标记；这天已经有标记时只改备注
+    func saveRestDayMark(petID: UUID, date: Date, note: String) {
+        let key = Self.dayKey(for: date)
+        let cleanedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = restDayMarks.firstIndex(where: { $0.petID == petID && $0.dayKey == key }) {
+            restDayMarks[index].note = cleanedNote
+        } else {
+            restDayMarks.append(RestDayMark(id: UUID(), petID: petID, dayKey: key, note: cleanedNote))
+        }
+        save()
+    }
+
+    func deleteRestDayMark(id: UUID) {
+        restDayMarks.removeAll { $0.id == id }
+        save()
+    }
+
+    func isHealthWorkoutDismissed(_ workoutUUID: UUID) -> Bool {
+        dismissedHealthWorkoutIDs.contains(workoutUUID)
+    }
+
+    func dismissHealthWorkout(_ workoutUUID: UUID) {
+        guard !dismissedHealthWorkoutIDs.contains(workoutUUID) else { return }
+        dismissedHealthWorkoutIDs.append(workoutUUID)
+        save()
+    }
+
+    func restoreHealthWorkout(_ workoutUUID: UUID) {
+        dismissedHealthWorkoutIDs.removeAll { $0 == workoutUUID }
+        save()
+    }
+
+    // MARK: 路线文件
+
+    func route(for sessionID: UUID) -> WalkRoute? {
+        guard let fileURL = Self.walkRouteFileURL(for: sessionID),
+              let data = try? Data(contentsOf: fileURL) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(WalkRoute.self, from: data)
+    }
+
+    func saveRoute(_ route: WalkRoute, for sessionID: UUID) {
+        writeWalkRoute(route, for: sessionID)
+    }
+
+    func deleteRoute(for sessionID: UUID) {
+        Self.removeWalkRouteFile(for: sessionID)
+    }
+
+    /// 全部路线，备份时内联进备份 JSON
+    func allWalkRouteRecords() -> [WalkRouteRecord] {
+        walkSessions.compactMap { session in
+            route(for: session.id).map { WalkRouteRecord(sessionID: session.id, route: $0) }
+        }
+    }
+
+    /// 把备份里的路线写回文件
+    func restoreWalkRoutes(_ records: [WalkRouteRecord]) {
+        for record in records {
+            writeWalkRoute(record.route, for: record.sessionID)
+        }
+    }
+
+    private func writeWalkRoute(_ route: WalkRoute, for sessionID: UUID) {
+        guard let fileURL = Self.walkRouteFileURL(for: sessionID),
+              let data = try? JSONEncoder().encode(route) else {
+            return
+        }
+        try? data.write(to: fileURL, options: .atomic)
+    }
+
+    private static func walkRoutesDirectoryURL() -> URL? {
+        guard let fileURL = storageFileURL() else { return nil }
+        let directory = fileURL.deletingLastPathComponent().appendingPathComponent("walk-routes", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private static func walkRouteFileURL(for sessionID: UUID) -> URL? {
+        walkRoutesDirectoryURL()?.appendingPathComponent("\(sessionID.uuidString).json")
+    }
+
+    private static func removeWalkRouteFile(for sessionID: UUID) {
+        guard let fileURL = walkRouteFileURL(for: sessionID) else { return }
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    // MARK: 覆盖导入前的路线快照
+
+    private static let walkRouteSnapshotPrefix = "walk-routes-snapshot-"
+
+    /// 把现有路线目录整体改名为新的快照，并清掉更早的快照（只保留最近一份）。没有路线或改名失败时返回 nil
+    private func makeWalkRouteSnapshot() -> String? {
+        guard let baseDir = Self.walkRoutesDirectoryURL() else { return nil }
+        let fileManager = FileManager.default
+        let parent = baseDir.deletingLastPathComponent()
+        DataFileRecovery.purgeSnapshots(
+            in: parent,
+            prefix: Self.walkRouteSnapshotPrefix,
+            keepingOnlyLatest: true
+        )
+        guard let items = try? fileManager.contentsOfDirectory(atPath: baseDir.path),
+              !items.isEmpty else {
+            return nil
+        }
+        let snapshotName = DataFileRecovery.snapshotDirectoryName(prefix: Self.walkRouteSnapshotPrefix)
+        do {
+            try fileManager.moveItem(at: baseDir, to: parent.appendingPathComponent(snapshotName, isDirectory: true))
+            return snapshotName
+        } catch {
+            return nil
+        }
+    }
+
+    /// 删除超过保留期的路线快照，启动时调用
+    private func purgeExpiredWalkRouteSnapshots() {
+        guard let baseDir = Self.walkRoutesDirectoryURL() else { return }
+        DataFileRecovery.purgeSnapshots(
+            in: baseDir.deletingLastPathComponent(),
+            prefix: Self.walkRouteSnapshotPrefix,
+            keepingOnlyLatest: false
+        )
     }
 
     // MARK: - Persistence
@@ -1061,6 +1386,9 @@ final class PetFeedingStore: ObservableObject {
                 self.foods = payload.foods
                 self.logs = payload.logs
                 self.weightLogs = payload.weightLogs ?? []
+                self.walkSessions = payload.walkSessions ?? []
+                self.restDayMarks = payload.restDayMarks ?? []
+                self.dismissedHealthWorkoutIDs = payload.dismissedHealthWorkoutIDs ?? []
                 self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
                 self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
                 return
@@ -1078,14 +1406,19 @@ final class PetFeedingStore: ObservableObject {
         save()
     }
 
-    private func save() {
+    /// reloadWidget 为 false 时不刷新小组件时间线：手机定位每 30 秒写一次检查点时用，
+    /// 跟踪时 App 在后台，回到前台本来也不会自动重载
+    private func save(reloadWidget: Bool = true) {
         guard let url = Self.storageFileURL() else { return }
         let payload = StoragePayload(
             pets: pets,
             foods: foods,
             logs: logs,
             selectedPetID: selectedPetID,
-            weightLogs: weightLogs
+            weightLogs: weightLogs,
+            walkSessions: walkSessions,
+            restDayMarks: restDayMarks,
+            dismissedHealthWorkoutIDs: dismissedHealthWorkoutIDs
         )
         guard let data = try? JSONEncoder().encode(payload) else {
             DataFileRecovery.setSaveFailure("宠物进食数据编码失败，本次修改未能保存", forModule: "宠物进食")
@@ -1099,6 +1432,8 @@ final class PetFeedingStore: ObservableObject {
             DataFileRecovery.setSaveFailure("宠物进食数据写入磁盘失败：\(error.localizedDescription)", forModule: "宠物进食")
         }
         self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
+        if reloadWidget {
+            WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
+        }
     }
 }

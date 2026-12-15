@@ -105,14 +105,19 @@ enum GlobalDataExporter {
                 data: GlobalCSV.weightLogs(pets: feeding.pets, logs: feeding.weightLogs),
                 sourceURL: nil, compress: true
             ))
+            files.append(GlobalExportFile(
+                archivePath: "01-宠物进食/遛狗记录.csv",
+                data: GlobalCSV.walkLogs(pets: feeding.pets, logs: feeding.walkSessions),
+                sourceURL: nil, compress: true
+            ))
             modules.append(GlobalExportModuleInfo(
                 id: "feeding",
                 title: "宠物进食",
                 itemCount: feeding.logs.count,
                 unit: "条记录",
                 directory: "01-宠物进食",
-                files: ["宠物进食备份.json（可回导）", "喂食明细.csv", "体重记录.csv"],
-                note: "\(feeding.pets.count) 只宠物 · \(feeding.foods.count) 个进食项目 · \(feeding.weightLogs.count) 次称重"
+                files: ["宠物进食备份.json（可回导，含遛狗记录和路线）", "喂食明细.csv", "体重记录.csv", "遛狗记录.csv"],
+                note: "\(feeding.pets.count) 只宠物 · \(feeding.foods.count) 个进食项目 · \(feeding.weightLogs.count) 次称重 · \(feeding.walkSessions.count) 次遛狗"
             ))
         } catch {
             modules.append(GlobalExportModuleInfo(
@@ -359,6 +364,33 @@ enum GlobalCSV {
         return sheet(rows)
     }
 
+    // MARK: 遛狗
+
+    /// 遛狗记录的汇总值。路线能反映住址附近的位置，不进 CSV，只在备份 JSON 里
+    static func walkLogs(pets: [PetProfile], logs: [WalkSession]) -> Data {
+        var rows: [[String]] = [[
+            "宠物", "开始时间", "结束时间", "时长(分钟)", "距离(km)", "来源",
+            "移动(分钟)", "停留(分钟)", "中高强度(分钟)", "标记", "备注"
+        ]]
+        for log in logs.sorted(by: { $0.startedAt < $1.startedAt }) {
+            let seconds = log.durationSeconds()
+            rows.append([
+                petName(pets, log.petID),
+                dateTimeFormatter.string(from: log.startedAt),
+                log.endedAt.map { dateTimeFormatter.string(from: $0) } ?? "",
+                String(format: "%.0f", seconds / 60),
+                String(format: "%.2f", log.effectiveDistanceM / 1000),
+                log.source.label,
+                String(format: "%.0f", log.movingSeconds / 60),
+                String(format: "%.0f", log.stopSeconds / 60),
+                String(format: "%.0f", log.moderatePlusSeconds / 60),
+                log.flags.map(\.label).joined(separator: "、"),
+                log.note
+            ])
+        }
+        return sheet(rows)
+    }
+
     // MARK: 体重
 
     static func weightLogs(pets: [PetProfile], logs: [PetWeightEntry]) -> Data {
@@ -522,7 +554,7 @@ enum GlobalCSV {
         }
         lines.append("## 回导提示")
         lines.append("")
-        lines.append("- `01-宠物进食/宠物进食备份.json`：可在「设置 → 喂食数据备份与恢复（JSON）」中选择「从文件选择 JSON 备份恢复」。")
+        lines.append("- `01-宠物进食/宠物进食备份.json`：可在「设置 → 喂食数据备份与恢复（JSON）」中选择「从文件选择 JSON 备份恢复」。遛狗记录和路线也在这个文件里；路线能反映住址附近的位置，分享备份前留意。")
         lines.append("- `02-宠物病史/宠物病史备份.json`：可在「设置 → 病史数据备份与恢复」中选择导入恢复（不含图片与 PDF，附件在同目录 attachments/ 下）。")
         lines.append("- 语音备忘可在「设置 → 全量数据导入（从 zip 恢复）」中回导。")
         lines.append("- CSV 文件带 UTF-8 BOM，可直接用 Excel / Numbers 打开。")
