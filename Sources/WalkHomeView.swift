@@ -3,7 +3,7 @@ import Charts
 import UIKit
 
 /// 遛狗页签（方案 §11.1）：狗狗切换条、日期切换条、自动导入提示、候选行、进行中面板、
-/// 提示、用药上下文、当日记录。提示、用药上下文只在选中今天时显示
+/// 提示、当日记录。提示只在选中今天时显示
 struct WalkHomeView: View {
     @ObservedObject var store: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
@@ -77,7 +77,6 @@ struct WalkHomeView: View {
                         permissionGuide
                     }
                     insightSection
-                    medicationSection
                     energyCard(for: pet)
                 }
                 dayRecordsCard(for: pet)
@@ -523,7 +522,7 @@ struct WalkHomeView: View {
         .background(Self.amberOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: 提示与用药上下文
+    // MARK: 提示
 
     /// 提示列表的第一条（§11.5：页面上只显示优先级最高的一条）
     private var insightSection: some View {
@@ -554,41 +553,6 @@ struct WalkHomeView: View {
         case .orange: return Self.amberOrange
         case .red: return Self.coralRed
         }
-    }
-
-    private var medicationSection: some View {
-        let context = currentMedicationContext
-        return Group {
-            if !context.started.isEmpty || !context.stopped.isEmpty || !context.ongoing.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("用药")
-                        .font(.subheadline.weight(.bold))
-                    ForEach(context.started, id: \.self) { change in
-                        Text("\(Self.dayText(change.date))起 · \(change.name)")
-                            .font(.caption)
-                    }
-                    ForEach(context.stopped, id: \.self) { change in
-                        Text("\(Self.dayText(change.date))停 · \(change.name)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !context.ongoing.isEmpty {
-                        Text("目前用药中：\(context.ongoing.joined(separator: "、"))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-            }
-        }
-    }
-
-    private static func dayText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日"
-        formatter.locale = Locale(identifier: "zh_CN")
-        return formatter.string(from: date)
     }
 
     // MARK: 当日记录
@@ -730,16 +694,6 @@ struct WalkHomeView: View {
             intake: intake,
             weightTrend: store.weightAnalysis(for: pet).trend,
             medications: medicalStore.walkMedicationPeriods(petID: pet.id, now: clockNow),
-            now: clockNow
-        )
-    }
-
-    private var currentMedicationContext: WalkMedicationContext {
-        guard let pet = store.activePet else {
-            return WalkMedicationContext(started: [], stopped: [], ongoing: [])
-        }
-        return WalkActivityAnalyzer.medicationContext(
-            medicalStore.walkMedicationPeriods(petID: pet.id, now: clockNow),
             now: clockNow
         )
     }
