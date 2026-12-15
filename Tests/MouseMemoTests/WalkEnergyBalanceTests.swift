@@ -35,10 +35,12 @@ final class WalkEnergyBalanceTests: XCTestCase {
         return PetWeightEntry(petID: pet.id, measuredAt: measuredAt, weightKg: kg, condition: .fasted)
     }
 
-    /// 基线窗口 20 天各 2.4 km（D̄ = 2.4），近期 14 天每天 2.4 km、摄入 630 kcal
+    /// 基线窗口 20 天各 2.4 km（D̄ = 2.4），近期 14 天每天 2.4 km、摄入 630 kcal；
+    /// 数组元素为 nil 的日子当天没有会话，unknownIntakeOffsets 里那几天的粮热量未知
     private func analysis(
         recentDistances: [Double?]? = nil,
         recentIntakes: [Double?]? = nil,
+        unknownIntakeOffsets: Set<Int> = [],
         merFactor: Double = 1.6,
         weightEntries: [PetWeightEntry] = [],
         species: PetSpecies = .dog
@@ -50,22 +52,20 @@ final class WalkEnergyBalanceTests: XCTestCase {
         for offset in 8...35 {
             sessions.append(session(daysAgo: offset, distanceM: 2400))
         }
-        for offset in 1...14 {
-            let distance = recentDistances?[offset - 1] ?? 2400
-            if let distance {
-                sessions.append(session(daysAgo: offset, distanceM: distance))
-            } else if offset > 7 {
-                // 近一周里缺的日子补一个没遛标记，让遛狗已知
-            }
-        }
-        let marks = recentDistances?.enumerated().compactMap { index, distance in
-            distance == nil && index >= 7 ? RestDayMark(id: UUID(), petID: pet.id, dayKey: key(daysAgo: 14 - index), note: "") : nil
-        } ?? []
+        var marks: [RestDayMark] = []
         var logs: [FeedingLogEntry] = []
         for offset in 1...14 {
-            let grams = recentIntakes?[offset - 1] ?? 210
+            let index = 14 - offset
+            // 数组没传时按默认值补满；传了的话元素为 nil 的日子就没有会话（近 7 天的补没遛标记，让它按 0 计入）
+            let distance = recentDistances.flatMap { $0[index] } ?? (recentDistances == nil ? 2400 : nil)
+            if let distance {
+                sessions.append(session(daysAgo: offset, distanceM: distance))
+            } else if offset <= 7 {
+                marks.append(mark(daysAgo: offset))
+            }
+            let grams = recentIntakes.flatMap { $0[index] } ?? (recentIntakes == nil ? 210 : nil)
             if let grams {
-                logs.append(log(daysAgo: offset, grams: grams, kcalPer100g: 300))
+                logs.append(log(daysAgo: offset, grams: grams, kcalPer100g: unknownIntakeOffsets.contains(offset) ? 0.05 : 300))
             }
         }
         return WalkEnergyBalanceAnalyzer.analyze(
@@ -109,20 +109,19 @@ final class WalkEnergyBalanceTests: XCTestCase {
         XCTAssertEqual(analysis.days.last!.balanceKcal!, 630 - analysis.days.last!.spendKcal, accuracy: 0.5)
     }
 
-    /// 减重期的 merFactor 0.9 是喂食额度：维持系数改用物种默认值（狗 1.6）
+    /// 减重期的 merFactor 0.9 是喂食额度：维持系数改用物种默认值（狗 1.6，猫 1.2）
     func testWeightLossPresetUsesSpeciesDefault() {
-        let analysis = analysis(merFactor: 0.9)
-        XCTAssertEqual(analysis.days.last!.spendKcal, 70 * pow(10, 0.75) * 1.6, accuracy: 0.5)
-        let cat = analysis(merFactor: 0.9, species: .cat)
-        XCTAssertEqual(cat.days.last!.spendKcal, 70 * pow(10, 0.75) * 1.2, accuracy: 0.5)
+        let dogAnalysis = analysis(merFactor: 0.9)
+        XCTAssertEqual(dogAnalysis.days.last!.spendKcal, 70 * pow(10, 0.75) * 1.6, accuracy: 0.5)
+        let catAnalysis = analysis(merFactor: 0.9, species: .cat)
+        XCTAssertEqual(catAnalysis.days.last!.spendKcal, 70 * pow(10, 0.75) * 1.2, accuracy: 0.5)
     }
 
     /// 热量未知的克重超过两成：摄入未知，这天不参与（图上不画、不计入校准）
     func testUnknownIntake() {
         var intakes = Array(repeating: 210.0, count: 14)
-        intakes[13] = 100   // 100 g 全是热量未知的
-        intakes[12] = 210   // 对照
-        let analysis = analysis(recentIntakes: intakes)
+        intakes[13] = 100   // 那天的粮热量未知（kcalPer100g 0.05）
+        let analysis = analysis(recentIntakes: intakes, unknownIntakeOffsets: [1])
         let unknown = analysis.days.last!
         XCTAssertNil(unknown.balanceKcal)
         XCTAssertFalse(unknown.isValid)
