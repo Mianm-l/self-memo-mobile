@@ -1287,7 +1287,15 @@ struct MedicalVisitEditorSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            Text("\(Self.medicationDayText(med.startDate))起" + (med.isOngoing ? "" : " · \(Self.medicationDayText(med.stoppedAt ?? med.startDate))停"))
+                            // 拼好了再给 Text：内联三目加拼接会让类型检查器超时
+                            let periodLine: String = {
+                                var line = Self.medicationDayText(med.startDate) + "起"
+                                if !med.isOngoing {
+                                    line += " · " + Self.medicationDayText(med.stoppedAt ?? med.startDate) + "停"
+                                }
+                                return line
+                            }()
+                            Text(periodLine)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                             if !med.activeIngredient.isEmpty {
