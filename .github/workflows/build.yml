@@ -2,7 +2,8 @@ name: 构建 IPA
 
 on:
   push:
-    branches: [main]
+    # 任意分支都先编译一遍：改完先推到功能分支验证，绿了再升构建号推 main 出包
+    branches: ['**']
     paths-ignore:
       - "**.md"
   workflow_dispatch:
