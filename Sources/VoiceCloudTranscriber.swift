@@ -193,35 +193,97 @@ enum VoiceCloudTranscriber {
             let wavData = try Data(contentsOf: tempWAV)
             let chunkSegs = segments.filter { $0.endTime > win.startTime && $0.startTime < win.endTime }
 
-            switch endpoint.asrTransport {
-            case .multipartAudioTranscriptions:
-                let tokens = try await uploadMultipartTranscription(
-                    wavData: wavData,
-                    windowStart: win.startTime,
-                    windowEnd: win.endTime,
-                    windowSegments: chunkSegs,
-                    hotwords: hotwords,
-                    endpoint: endpoint
-                )
-                allTokens.append(contentsOf: tokens)
-
-            case .chatCompletionsInputAudio:
-                let tokens = try await transcribeViaChatInputAudio(
-                    wavData: wavData,
-                    windowStart: win.startTime,
-                    windowEnd: win.endTime,
-                    windowSegments: chunkSegs,
-                    hotwords: hotwords,
-                    endpoint: endpoint
-                )
-                allTokens.append(contentsOf: tokens)
-
-            case .none:
-                break
-            }
+            let tokens = try await transcribeWindowWithRetry(
+                wavData: wavData,
+                windowStart: win.startTime,
+                windowEnd: win.endTime,
+                windowSegments: chunkSegs,
+                hotwords: hotwords,
+                endpoint: endpoint
+            )
+            allTokens.append(contentsOf: tokens)
         }
 
         return allTokens
+    }
+
+    /// 单个分片的转写。临时性故障（网络错误、限流、服务端 5xx）时重试，最多 3 次：
+    /// 之前任一分片失败都会让前面已付费的分片全部作废，重试能救回大部分这类情况
+    private static func transcribeWindowWithRetry(
+        wavData: Data,
+        windowStart: TimeInterval,
+        windowEnd: TimeInterval,
+        windowSegments: [VoiceSpeechSegment],
+        hotwords: [String],
+        endpoint: VoiceResolvedCloudEndpoint
+    ) async throws -> [VoiceTimedToken] {
+        var lastError: Error? = nil
+        for attempt in 0..<3 {
+            do {
+                return try await transcribeWindow(
+                    wavData: wavData,
+                    windowStart: windowStart,
+                    windowEnd: windowEnd,
+                    windowSegments: windowSegments,
+                    hotwords: hotwords,
+                    endpoint: endpoint
+                )
+            } catch {
+                // 任务已取消：按原逻辑返回空，调用方会停止后面的分片
+                if Task.isCancelled { return [] }
+                lastError = error
+                guard isRetryable(error) else { throw error }
+                // 第 1、2 次失败后分别等 1.5 秒、4 秒再试
+                if attempt < 2 {
+                    try? await Task.sleep(nanoseconds: attempt == 0 ? 1_500_000_000 : 4_000_000_000)
+                }
+            }
+        }
+        throw lastError ?? VoiceCloudError.emptyResponse
+    }
+
+    private static func transcribeWindow(
+        wavData: Data,
+        windowStart: TimeInterval,
+        windowEnd: TimeInterval,
+        windowSegments: [VoiceSpeechSegment],
+        hotwords: [String],
+        endpoint: VoiceResolvedCloudEndpoint
+    ) async throws -> [VoiceTimedToken] {
+        switch endpoint.asrTransport {
+        case .multipartAudioTranscriptions:
+            return try await uploadMultipartTranscription(
+                wavData: wavData,
+                windowStart: windowStart,
+                windowEnd: windowEnd,
+                windowSegments: windowSegments,
+                hotwords: hotwords,
+                endpoint: endpoint
+            )
+        case .chatCompletionsInputAudio:
+            return try await transcribeViaChatInputAudio(
+                wavData: wavData,
+                windowStart: windowStart,
+                windowEnd: windowEnd,
+                windowSegments: windowSegments,
+                hotwords: hotwords,
+                endpoint: endpoint
+            )
+        case .none:
+            return []
+        }
+    }
+
+    /// 只有临时性故障才值得重试：鉴权失败、参数错误、空响应，重试也不会变好
+    private static func isRetryable(_ error: Error) -> Bool {
+        if let urlError = error as? URLError {
+            return urlError.code != .cancelled
+        }
+        if let cloudError = error as? VoiceCloudError,
+           case .httpError(let code, _) = cloudError {
+            return [0, 408, 409, 425, 429, 500, 502, 503, 504].contains(code)
+        }
+        return false
     }
 
     private static func uploadMultipartTranscription(
