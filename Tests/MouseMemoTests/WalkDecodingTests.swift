@@ -70,7 +70,7 @@ final class WalkDecodingTests: XCTestCase {
       ],
       "dismissedHealthWorkoutIDs": ["not-a-uuid", "20000000-0000-4000-8000-000000000002"],
       "walkRoutes": [
-        {"sessionID": "10000000-0000-4000-8000-000000000011", "route": {"latitude": [31.2, 31.2001], "longitude": [121.4, 121.4001], "secondOffsets": [0, 60]}}
+        {"sessionID": "10000000-0000-4000-8000-000000000011", "route": {"latitude": [31.2, 31.2001], "longitude": [121.4, 121.4001], "secondOffsets": [0, 60], "breaks": [1]}}
       ]
     }
     """
@@ -117,6 +117,14 @@ final class WalkDecodingTests: XCTestCase {
         XCTAssertEqual(routes.count, 1)
         XCTAssertEqual(routes.first?.route.latitude, [31.2, 31.2001])
         XCTAssertEqual(routes.first?.route.secondOffsets, [0, 60])
+        XCTAssertEqual(routes.first?.route.breaks, [1])
+    }
+
+    /// 没有断点字段的旧路线照常能读
+    func testRouteWithoutBreaksField() throws {
+        let route = try JSONDecoder().decode(WalkRoute.self, from: Data(#"{"latitude":[31.2,31.3],"longitude":[121.4,121.5],"secondOffsets":[0,30]}"#.utf8))
+        XCTAssertEqual(route.pointCount, 2)
+        XCTAssertEqual(route.breaks, [])
     }
 
     /// 旧版备份没有遛狗相关的字段：解出来都是 nil，别的照常

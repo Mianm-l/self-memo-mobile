@@ -137,6 +137,15 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         self.createdAt = createdAt
     }
 
+    /// 显式写出来：合成的那份只能在 init(from:) 里引用，辅助函数的参数类型里要用就得自己声明
+    private enum CodingKeys: String, CodingKey {
+        case id, petID, startedAt, dayKey, endedAt
+        case distanceM, movingSeconds, stopSeconds, stopCount
+        case speedHistogram, speedByMinute, vehicleMinutes, excludedDistanceM
+        case source, healthWorkoutUUID, flags, groupID, note
+        case manualDistanceM, mergedSource, mergedDistanceM, createdAt
+    }
+
     /// 有损解码：编号、宠物、开始时间缺了就算坏记录（由外面的数组跳过），其余字段缺了或类型不对都给默认值。
     /// 标记里不认识的值丢掉，来源不认识按补录
     init(from decoder: Decoder) throws {
@@ -224,8 +233,30 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
 struct WalkRoute: Codable, Equatable {
     var latitude: [Double]      // 保留 5 位小数，约 1 米
     var longitude: [Double]
-    /// 相对会话开始时间的秒数。相邻两点间隔超过 60 秒表示中间断开，画图时不连线
+    /// 相对会话开始时间的秒数
     var secondOffsets: [Int]
+    /// 断点：这些下标的点不和前一个点连线（中间没有合格定位，或是乘车路段）。
+    /// 抽稀后长直线路段只留两端，时间差可以很大，所以断点要显式记，不能按时间间隔推
+    var breaks: [Int]
+
+    init(latitude: [Double], longitude: [Double], secondOffsets: [Int], breaks: [Int] = []) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.secondOffsets = secondOffsets
+        self.breaks = breaks
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        latitude = (try? container.decodeIfPresent([Double].self, forKey: .latitude)) ?? []
+        longitude = (try? container.decodeIfPresent([Double].self, forKey: .longitude)) ?? []
+        secondOffsets = (try? container.decodeIfPresent([Int].self, forKey: .secondOffsets)) ?? []
+        breaks = (try? container.decodeIfPresent([Int].self, forKey: .breaks)) ?? []
+    }
+
+    var pointCount: Int {
+        min(latitude.count, longitude.count)
+    }
 }
 
 /// 备份 JSON 里内联的一条路线；平时路线另存小文件，不进共享的数据文件
