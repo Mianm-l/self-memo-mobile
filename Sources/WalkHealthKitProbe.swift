@@ -146,17 +146,18 @@ struct WalkHealthKitProbeView: View {
     }
 
     private func readLocations(of route: HKWorkoutRoute) {
-        // 回调会分多次给点，done 为 true 才是全部
-        var points: [CLLocation] = []
+        // 回调会分多次给点，done 为 true 才是全部。回调是 @Sendable 闭包，不能在里面改捕获的局部变量，
+        // 所以把点攒在一个引用类型里；HealthKit 串行回调，不存在并发写
+        let box = WalkProbeLocationBox()
         let query = HKWorkoutRouteQuery(route: route) { _, locations, done, error in
-            points.append(contentsOf: locations ?? [])
+            box.points.append(contentsOf: locations ?? [])
             guard done else { return }
             DispatchQueue.main.async {
                 if let error = error {
                     self.finish(errorText: "读路线点出错：\(error.localizedDescription)")
                     return
                 }
-                self.finish(routeText: Self.describe(locations: points))
+                self.finish(routeText: Self.describe(locations: box.points))
             }
         }
         HKHealthStore().execute(query)
@@ -232,4 +233,9 @@ struct WalkTabPlaceholderView: View {
                 .navigationTitle("遛狗")
         }
     }
+}
+
+/// 攒路线点用的盒子，见 `readLocations(of:)`
+private final class WalkProbeLocationBox: @unchecked Sendable {
+    var points: [CLLocation] = []
 }
