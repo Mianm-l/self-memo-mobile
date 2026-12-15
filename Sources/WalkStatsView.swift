@@ -30,6 +30,11 @@ struct WalkStatsView: View {
     @State private var highlightedRouteID: UUID?
     @State private var detailTarget: WalkHomeView.DetailTarget?
     @State private var clockNow = Date()
+    // 列表行左滑删除：和主页同一套组件与语义
+    @State private var swipedRowID: UUID?
+    @State private var pendingSwipeDeleteID: UUID?
+    @State private var showingSwipeDeleteConfirm = false
+    @State private var showingSwipeGroupDelete = false
 
     /// 日聚合：63 天（够月视图的前 30 天），升序，最后一天是昨天
     private var walkDaily: [WalkDailyStat] {
@@ -108,6 +113,20 @@ struct WalkStatsView: View {
                 weightKg: effectiveWeightKg,
                 walkCoefficient: WalkEnergyBalance.priorWalkCoefficient
             )
+        }
+        // 左滑删除的确认框，语义和详情页一致：同一次遛狗的多条记录先问删全部还是删这一条
+        .confirmationDialog("删除这条记录？", isPresented: $showingSwipeDeleteConfirm, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                deleteSwipeTargets(group: false)
+            }
+        }
+        .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $showingSwipeGroupDelete, titleVisibility: .visible) {
+            Button("全部删除", role: .destructive) {
+                deleteSwipeTargets(group: true)
+            }
+            Button("只删这一条", role: .destructive) {
+                deleteSwipeTargets(group: false)
+            }
         }
         .onReceive(WalkHomeClock.timer) { now in
             clockNow = now
@@ -546,7 +565,9 @@ struct WalkStatsView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(sessions) { session in
-                    recordRow(session)
+                    WalkSwipeableRow(rowID: session.id, openRowID: $swipedRowID, onDelete: { handleSwipeDelete(session) }) {
+                        recordRow(session)
+                    }
                     if session.id != sessions.last?.id {
                         Divider()
                     }
@@ -603,6 +624,32 @@ struct WalkStatsView: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: 列表行左滑删除
+
+    /// 有同组记录先问「全部删除/只删这一条」，否则直接出确认框，和详情页的删除同一套语义
+    private func handleSwipeDelete(_ session: WalkSession) {
+        pendingSwipeDeleteID = session.id
+        if session.groupID != nil,
+           store.walkSessions.contains(where: { $0.groupID == session.groupID && $0.id != session.id }) {
+            showingSwipeGroupDelete = true
+        } else {
+            showingSwipeDeleteConfirm = true
+        }
+    }
+
+    private func deleteSwipeTargets(group: Bool) {
+        guard let id = pendingSwipeDeleteID, let session = store.walkSession(id: id) else { return }
+        let targets: [WalkSession] = (group && session.groupID != nil)
+            ? store.walkSessions.filter { $0.groupID == session.groupID }
+            : [session]
+        for target in targets {
+            store.deleteWalkSession(id: target.id)
+        }
+        pendingSwipeDeleteID = nil
+        swipedRowID = nil
+        loadRoutes()
     }
 
     // MARK: 工具
