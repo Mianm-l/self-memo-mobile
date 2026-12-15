@@ -182,28 +182,37 @@ enum VoiceAudioEnhancer {
     ) throws -> VoiceEnhancementReport {
         // 1. 以 44.1kHz 读取用于人类高保真回放（保留辅音高频细节）
         let playbackRate: Double = 44100.0
-        let raw44k = try loadMonoPCM(from: sourceURL, targetSampleRate: playbackRate)
-        guard !raw44k.isEmpty else {
-            throw VoiceAudioEnhancerError.emptyAudio
-        }
-
-        if let rawM4AOutputURL {
-            try writeM4A(samples: raw44k, sampleRate: playbackRate, to: rawM4AOutputURL)
-        }
-
+        // 16kHz 通道供端点检测、声纹聚簇与端侧 Speech 识别（抗混叠重采样，防止高频噪声折返）
+        let analysisRate: Double = 16000.0
         let params = VoiceDSPParameters.make(
             preset: preset,
             sensitivity: sensitivity,
             extraHighSensitivity: extraHighSensitivity
         )
 
-        // 2. 双遍离线增强生成 enhanced.m4a
-        let enhanced44k = enhanceTwoPass(samples: raw44k, sampleRate: playbackRate, params: params).output
-        try writeM4A(samples: enhanced44k, sampleRate: playbackRate, to: enhancedM4AOutputURL)
+        // 44.1kHz 的整段缓冲区每分钟录音约 10 MB，只在生成回放文件时需要。
+        // 放进独立作用域，写完文件就释放，不与后面 16kHz 分析阶段同时占用内存；
+        // 16kHz 降采样也在这里用同一份数据完成，结果与原来逐样本相同
+        let raw16k: [Float]
+        let duration: Double
+        do {
+            let raw44k = try loadMonoPCM(from: sourceURL, targetSampleRate: playbackRate)
+            guard !raw44k.isEmpty else {
+                throw VoiceAudioEnhancerError.emptyAudio
+            }
 
-        // 3. 16kHz 通道供端点检测、声纹聚簇与端侧 Speech 识别（抗混叠重采样，防止高频噪声折返）
-        let analysisRate: Double = 16000.0
-        let raw16k = resampleMonoPCM(raw44k, from: playbackRate, to: analysisRate)
+            if let rawM4AOutputURL {
+                try writeM4A(samples: raw44k, sampleRate: playbackRate, to: rawM4AOutputURL)
+            }
+
+            duration = Double(raw44k.count) / playbackRate
+            raw16k = resampleMonoPCM(raw44k, from: playbackRate, to: analysisRate)
+
+            // 2. 双遍离线增强生成 enhanced.m4a
+            let enhanced44k = enhanceTwoPass(samples: raw44k, sampleRate: playbackRate, params: params).output
+            try writeM4A(samples: enhanced44k, sampleRate: playbackRate, to: enhancedM4AOutputURL)
+        }
+
         let enhancedResult16k = enhanceTwoPass(samples: raw16k, sampleRate: analysisRate, params: params)
         let asr16k = prepareASRFriendly16k(
             raw16k: raw16k,
@@ -218,7 +227,6 @@ enum VoiceAudioEnhancer {
             marginDB: params.noiseGateMarginDB
         )
 
-        let duration = Double(raw44k.count) / playbackRate
         return VoiceEnhancementReport(
             duration: duration,
             noiseFloorDB: enhancedResult16k.noiseFloorDB,
@@ -520,11 +528,12 @@ enum VoiceAudioEnhancer {
         let attackCoeff: Float = 0.52  // 约 18ms 快速抓起首个弱音辅音
         let releaseCoeff: Float = 0.06 // 约 220ms 柔和释放，避免字间呼吸感抽搐
         var currentGainDB: Float = 0.0
-        var output = [Float](repeating: 0.0, count: working.count)
 
         let totalFrames = frameDBs.count
         var previousLinearGain: Float = 1.0
 
+        // 增益直接乘回 working，不另开一份整段输出缓冲区：长录音时每份整段缓冲区都是几十到上千 MB。
+        // 每个采样点只被读一次、写一次，结果与另开缓冲区逐样本相同
         for f in 0..<totalFrames {
             let start = f * hopSize
             let end = min(working.count, start + hopSize)
@@ -553,13 +562,13 @@ enum VoiceAudioEnhancer {
             for i in 0..<count {
                 let t = Float(i) / denom
                 let interpGain = previousLinearGain + (targetLinearGain - previousLinearGain) * t
-                output[start + i] = working[start + i] * interpGain
+                working[start + i] *= interpGain
             }
             previousLinearGain = targetLinearGain
         }
 
-        applySoftLimiter(&output)
-        return (output, noiseFloorDB)
+        applySoftLimiter(&working)
+        return (working, noiseFloorDB)
     }
 
     // MARK: - Voice Activity & Soft-Voice Segmentation
