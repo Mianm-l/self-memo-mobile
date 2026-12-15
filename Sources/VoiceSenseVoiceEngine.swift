@@ -23,6 +23,67 @@ enum VoiceSenseVoiceError: LocalizedError {
     }
 }
 
+#if canImport(SherpaOnnx)
+/// 已加载识别器的缓存：同一份模型与语言只加载一次。
+/// 模型约 226 MB，每次调用都从磁盘加载要好几秒，详情页「重转这句」尤其明显
+private final class SenseVoiceRecognizerCache: @unchecked Sendable {
+    static let shared = SenseVoiceRecognizerCache()
+
+    private let lock = NSLock()
+    /// 解码的串行锁：同一个识别器并发解码是否安全未能确认，先按不安全处理
+    private let decodeLock = NSLock()
+    private var cachedKey: String?
+    private var cachedRecognizer: SherpaOnnxOfflineRecognizer?
+
+    func recognizer(modelPath: String, tokensPath: String, language: String) -> SherpaOnnxOfflineRecognizer {
+        let key = "\(modelPath)|\(tokensPath)|\(language)"
+        // 加载期间一直持锁：并发的第二个调用会等这一次加载完直接复用，不会重复加载
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = cachedRecognizer, cachedKey == key {
+            return cached
+        }
+
+        let svConfig = sherpaOnnxOfflineSenseVoiceModelConfig(
+            model: modelPath,
+            language: language,
+            useInverseTextNormalization: true
+        )
+        let modelConfig = sherpaOnnxOfflineModelConfig(
+            tokens: tokensPath,
+            numThreads: 4,
+            provider: "cpu",
+            debug: 0,
+            senseVoice: svConfig
+        )
+        let featConfig = sherpaOnnxFeatureConfig(sampleRate: 16000, featureDim: 80)
+        var config = SherpaOnnxOfflineRecognizerConfig(
+            featConfig: featConfig,
+            modelConfig: modelConfig
+        )
+        let recognizer = SherpaOnnxOfflineRecognizer(config: &config)
+        cachedKey = key
+        cachedRecognizer = recognizer
+        return recognizer
+    }
+
+    /// 释放缓存里的识别器。正在使用中的调用自己持有引用，不受影响
+    func invalidate() {
+        lock.lock()
+        cachedKey = nil
+        cachedRecognizer = nil
+        lock.unlock()
+    }
+
+    /// 串行执行解码
+    func withExclusiveDecode<T>(_ body: () -> T) -> T {
+        decodeLock.lock()
+        defer { decodeLock.unlock() }
+        return body()
+    }
+}
+#endif
+
 /// 本地开源 SenseVoiceSmall (int8) 端侧语音大模型管理与推理引擎（基于 sherpa-onnx）
 enum VoiceSenseVoiceEngine {
 
@@ -83,8 +144,16 @@ enum VoiceSenseVoiceEngine {
     }
 
     static func deleteModel() {
+        releaseCachedRecognizer()
         guard let dir = modelDirectory() else { return }
         try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// 释放已加载的识别器（约 226 MB 的模型常驻内存）：收到内存警告或删除模型时调用
+    static func releaseCachedRecognizer() {
+        #if canImport(SherpaOnnx)
+        SenseVoiceRecognizerCache.shared.invalidate()
+        #endif
     }
 
     // MARK: - Model Download (China Mirror First + Fallback)
@@ -201,24 +270,12 @@ enum VoiceSenseVoiceEngine {
 
         return try await Task.detached(priority: .userInitiated) {
             try autoreleasepool {
-                let svConfig = sherpaOnnxOfflineSenseVoiceModelConfig(
-                    model: modelPath,
-                    language: language,
-                    useInverseTextNormalization: true
+                // 同一份模型只加载一次，后续调用直接复用
+                let recognizer = SenseVoiceRecognizerCache.shared.recognizer(
+                    modelPath: modelPath,
+                    tokensPath: tokensPath,
+                    language: language
                 )
-                let modelConfig = sherpaOnnxOfflineModelConfig(
-                    tokens: tokensPath,
-                    numThreads: 4,
-                    provider: "cpu",
-                    debug: 0,
-                    senseVoice: svConfig
-                )
-                let featConfig = sherpaOnnxFeatureConfig(sampleRate: 16000, featureDim: 80)
-                var config = sherpaOnnxOfflineRecognizerConfig(
-                    featConfig: featConfig,
-                    modelConfig: modelConfig
-                )
-                let recognizer = SherpaOnnxOfflineRecognizer(config: &config)
 
                 var collectedTokens: [VoiceTimedToken] = []
                 let total = max(1, effectiveSegments.count)
@@ -238,7 +295,9 @@ enum VoiceSenseVoiceEngine {
                     )
                     guard slice.count >= 4000 else { continue } // < 0.25s 跳过
 
-                    let result = recognizer.decode(samples: slice, sampleRate: 16000)
+                    let result = SenseVoiceRecognizerCache.shared.withExclusiveDecode {
+                        recognizer.decode(samples: slice, sampleRate: 16000)
+                    }
                     let cleaned = cleanSenseVoiceText(result.text)
                     guard !cleaned.isEmpty else { continue }
 
@@ -284,25 +343,15 @@ enum VoiceSenseVoiceEngine {
 
         return try await Task.detached(priority: .userInitiated) {
             autoreleasepool {
-                let svConfig = sherpaOnnxOfflineSenseVoiceModelConfig(
-                    model: modelPath,
-                    language: language,
-                    useInverseTextNormalization: true
+                // 同一份模型只加载一次：详情页每点一次「重转这句」都会走到这里
+                let recognizer = SenseVoiceRecognizerCache.shared.recognizer(
+                    modelPath: modelPath,
+                    tokensPath: tokensPath,
+                    language: language
                 )
-                let modelConfig = sherpaOnnxOfflineModelConfig(
-                    tokens: tokensPath,
-                    numThreads: 4,
-                    provider: "cpu",
-                    debug: 0,
-                    senseVoice: svConfig
-                )
-                let featConfig = sherpaOnnxFeatureConfig(sampleRate: 16000, featureDim: 80)
-                var config = sherpaOnnxOfflineRecognizerConfig(
-                    featConfig: featConfig,
-                    modelConfig: modelConfig
-                )
-                let recognizer = SherpaOnnxOfflineRecognizer(config: &config)
-                let result = recognizer.decode(samples: slice16k, sampleRate: 16000)
+                let result = SenseVoiceRecognizerCache.shared.withExclusiveDecode {
+                    recognizer.decode(samples: slice16k, sampleRate: 16000)
+                }
                 return cleanSenseVoiceText(result.text)
             }
         }.value

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private enum AppTab: Hashable {
     case today
@@ -64,6 +65,10 @@ struct MouseMemoApp: App {
                 if newPhase == .active {
                     feedingStore.reloadFromDiskIfNewer()
                 }
+            }
+            // 释放常驻内存的本地语音识别模型（约 226 MB），下次转写时再加载
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                VoiceSenseVoiceEngine.releaseCachedRecognizer()
             }
         }
     }
