@@ -4,7 +4,7 @@ import Foundation
 
 extension PetMedicalStore {
     /// 这只狗的用药时间线（方案 §10.3）：每条用药的开始和结束。
-    /// 结束日期：停药日期（阶段 4 加的 stoppedAt）还没有时，不再用药的按「开始日 + 疗程天数」；
+    /// 结束日期：优先用停药日期（stoppedAt）；没有时，不再用药的按「开始日 + 疗程天数」；
     /// 仍在用（或没有疗程天数）的没有结束日期。同名的多条用药各自算各自的
     func walkMedicationPeriods(petID: UUID, now: Date = Date()) -> [WalkMedicationPeriod] {
         visits(for: petID)
@@ -13,6 +13,8 @@ extension PetMedicalStore {
                 let endedAt: Date?
                 if medication.isOngoing {
                     endedAt = nil
+                } else if let stoppedAt = medication.stoppedAt {
+                    endedAt = stoppedAt
                 } else if let durationDays = medication.durationDays, durationDays > 0 {
                     endedAt = medication.startDate.addingTimeInterval(Double(durationDays) * 24 * 3600)
                 } else {

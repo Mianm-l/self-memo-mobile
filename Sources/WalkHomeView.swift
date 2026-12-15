@@ -77,6 +77,7 @@ struct WalkHomeView: View {
                     }
                     insightSection
                     medicationSection
+                    energyCard(for: pet)
                 }
                 dayRecordsCard(for: pet)
                 actionRow(for: pet)
@@ -742,6 +743,112 @@ struct WalkHomeView: View {
         )
     }
 
+    // MARK: 能量结余
+
+    /// 能量结余卡（方案 §7.3）：14 天柱状图 + 7 天均线，只对狗狗显示
+    @ViewBuilder
+    private func energyCard(for pet: PetProfile) -> some View {
+        if pet.species == .dog {
+            let weightAnalysis = store.weightAnalysis(for: pet)
+            let factors = Dictionary(
+                weightAnalysis.readings.map { ($0.entry.id, $0.factor) },
+                uniquingKeysWith: { current, _ in current }
+            )
+            let analysis = WalkEnergyBalanceAnalyzer.analyze(
+                sessions: store.walkSessions(for: pet.id),
+                restDayMarks: store.restDayMarks.filter { $0.petID == pet.id },
+                feedingLogs: store.logs.filter { $0.petID == pet.id },
+                weightEntries: weightAnalysis.readings.map(\.entry),
+                weightFactors: factors,
+                pet: pet,
+                now: clockNow
+            )
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("能量结余（近 14 天）")
+                        .font(.subheadline.weight(.bold))
+                    Spacer()
+                    Text(analysis.isCalibrated ? "已校准" : "遛狗系数 \(String(format: "%.2f", analysis.walkCoefficient))（数据不足）")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Chart {
+                    ForEach(analysis.days) { day in
+                        if let balance = day.balanceKcal {
+                            BarMark(
+                                x: .value("日期", day.date, unit: .day),
+                                y: .value("结余", balance)
+                            )
+                            .foregroundStyle(day.isValid
+                                ? (balance >= 0 ? Self.mintGreen.opacity(0.75) : Self.amberOrange.opacity(0.75))
+                                : Color(uiColor: .tertiarySystemFill))
+                            .cornerRadius(2)
+                        }
+                    }
+                    if !analysis.days.isEmpty {
+                        ForEach(Array(analysis.days.enumerated()), id: \.element.id) { index, day in
+                            if let average = energyMovingAverage(analysis.days, upTo: index) {
+                                LineMark(
+                                    x: .value("日期", day.date, unit: .day),
+                                    y: .value("均线", average)
+                                )
+                                .foregroundStyle(Self.cobaltBlue)
+                                .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                            }
+                        }
+                        RuleMark(y: .value("零线", 0))
+                            .foregroundStyle(Color.secondary.opacity(0.35))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) {
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.month().day())
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading)
+                }
+                .frame(height: 130)
+                if let total = analysis.recent7BalanceKcal, let estimated = analysis.estimatedWeightChangeKg {
+                    HStack(spacing: 4) {
+                        Text("近 7 天累计 \(signedKcal(total)) ≈ \(WeightFormat.signedKg(estimated))")
+                        if let actual = analysis.actualWeightChangeKg {
+                            Text("，实际 \(WeightFormat.signedKg(actual))")
+                            if let agree = analysis.directionsAgree {
+                                Text(agree ? "，方向一致" : "，方向不一致")
+                                    .foregroundStyle(agree ? Self.mintGreen : Self.amberOrange)
+                            }
+                        }
+                    }
+                    .font(.caption)
+                }
+                if let maintenance = analysis.maintenanceIntakeKcal {
+                    Text("维持摄入约 \(Int(maintenance.rounded())) kcal（按近 8 周记录）")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Text("这是估算，误差可能在 10% 以上，只看趋势不看单日。灰柱是摄入或遛狗未知的日子，不参与校准。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    /// 截止第 index 天（含）的近 7 天结余均值；没有已知结余时为 nil
+    private func energyMovingAverage(_ days: [WalkEnergyDay], upTo index: Int) -> Double? {
+        let window = days[max(0, index - 6)...index].compactMap(\.balanceKcal)
+        guard !window.isEmpty else { return nil }
+        return window.reduce(0, +) / Double(window.count)
+    }
+
+    private func signedKcal(_ value: Double) -> String {
+        String(format: "%+.0f kcal", value)
+    }
+
     // MARK: 动作行
 
     @ViewBuilder
@@ -839,4 +946,10 @@ struct WalkProminentButtonStyle: ViewModifier {
             content.buttonStyle(.bordered)
         }
     }
+}
+
+/// 补录弹窗的目标，包一层才有稳定的身份给 .sheet(item:) 用
+struct WalkEntryTarget: Identifiable {
+    let id = UUID()
+    let mode: WalkEntrySheet.Mode
 }

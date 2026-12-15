@@ -73,7 +73,9 @@ struct MouseMemoApp: App {
                 SettingsView(
                     feedingStore: feedingStore,
                     medicalStore: medicalStore,
-                    voiceMemoStore: voiceMemoStore
+                    voiceMemoStore: voiceMemoStore,
+                    walkImporter: walkImporter,
+                    walkTracking: walkTracking
                 )
                     .tabItem {
                         Label("设置", systemImage: "gearshape")

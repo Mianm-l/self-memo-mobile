@@ -1287,6 +1287,9 @@ struct MedicalVisitEditorSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                            Text("\(Self.medicationDayText(med.startDate))起" + (med.isOngoing ? "" : " · \(Self.medicationDayText(med.stoppedAt ?? med.startDate))停"))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                             if !med.activeIngredient.isEmpty {
                                 Text("成分：\(med.activeIngredient)")
                                     .font(.caption2)
@@ -1300,7 +1303,15 @@ struct MedicalVisitEditorSheet: View {
 
                     Toggle("用药中", isOn: Binding(
                         get: { medications[idx].isOngoing },
-                        set: { medications[idx].isOngoing = $0 }
+                        set: { ongoing in
+                            medications[idx].isOngoing = ongoing
+                            // 停药记下当天；重新打开清空。停过又关的保留原来的日期
+                            if ongoing {
+                                medications[idx].stoppedAt = nil
+                            } else if medications[idx].stoppedAt == nil {
+                                medications[idx].stoppedAt = Date()
+                            }
+                        }
                     ))
                     .labelsHidden()
                 }
@@ -1734,6 +1745,14 @@ struct MedicalVisitEditorSheet: View {
 
 /// 添加 / 编辑单条用药记录弹窗（支持拍照/相册扫描药盒自动填入品牌、规格与计量）
 struct MedicationEntryEditorSheet: View {
+    /// 用药行小字和用药时间线共用的「M月d日」
+    static func medicationDayText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M月d日"
+        formatter.locale = Locale(identifier: "zh_CN")
+        return formatter.string(from: date)
+    }
+
     @Environment(\.dismiss) private var dismiss
     let target: MedicationEditorTarget
     let onSave: (MedicationEntry, UIImage?) -> Void
@@ -1745,6 +1764,7 @@ struct MedicationEntryEditorSheet: View {
     @State private var dosage: String = ""
     @State private var frequency: String = "每日2次"
     @State private var durationDaysText: String = ""
+    @State private var startDate = Date()
     @State private var isOngoing: Bool = true
     @State private var note: String = ""
     @State private var rawOCRText: String = ""
@@ -1893,6 +1913,7 @@ struct MedicationEntryEditorSheet: View {
                         Text("天")
                             .foregroundStyle(.secondary)
                     }
+                    DatePicker("开始用药日期", selection: $startDate, in: ...Date(), displayedComponents: .date)
                     Toggle("目前仍在用药", isOn: $isOngoing)
                     TextField("备注（如：饭后喂服 / 掰半粒）", text: $note)
                 }
@@ -1914,9 +1935,12 @@ struct MedicationEntryEditorSheet: View {
                             activeIngredient: activeIngredient.trimmingCharacters(in: .whitespacesAndNewlines),
                             dosage: dosage.trimmingCharacters(in: .whitespacesAndNewlines),
                             frequency: frequency.trimmingCharacters(in: .whitespacesAndNewlines),
-                            startDate: existingEntry?.startDate ?? Date(),
+                            // 只留日期，去掉时刻；startDate 只在这一个保存点用到
+                            startDate: Calendar.current.startOfDay(for: startDate),
                             durationDays: (days ?? 0) > 0 ? days : nil,
                             isOngoing: isOngoing,
+                            // 停过的保留原来的停药日期；新建时关了「用药中」按今天停算
+                            stoppedAt: isOngoing ? nil : (existingEntry?.stoppedAt ?? Date()),
                             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
                             rawOCRText: rawOCRText
                         )
@@ -1981,6 +2005,7 @@ struct MedicationEntryEditorSheet: View {
             dosage = entry.dosage
             frequency = entry.frequency
             durationDaysText = entry.durationDays.map(String.init) ?? ""
+            startDate = entry.startDate
             isOngoing = entry.isOngoing
             note = entry.note
             rawOCRText = entry.rawOCRText
