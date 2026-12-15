@@ -1,13 +1,13 @@
 # self-memo-mobile(随手备忘)
 
-只装在自己 iPhone 上的原生工具 App:**读取系统"提醒事项",在 App 和桌面小组件里展示当天的待办与已完成**,纯本地,无网络、无三方依赖、不存储任何数据。
+只装在自己 iPhone 上的原生工具 App,共 5 个页签:**今日待办**(读取系统"提醒事项",在 App 和桌面小组件里展示当天的待办与已完成)、**宠物进食**、**宠物病史**、**语音备忘**、**设置**。数据全部留在本机;默认纯本地,只有在设置里主动配置并启用大模型接口后,才会把照片或音频发给所配的云端服务。
 
 | 项 | 内容 |
 |---|---|
-| 工程方式 | XcodeGen(`project.yml`,CI 上生成 `MouseMemo.xcodeproj`),主 App + WidgetKit 扩展双 target |
+| 工程方式 | XcodeGen(`project.yml`,CI 上生成 `MouseMemo.xcodeproj`),主 App + WidgetKit 扩展双 target;唯一三方依赖 `sherpa-onnx`(端侧语音识别,模型在 App 内按需下载,不占安装包) |
 | 最低系统 | iOS 17.0(实机 iOS 27.2 直接可跑;可配置小组件依赖 iOS 17 的 AppIntents) |
-| 数据 | 全部来自系统提醒事项(EventKit),本 App 不落盘;权限被拒时小组件显示授权提示 |
-| 构建 | GitHub Actions 免签名出 ipa → Windows 上 AltStore 侧载 |
+| 数据 | 待办来自系统提醒事项(EventKit),App 不落盘,权限被拒时小组件显示授权提示;进食、病史、语音备忘存本机(App 共享容器里的 JSON + 附件/音频文件),可在设置页全量导出/导入 |
+| 构建 | GitHub Actions 免签名出 ipa → Windows 上 AltStore 侧载;push 到任意分支都会编译,正式出包走 main |
 
 ## App 与小组件的功能口径
 
@@ -17,8 +17,11 @@
 - **App、桌面小组件、锁屏矩形小组件与锁屏实时活动卡片都可以点击切换完成状态**,实时写回系统提醒事项并互相刷新同步
 - **桌面中号组件双模式自适应**:不选分类(「全部」)时自动变为**三栏同屏**展示最多 3 个分类;选单个分类时切换为**左进度环 + 右宽栏列表**
 - **锁屏实时活动 + 灵动岛**:纯本地 `ActivityKit`(`pushType: nil`,无需推送权限,免费 Apple ID 侧载可用),头部带多分类余量小圆点,一次展示最多 4 条待办并支持右上角手动刷新;受系统 8 小时限制,已内置「挂起/刷新/关闭锁屏待办」快捷指令动作配合自动化定时续期
+- **宠物进食(第 2 页签)**:多宠物档案、进食项目库(比例换算 / 单一原料)与按天×餐次的进食记录;拍照识食估算克重与热量、识别食品营养标签(默认本地文字识别,可选云端视觉模型);体重记录与趋势、按最新营养数据重算历史记录、缺口喂食建议、进食报告 PDF 导出;桌面小组件展示当日进度,并支持快捷记一笔
+- **宠物病史(第 3 页签)**:体检、用药、疫苗驱虫等就诊记录与检测报告;报告可拍照或导入 PDF,用本地文字识别解析化验指标并逐项校对,另有化验指标趋势看板、药品包装识别与病史报告 PDF 导出
 - **语音备忘(第 4 页签,默认纯本地离线,可选云端复用)**:面向手持近中场沟通场景,采用 `.measurement` 无门限拾音 + 双遍 `Accelerate/vDSP` 高通去手握噪、2.4kHz 辅音提亮与分段独立响度均衡（2.5 秒局部滑窗 + 18 秒分片归一化）防止多人对话大声压扁小声；支持集成 `sherpa-onnx` 端侧 `SenseVoiceSmall`（int8）离线大模型（App 内按需下载，不占安装包，适合长录音连续识别）、iOS 26+ `SpeechTranscriber` 及苹果分段增强拾音（解决停顿截断吞字），同时支持在设置中一键**共用「宠物进食」已配置的大模型 API Key 与端点**（默认严格关闭）进行云端转写、错词精校与纪要提炼；提供**全文转文字**标签页（重点句高亮、一键标星、全文搜索与编辑）、拼音同音热词与「错词→正词」自动纠偏、声学 MFCC+基频 F0 说话人聚簇与改名/合并、原声/弱声增强双轨回放、要点与行动项提取，以及外部音频导入与 Markdown 复制分享
-- **全量数据导出/导入(今日待办 → ⋯)**:导出一次把「宠物进食 / 宠物病史 / 语音备忘」3 个模块打包成单个 `.zip`,按模块分目录(就诊/检验/喂食/体重另附 CSV 供 Excel 分析、语音附逐条转写 Markdown 与原始音频),并带 `manifest.json` 与 `导出说明.md`;可分别关闭音频与病史附件以控制体积。导入从同一入口选择 `.zip`,按 backup JSON 恢复三类数据,病史附件与语音音频一并落盘,支持全量覆盖或按 ID 合并。系统「提醒事项」由 iCloud/系统自身同步,App 只读取,不纳入备份
+- **全量数据导出/导入(设置 → 数据与备份)**:导出一次把「宠物进食 / 宠物病史 / 语音备忘」3 个模块打包成单个 `.zip`,按模块分目录(就诊/检验/喂食/体重另附 CSV 供 Excel 分析、语音附逐条转写 Markdown 与原始音频),并带 `manifest.json` 与 `导出说明.md`;可分别关闭音频与病史附件以控制体积。导入从同一入口选择 `.zip`,按 backup JSON 恢复三类数据,病史附件与语音音频一并落盘,支持全量覆盖或按 ID 合并;全量覆盖时被移出的附件与音频会先留作快照(保留 7 天),确认弹窗会写明备份包没带附件或音频时将移出多少。系统「提醒事项」由 iCloud/系统自身同步,App 只读取,不纳入备份
+- **设置(第 5 页签)**:全量数据导出/导入、喂食与病史的单独备份、进食报告 PDF 导出、小组件透明背景、云端模型设置(识图与语音共用一份配置,API Key 存 Keychain);数据文件损坏留档或保存失败时,提示也显示在这一页顶部
 
 - 小组件每 30 分钟向系统申请刷新(实际频率由 iOS 预算调度),点非按钮空白处跳系统"提醒事项"
 - 小组件可配置:长按小组件 → 编辑 → 选分类;**每个分类可以单独添加一个小组件**,不选分类则显示全部
@@ -32,8 +35,9 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 ## 步骤一:推到 GitHub,自动出 ipa
 
 1. 远程仓库:`Mianm-l/self-memo-mobile`(public,Actions 免费)。
-2. push 到 main 自动触发 `.github/workflows/build.yml`;纯 `*.md` 改动不触发(paths-ignore)。
-3. Actions 页最新一次运行底部下载 artifact `MouseMemo-unsigned-ipa`,解压得 ipa;
+2. push 到任意分支都会触发 `.github/workflows/build.yml`;纯 `*.md` 改动不触发(paths-ignore)。
+3. **正式出包的顺序**:先把改动推到一个功能分支(按仓库规范命名 `feature/YYYYMMDD-描述`),确认 Actions 编译通过;再升 `project.yml` 里主 App 的 `CURRENT_PROJECT_VERSION`,推 main 出正式包。只有 main 的包用来安装,这样编译错误不会白烧构建号。
+4. Actions 页 main 最新一次运行底部下载 artifact `MouseMemo-unsigned-ipa`,解压得 ipa;
    或手动 Run workflow 补跑。
 
 ## 步骤二:Windows 上侧载安装(AltStore,自动续签)
@@ -47,7 +51,7 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
    全程需 USB 连接或同一 Wi-Fi 且 AltServer 在运行。
 4. 首次安装要信任开发者:设置 → 通用 → VPN与设备管理 → Apple ID → 信任;
    并开启开发者模式(设置 → 隐私与安全性 → 开发者模式 → 重启后 60 秒内点"启用")。
-5. 覆盖安装更新版本:同 bundle id 直接侧载新 ipa 即可,数据不丢(本 App 本来也不存数据)。
+5. 覆盖安装更新版本:同 bundle id 直接侧载新 ipa 即可,数据不丢(本机数据在 App 共享容器里,覆盖安装不受影响)。
 
 ## 免费账号的三条规则(重要)
 
@@ -59,32 +63,27 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 
 ## 二次开发
 
-- `Sources/`:主 App(MouseMemoApp 入口、TodayView 今日列表、MemoAppShortcuts 快捷指令)+ 共享层(RemindersStore、TodoRowView、MemoActivityAttributes、MemoLiveActivityManager、ToggleLiveActivityIntent,双 target 共用)
-- `WidgetSources/`:小组件与实时活动(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView 桌面/锁屏小组件、MemoLiveActivity 锁屏实时活动与灵动岛、ToggleReminderIntent 小组件勾选)
+- `Sources/`:主 App,按文件名前缀分模块——`MouseMemoApp` / `TodayView` / `Memo*` / `RemindersStore` / `TodoRowView` 是待办、锁屏实时活动与快捷指令;`PetFeeding*` / `Feeding*` / `Food*` / `NutritionLabelOCR` / `PetWeight*` 是宠物进食;`PetMedical*` / `Medical*` / `LabTrend*` / `ReportScanner*` / `MedicineBoxOCR` 是宠物病史;`Voice*` 是语音备忘;`GlobalDataExport` / `GlobalDataImport` / `SettingsView` 是全量导出导入与设置页
+- 双 target 共用的文件在 `project.yml` 的 `MemoWidget.sources` 里逐个列出(`RemindersStore`、`PetFeedingStore`、`PetWeightModels`、`DataFileRecovery` 等),改这些文件时要保证在小组件 target 里也能编译
+- `WidgetSources/`:小组件与实时活动(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView 桌面/锁屏小组件、MemoLiveActivity 锁屏实时活动与灵动岛、ToggleReminderIntent 小组件勾选、PetFeedingWidget 进食小组件与 FeedingWidgetIntents 快捷记录)
 - 改口径(比如"当天"的定义、行数上限、刷新间隔)就在 RemindersStore / MemoListWidget / MemoLiveActivityManager 里调
-- 改完 `git push` → Actions 出新 ipa → AltStore 覆盖安装
+- 改完先推功能分支,Actions 编译通过后再升构建号推 main 出包 → AltStore 覆盖安装
 
 ## 目录结构
 
 ```
 self-memo-mobile/
-├── project.yml                        # XcodeGen:主 App + MemoWidget 扩展
-├── Sources/
-│   ├── MouseMemoApp.swift             # 入口
-│   ├── TodayView.swift                # 今日待办列表 + 实时活动控制 + 权限引导
-│   ├── MemoAppShortcuts.swift         # 快捷指令(挂起/刷新/关闭锁屏实时活动)
-│   ├── RemindersStore.swift           # EventKit 读写与合并摘要(双 target 共用)
-│   ├── TodoRowView.swift              # 圆圈语义行视图(双 target 共用)
-│   ├── MemoActivityAttributes.swift   # 实时活动数据模型(双 target 共用)
-│   ├── MemoLiveActivityManager.swift  # 实时活动生命周期管理(双 target 共用)
-│   └── ToggleLiveActivityIntent.swift # 实时活动卡片交互 Intent(双 target 共用)
-├── WidgetSources/
-│   ├── MemoWidgets.swift              # WidgetBundle 入口
-│   ├── ReminderEntities.swift         # 分类实体 + 动态选项查询
-│   ├── MemoListWidget.swift           # 意图配置 + 时间线 Provider
-│   ├── MemoWidgetViews.swift          # 桌面/锁屏小组件视图
-│   ├── MemoLiveActivity.swift         # 锁屏实时活动 + 灵动岛视图
-│   └── ToggleReminderIntent.swift     # 小组件勾选 Intent
+├── project.yml                        # XcodeGen:主 App + MemoWidget 扩展(含双 target 共用文件清单)
+├── Sources/                           # 主 App,按文件名前缀分模块
+│   ├── MouseMemoApp.swift             # 入口:5 个页签与外部文件/URL 分发
+│   ├── TodayView / Memo* / RemindersStore / TodoRowView      # 今日待办、锁屏实时活动、快捷指令
+│   ├── PetFeeding* / Feeding* / Food* / NutritionLabelOCR / PetWeight*   # 宠物进食:档案、记录、识图、体重、建议、报告 PDF
+│   ├── PetMedical* / Medical* / LabTrend* / ReportScanner* / MedicineBoxOCR   # 宠物病史:病历、报告扫描识别、趋势、PDF
+│   ├── Voice*                         # 语音备忘:录音、增强、端侧/云端转写、说话人、纪要
+│   ├── GlobalDataExport / GlobalDataImport / SettingsView     # 全量导出导入与设置页
+│   ├── TransparentBackgroundStore / SlicePickerView           # 小组件透明背景
+│   └── DataFileRecovery.swift         # 数据文件保护:损坏留档、保存失败记录、导入快照(双 target 共用)
+├── WidgetSources/                     # 小组件扩展:待办小组件、锁屏实时活动、进食小组件与快捷记录
 ├── Resources/Assets.xcassets/         # App 图标
-└── .github/workflows/build.yml        # 云端构建流水线
+└── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发)
 ```
