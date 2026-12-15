@@ -15,6 +15,7 @@ struct WalkSessionDetailView: View {
     @State private var groupDeletePrompt = false
 
     private static let amberOrange = Color(hex: "#F59E0B")
+    private static let coralRed = Color(hex: "#EF4444")
 
     private var session: WalkSession? {
         store.walkSession(id: sessionID)
