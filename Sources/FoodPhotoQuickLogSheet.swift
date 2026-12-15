@@ -237,9 +237,15 @@ struct FoodPhotoQuickLogSheet: View {
             }
             .fullScreenCover(isPresented: $showingCameraPicker) {
                 CameraImagePicker { image in
-                    capturedImage = image
                     cameraMessage = nil
-                    Task { await runRecognition(on: image, preferOnline: true) }
+                    Task {
+                        // 拍照原图可能有几十 MB 像素，按识别和预览需要的尺寸降采样后再用
+                        let prepared = await Task.detached(priority: .userInitiated) {
+                            PetMedicalStore.downsampledImageForStorage(image, maxDimension: 3200)
+                        }.value
+                        capturedImage = prepared
+                        await runRecognition(on: prepared, preferOnline: true)
+                    }
                 }
                 .ignoresSafeArea()
             }
@@ -247,11 +253,18 @@ struct FoodPhotoQuickLogSheet: View {
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
                 Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self),
-                       let image = UIImage(data: data) {
-                        capturedImage = image
-                        cameraMessage = nil
-                        await runRecognition(on: image, preferOnline: true)
+                    // 按需要的尺寸直接解码，不先把整张原图读进内存；解码放后台
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        let image = await Task.detached(priority: .userInitiated) {
+                            PetMedicalStore.downsampledImage(from: data, maxDimension: 3200)
+                        }.value
+                        if let image {
+                            capturedImage = image
+                            cameraMessage = nil
+                            await runRecognition(on: image, preferOnline: true)
+                        } else {
+                            cameraMessage = "读取相册图片失败，请换一张重试"
+                        }
                     } else {
                         cameraMessage = "读取相册图片失败，请换一张重试"
                     }

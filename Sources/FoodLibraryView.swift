@@ -467,7 +467,13 @@ struct FoodEditorSheet: View {
             }
             .fullScreenCover(isPresented: $showingCameraPicker) {
                 CameraImagePicker { captured in
-                    Task { await runOCR(on: captured) }
+                    Task {
+                        // 拍照原图可能有几十 MB 像素，按识别需要的尺寸降采样后再识别
+                        let prepared = await Task.detached(priority: .userInitiated) {
+                            PetMedicalStore.downsampledImageForStorage(captured, maxDimension: 3200)
+                        }.value
+                        await runOCR(on: prepared)
+                    }
                 }
                 .ignoresSafeArea()
             }
@@ -475,9 +481,17 @@ struct FoodEditorSheet: View {
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
                 Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self),
-                       let image = UIImage(data: data) {
-                        await runOCR(on: image)
+                    // 按需要的尺寸直接解码，不先把整张原图读进内存；解码放后台
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        let image = await Task.detached(priority: .userInitiated) {
+                            PetMedicalStore.downsampledImage(from: data, maxDimension: 3200)
+                        }.value
+                        if let image {
+                            await runOCR(on: image)
+                        } else {
+                            ocrMessage = "读取相册图片失败，请换一张重试"
+                            ocrMessageIsError = true
+                        }
                     } else {
                         ocrMessage = "读取相册图片失败，请换一张重试"
                         ocrMessageIsError = true
