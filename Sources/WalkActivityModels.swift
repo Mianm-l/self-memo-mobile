@@ -68,7 +68,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var movingSeconds: TimeInterval
     var stopSeconds: TimeInterval
     var stopCount: Int
-    /// 速度直方图：10 秒为一格，下标是速度 ÷ 0.25 m/s，值是落在这格的秒数。只有移动时段计入
+    /// 速度直方图：0.25 m/s 一格，下标是速度 ÷ 0.25 m/s，值是落在这格的秒数。只有移动时段计入
     var speedHistogram: [Int]
     /// 逐分钟的平均移动速度（m/s），停留和乘车路段的分钟为 0；保留一位小数
     var speedByMinute: [Double]
