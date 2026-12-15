@@ -1271,57 +1271,83 @@ struct MedicalVisitEditorSheet: View {
         }
     }
 
+    /// 停药日期的可选范围：开始日期当天 ~ 今天（都按当天零点比较，避免同日带时刻时选中值落到范围外）
+    private func stopDayRange(for med: MedicationEntry) -> ClosedRange<Date> {
+        let cal = Calendar.current
+        let lower = cal.startOfDay(for: med.startDate)
+        let upper = max(lower, cal.startOfDay(for: Date()))
+        return lower...upper
+    }
+
     private var medicationsSection: some View {
         Section {
             ForEach(Array(medications.enumerated()), id: \.element.id) { idx, med in
-                HStack {
-                    Button {
-                        medicationSheetTarget = .edit(med)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(med.displayNameWithBrand)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            if !med.summaryLine.isEmpty {
-                                Text(med.summaryLine)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            // 拼好了再给 Text：内联三目加拼接会让类型检查器超时
-                            let periodLine: String = {
-                                var line = medicationDayText(med.startDate) + "起"
-                                if !med.isOngoing {
-                                    line += " · " + medicationDayText(med.stoppedAt ?? med.startDate) + "停"
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Button {
+                            medicationSheetTarget = .edit(med)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(med.displayNameWithBrand)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if !med.summaryLine.isEmpty {
+                                    Text(med.summaryLine)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                                return line
-                            }()
-                            Text(periodLine)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            if !med.activeIngredient.isEmpty {
-                                Text("成分：\(med.activeIngredient)")
+                                // 拼好了再给 Text：内联三目加拼接会让类型检查器超时
+                                let periodLine: String = medicationDayText(med.startDate) + "起"
+                                Text(periodLine)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                if !med.activeIngredient.isEmpty {
+                                    Text("成分：\(med.activeIngredient)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                        .buttonStyle(.plain)
 
-                    Toggle("用药中", isOn: Binding(
-                        get: { medications[idx].isOngoing },
-                        set: { ongoing in
-                            medications[idx].isOngoing = ongoing
-                            // 停药记下当天；重新打开清空。停过又关的保留原来的日期
-                            if ongoing {
-                                medications[idx].stoppedAt = nil
-                            } else if medications[idx].stoppedAt == nil {
-                                medications[idx].stoppedAt = Date()
+                        Toggle("用药中", isOn: Binding(
+                            get: { medications[idx].isOngoing },
+                            set: { ongoing in
+                                medications[idx].isOngoing = ongoing
+                                // 停药记下当天；重新打开清空。停过又关的保留原来的日期
+                                if ongoing {
+                                    medications[idx].stoppedAt = nil
+                                } else if medications[idx].stoppedAt == nil {
+                                    medications[idx].stoppedAt = Calendar.current.startOfDay(for: Date())
+                                }
                             }
-                        }
-                    ))
-                    .labelsHidden()
+                        ))
+                        .labelsHidden()
+                    }
+
+                    // 停药日期可就地手工修改（范围限制在开始日期 ~ 今天）
+                    if !med.isOngoing {
+                        let range = stopDayRange(for: med)
+                        DatePicker(
+                            "停药日期",
+                            selection: Binding(
+                                get: {
+                                    let raw = medications[idx].stoppedAt ?? range.lowerBound
+                                    let day = Calendar.current.startOfDay(for: raw)
+                                    return min(max(day, range.lowerBound), range.upperBound)
+                                },
+                                set: { newDate in
+                                    medications[idx].stoppedAt = Calendar.current.startOfDay(for: newDate)
+                                }
+                            ),
+                            in: range,
+                            displayedComponents: .date
+                        )
+                        .font(.caption)
+                        .datePickerStyle(.compact)
+                    }
                 }
                 .swipeActions(edge: .trailing) {
                     Button("删除", role: .destructive) {
@@ -1773,6 +1799,7 @@ struct MedicationEntryEditorSheet: View {
     @State private var frequency: String = "每日2次"
     @State private var durationDaysText: String = ""
     @State private var startDate = Date()
+    @State private var stoppedAt = Date()
     @State private var isOngoing: Bool = true
     @State private var note: String = ""
     @State private var rawOCRText: String = ""
@@ -1790,6 +1817,23 @@ struct MedicationEntryEditorSheet: View {
     private var existingEntry: MedicationEntry? {
         if case .edit(let entry) = target { return entry }
         return nil
+    }
+
+    private var startDay: Date {
+        Calendar.current.startOfDay(for: startDate)
+    }
+
+    private var stopDateUpperBound: Date {
+        max(startDay, Calendar.current.startOfDay(for: Date()))
+    }
+
+    private var normalizedStoppedAt: Date {
+        normalizedStopDate(stoppedAt)
+    }
+
+    private func normalizedStopDate(_ raw: Date) -> Date {
+        let day = Calendar.current.startOfDay(for: raw)
+        return min(max(day, startDay), stopDateUpperBound)
     }
 
     var body: some View {
@@ -1923,6 +1967,9 @@ struct MedicationEntryEditorSheet: View {
                     }
                     DatePicker("开始用药日期", selection: $startDate, in: ...Date(), displayedComponents: .date)
                     Toggle("目前仍在用药", isOn: $isOngoing)
+                    if !isOngoing {
+                        DatePicker("停药日期", selection: $stoppedAt, in: startDay...stopDateUpperBound, displayedComponents: .date)
+                    }
                     TextField("备注（如：饭后喂服 / 掰半粒）", text: $note)
                 }
             }
@@ -1947,8 +1994,8 @@ struct MedicationEntryEditorSheet: View {
                             startDate: Calendar.current.startOfDay(for: startDate),
                             durationDays: (days ?? 0) > 0 ? days : nil,
                             isOngoing: isOngoing,
-                            // 停过的保留原来的停药日期；新建时关了「用药中」按今天停算
-                            stoppedAt: isOngoing ? nil : (existingEntry?.stoppedAt ?? Date()),
+                            // 手工选的停药日期（规范化到当天，并限制在开始日期 ~ 今天）
+                            stoppedAt: isOngoing ? nil : normalizedStoppedAt,
                             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
                             rawOCRText: rawOCRText
                         )
@@ -1961,6 +2008,11 @@ struct MedicationEntryEditorSheet: View {
             }
             .onAppear {
                 loadInitial()
+            }
+            .onChange(of: startDate) { _, _ in
+                // 开始日期改动后，把停药日期夹回「开始日期 ~ 今天」
+                let clamped = normalizedStopDate(stoppedAt)
+                if clamped != stoppedAt { stoppedAt = clamped }
             }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraImagePicker { captured in
@@ -2015,6 +2067,7 @@ struct MedicationEntryEditorSheet: View {
             durationDaysText = entry.durationDays.map(String.init) ?? ""
             startDate = entry.startDate
             isOngoing = entry.isOngoing
+            stoppedAt = normalizedStopDate(entry.stoppedAt ?? Date())
             note = entry.note
             rawOCRText = entry.rawOCRText
         } else if case .create(let autoScan) = target, let autoScan, !didAutoStart {
