@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 遛狗统计页（方案 §11.6）：日/周/月分段、汇总卡、柱状图、轨迹重叠单图、全部提示、用药变化、记录
+/// 遛狗统计页（方案 §11.6）：日/周/月分段、汇总卡、柱状图、轨迹重叠单图、全部提示、记录
 struct WalkStatsView: View {
     @ObservedObject var store: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
@@ -30,11 +30,8 @@ struct WalkStatsView: View {
     @State private var highlightedRouteID: UUID?
     @State private var detailTarget: WalkHomeView.DetailTarget?
     @State private var clockNow = Date()
-    // 列表行左滑删除：和主页同一套组件与语义
+    // 列表行左滑删除：和主页同一套组件与语义；确认框由 WalkSwipeableRow 挂在删除按钮上
     @State private var swipedRowID: UUID?
-    @State private var pendingSwipeDeleteID: UUID?
-    @State private var showingSwipeDeleteConfirm = false
-    @State private var showingSwipeGroupDelete = false
 
     /// 日聚合：63 天（够月视图的前 30 天），升序，最后一天是昨天
     private var walkDaily: [WalkDailyStat] {
@@ -97,13 +94,13 @@ struct WalkStatsView: View {
                     routeOverlayCard
                 }
                 insightsCard
-                medicationCard
                 if period != .day {
                     periodRecordsCard
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, appTabBarBottomClearance)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationDestination(item: $detailTarget) { target in
@@ -113,20 +110,6 @@ struct WalkStatsView: View {
                 weightKg: effectiveWeightKg,
                 walkCoefficient: WalkEnergyBalance.priorWalkCoefficient
             )
-        }
-        // 左滑删除的确认框，语义和详情页一致：同一次遛狗的多条记录先问删全部还是删这一条
-        .confirmationDialog("删除这条记录？", isPresented: $showingSwipeDeleteConfirm, titleVisibility: .visible) {
-            Button("删除", role: .destructive) {
-                deleteSwipeTargets(group: false)
-            }
-        }
-        .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $showingSwipeGroupDelete, titleVisibility: .visible) {
-            Button("全部删除", role: .destructive) {
-                deleteSwipeTargets(group: true)
-            }
-            Button("只删这一条", role: .destructive) {
-                deleteSwipeTargets(group: false)
-            }
         }
         .onReceive(WalkHomeClock.timer) { now in
             clockNow = now
@@ -515,32 +498,6 @@ struct WalkStatsView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var medicationCard: some View {
-        let context = store.activePet.map {
-            WalkActivityAnalyzer.medicationContext(medicalStore.walkMedicationPeriods(petID: $0.id, now: clockNow), now: clockNow)
-        } ?? WalkMedicationContext(started: [], stopped: [], ongoing: [])
-        return Group {
-            if !context.started.isEmpty || !context.stopped.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("这段时间的用药变化（近 14 天）")
-                        .font(.subheadline.weight(.bold))
-                    ForEach(context.started, id: \.self) { change in
-                        Text("\(Self.dayText(change.date))起 · \(change.name)")
-                            .font(.caption)
-                    }
-                    ForEach(context.stopped, id: \.self) { change in
-                        Text("\(Self.dayText(change.date))停 · \(change.name)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-            }
-        }
-    }
-
     // MARK: 记录
 
     private var periodSessions: [WalkSession] {
@@ -565,7 +522,13 @@ struct WalkStatsView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(sessions) { session in
-                    WalkSwipeableRow(rowID: session.id, openRowID: $swipedRowID, onDelete: { handleSwipeDelete(session) }) {
+                    WalkSwipeableRow(
+                        rowID: session.id,
+                        openRowID: $swipedRowID,
+                        hasGroupPeers: hasGroupPeers(session),
+                        onTap: { detailTarget = WalkHomeView.DetailTarget(id: session.id) },
+                        onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
+                    ) {
                         recordRow(session)
                     }
                     if session.id != sessions.last?.id {
@@ -584,7 +547,15 @@ struct WalkStatsView: View {
             Text("记录（\(sessions.count)）")
                 .font(.subheadline.weight(.bold))
             ForEach(sessions) { session in
-                recordRow(session)
+                WalkSwipeableRow(
+                    rowID: session.id,
+                    openRowID: $swipedRowID,
+                    hasGroupPeers: hasGroupPeers(session),
+                    onTap: { detailTarget = WalkHomeView.DetailTarget(id: session.id) },
+                    onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
+                ) {
+                    recordRow(session)
+                }
                 if session.id != sessions.last?.id {
                     Divider()
                 }
@@ -595,59 +566,47 @@ struct WalkStatsView: View {
     }
 
     private func recordRow(_ session: WalkSession) -> some View {
-        Button {
-            detailTarget = WalkHomeView.DetailTarget(id: session.id)
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(WalkFormat.time(session.startedAt))
-                            .font(.subheadline.weight(.semibold))
-                        Text(session.source.label)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Self.amberOrange.opacity(0.16), in: Capsule())
-                    }
-                    Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(WalkFormat.time(session.startedAt))
+                        .font(.subheadline.weight(.semibold))
+                    Text(session.source.label)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Self.amberOrange.opacity(0.16), in: Capsule())
                 }
-                Spacer()
-                WalkIntensityPips(
-                    moderatePlusSeconds: session.moderatePlusSeconds,
-                    durationSeconds: session.durationSeconds()
-                )
-                Image(systemName: "chevron.right")
+                Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
+            Spacer()
+            WalkIntensityPips(
+                moderatePlusSeconds: session.moderatePlusSeconds,
+                durationSeconds: session.durationSeconds()
+            )
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: 列表行左滑删除
 
-    /// 有同组记录先问「全部删除/只删这一条」，否则直接出确认框，和详情页的删除同一套语义
-    private func handleSwipeDelete(_ session: WalkSession) {
-        pendingSwipeDeleteID = session.id
-        if session.groupID != nil,
-           store.walkSessions.contains(where: { $0.groupID == session.groupID && $0.id != session.id }) {
-            showingSwipeGroupDelete = true
-        } else {
-            showingSwipeDeleteConfirm = true
-        }
+    /// 这条记录有没有同组的其他记录：有就先问删全部还是只删这一条
+    private func hasGroupPeers(_ session: WalkSession) -> Bool {
+        guard let groupID = session.groupID else { return false }
+        return store.walkSessions.contains { $0.groupID == groupID && $0.id != session.id }
     }
 
-    private func deleteSwipeTargets(group: Bool) {
-        guard let id = pendingSwipeDeleteID, let session = store.walkSession(id: id) else { return }
-        let targets: [WalkSession] = (group && session.groupID != nil)
+    private func deleteSession(_ session: WalkSession, applyToGroup: Bool) {
+        let targets: [WalkSession] = (applyToGroup && session.groupID != nil)
             ? store.walkSessions.filter { $0.groupID == session.groupID }
             : [session]
         for target in targets {
             store.deleteWalkSession(id: target.id)
         }
-        pendingSwipeDeleteID = nil
         swipedRowID = nil
         loadRoutes()
     }
@@ -671,13 +630,6 @@ struct WalkStatsView: View {
         }
         let formatter = DateFormatter()
         formatter.dateFormat = "M月d日 HH:mm"
-        formatter.locale = Locale(identifier: "zh_CN")
-        return formatter.string(from: date)
-    }
-
-    private static func dayText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日"
         formatter.locale = Locale(identifier: "zh_CN")
         return formatter.string(from: date)
     }

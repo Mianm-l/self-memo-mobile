@@ -24,11 +24,8 @@ struct WalkHomeView: View {
     @State private var showingShareDialog = false
     @State private var routeCache: [UUID: WalkRoute] = [:]
     @State private var clockNow = Date()
-    // 列表行左滑删除：展开的行整页共享一份，待删的记录先记 id，确认框动作时再取
+    // 列表行左滑删除：展开的行整页共享一份；删除确认框由 WalkSwipeableRow 挂在删除按钮上
     @State private var swipedRowID: UUID?
-    @State private var pendingSwipeDeleteID: UUID?
-    @State private var showingSwipeDeleteConfirm = false
-    @State private var showingSwipeGroupDelete = false
 
     struct DetailTarget: Identifiable, Hashable {
         let id: UUID
@@ -154,20 +151,6 @@ struct WalkHomeView: View {
                 }
             }
             Button("取消", role: .cancel) {}
-        }
-        // 左滑删除的确认框，语义和详情页一致：同一次遛狗的多条记录先问删全部还是删这一条
-        .confirmationDialog("删除这条记录？", isPresented: $showingSwipeDeleteConfirm, titleVisibility: .visible) {
-            Button("删除", role: .destructive) {
-                deleteSwipeTargets(group: false)
-            }
-        }
-        .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $showingSwipeGroupDelete, titleVisibility: .visible) {
-            Button("全部删除", role: .destructive) {
-                deleteSwipeTargets(group: true)
-            }
-            Button("只删这一条", role: .destructive) {
-                deleteSwipeTargets(group: false)
-            }
         }
         .onChange(of: tracking.manualHandoff) { _, handoff in
             // 全程没有合格定位：转入手动补录，时长已经填好
@@ -611,7 +594,13 @@ struct WalkHomeView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(sessions) { session in
-                    WalkSwipeableRow(rowID: session.id, openRowID: $swipedRowID, onDelete: { handleSwipeDelete(session) }) {
+                    WalkSwipeableRow(
+                        rowID: session.id,
+                        openRowID: $swipedRowID,
+                        hasGroupPeers: hasGroupPeers(session),
+                        onTap: { detailTarget = DetailTarget(id: session.id) },
+                        onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
+                    ) {
                         sessionRow(session)
                     }
                     if session.id != sessions.last?.id {
@@ -625,67 +614,55 @@ struct WalkHomeView: View {
     }
 
     private func sessionRow(_ session: WalkSession) -> some View {
-        Button {
-            detailTarget = DetailTarget(id: session.id)
-        } label: {
-            HStack(spacing: 10) {
-                routeThumbnail(for: session)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(WalkFormat.time(session.startedAt))
-                            .font(.subheadline.weight(.semibold))
-                        Text(session.source.label)
+        HStack(spacing: 10) {
+            routeThumbnail(for: session)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(WalkFormat.time(session.startedAt))
+                        .font(.subheadline.weight(.semibold))
+                    Text(session.source.label)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Self.amberOrange.opacity(0.16), in: Capsule())
+                    if session.endedAt == nil {
+                        Text("进行中")
                             .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Self.amberOrange.opacity(0.16), in: Capsule())
-                        if session.endedAt == nil {
-                            Text("进行中")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Self.coralRed)
-                        }
+                            .foregroundStyle(Self.coralRed)
                     }
-                    Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    WalkIntensityPips(
-                        moderatePlusSeconds: session.moderatePlusSeconds,
-                        durationSeconds: session.durationSeconds()
-                    )
-                    Text("≈ \(Int(walkKcal(session).rounded())) kcal")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 4) {
+                WalkIntensityPips(
+                    moderatePlusSeconds: session.moderatePlusSeconds,
+                    durationSeconds: session.durationSeconds()
+                )
+                Text("≈ \(Int(walkKcal(session).rounded())) kcal")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: 列表行左滑删除
 
-    /// 有同组记录先问「全部删除/只删这一条」，否则直接出确认框，和详情页的删除同一套语义
-    private func handleSwipeDelete(_ session: WalkSession) {
-        pendingSwipeDeleteID = session.id
-        if session.groupID != nil,
-           store.walkSessions.contains(where: { $0.groupID == session.groupID && $0.id != session.id }) {
-            showingSwipeGroupDelete = true
-        } else {
-            showingSwipeDeleteConfirm = true
-        }
+    /// 这条记录有没有同组的其他记录：有就先问删全部还是只删这一条
+    private func hasGroupPeers(_ session: WalkSession) -> Bool {
+        guard let groupID = session.groupID else { return false }
+        return store.walkSessions.contains { $0.groupID == groupID && $0.id != session.id }
     }
 
-    private func deleteSwipeTargets(group: Bool) {
-        guard let id = pendingSwipeDeleteID, let session = store.walkSession(id: id) else { return }
-        let targets: [WalkSession] = (group && session.groupID != nil)
+    private func deleteSession(_ session: WalkSession, applyToGroup: Bool) {
+        let targets: [WalkSession] = (applyToGroup && session.groupID != nil)
             ? store.walkSessions.filter { $0.groupID == session.groupID }
             : [session]
         for target in targets {
             store.deleteWalkSession(id: target.id)
         }
-        pendingSwipeDeleteID = nil
         swipedRowID = nil
         if let pet = store.activePet {
             loadRoutes(for: pet)

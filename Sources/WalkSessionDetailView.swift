@@ -55,20 +55,12 @@ struct WalkSessionDetailView: View {
                 actionsCard(session)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, appTabBarBottomClearance)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .sheet(isPresented: $showEdit) {
             WalkEntrySheet(store: store, mode: .edit(session))
-        }
-        .confirmationDialog("删除这条记录？", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除", role: .destructive) { delete(applyToGroup: false) }
-            Button("取消", role: .cancel) {}
-        }
-        .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $groupDeletePrompt, titleVisibility: .visible) {
-            Button("全部删除", role: .destructive) { delete(applyToGroup: true) }
-            Button("只删这一条", role: .destructive) { delete(applyToGroup: false) }
-            Button("取消", role: .cancel) {}
         }
     }
 
@@ -298,6 +290,16 @@ struct WalkSessionDetailView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            // 确认框挂在删除按钮上：iOS 26 把它画成带箭头的气泡，挂在整个页面上会锚到页面顶部而偏移
+            .confirmationDialog("删除这条记录？", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("删除", role: .destructive) { delete(applyToGroup: false) }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $groupDeletePrompt, titleVisibility: .visible) {
+                Button("全部删除", role: .destructive) { delete(applyToGroup: true) }
+                Button("只删这一条", role: .destructive) { delete(applyToGroup: false) }
+                Button("取消", role: .cancel) {}
+            }
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
