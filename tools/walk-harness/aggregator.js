@@ -225,21 +225,23 @@ class WalkTrackAggregator {
   /// 不收尾的当前值，进行中的面板用
   live() {
     const pts = this.points;
-    if (pts.length === 0) return { startedAt: null, distanceM: 0, speedMps: 0 };
+    if (pts.length === 0) return { startedAt: null, distanceM: 0, speedMps: 0, lastMovementAt: null, lastSampleAt: null };
     const last = pts[pts.length - 1];
-    const tail = this.tail();
+    const tail = this.tail(pts.length - 1);
     return {
       startedAt: pts[0].t,
       distanceM: finite(this.distanceM + (tail.counted ? tail.meters : 0)),
       speedMps: finite(last.gap || last.vehicle ? 0 : this.speedAt(pts.length - 1)),
+      lastMovementAt: this.lastMovementAt,
+      lastSampleAt: last.t,
     };
   }
 
-  /// 锚点到最后一个平滑点的直线距离，不足 5 米不补；太快的也不补，记成乘车
-  tail() {
+  /// 锚点到下标 lastIndex 那个平滑点的直线距离，不足 5 米不补；太快的也不补，记成乘车
+  tail(lastIndex) {
     const c = this.c;
     const anchor = this.points[this.anchorIndex];
-    const last = this.points[this.points.length - 1];
+    const last = this.points[lastIndex];
     const meters = distanceM(anchor.lat, anchor.lon, last.lat, last.lon);
     if (meters < c.tailMinMeters || last.t <= anchor.t) return { counted: false, meters: 0, vehicle: false };
     const speed = Math.max(meters / (last.t - anchor.t), last.short);
@@ -297,13 +299,13 @@ class WalkTrackAggregator {
     return this.analyze().state;
   }
 
-  /// 收尾并输出最终值。endTime 早于最后一个样本时按最后一个样本算
+  /// 收尾并输出最终值。endTime 早于最后一个样本时只算到 endTime（裁掉结尾的静止时用）
   finish(endTime) {
     const c = this.c;
     const pts = this.points;
     if (pts.length === 0) {
       return {
-        startedAt: null, lastMovementAt: null, distanceM: 0, excludedDistanceM: 0,
+        startedAt: null, lastSampleAt: null, lastMovementAt: null, distanceM: 0, excludedDistanceM: 0,
         movingSeconds: 0, lowSeconds: 0, moderatePlusSeconds: 0, stopSeconds: 0, stopCount: 0,
         speedHistogram: [], speedByMinute: [], vehicleMinutes: [], lowQualityShare: 0,
         hasVehicle: false, hasPoorAccuracy: false, route: emptyRoute(),
@@ -313,13 +315,14 @@ class WalkTrackAggregator {
     let distance = this.distanceM;
     let excluded = this.excludedDistanceM;
     let sawVehicle = this.sawVehicle;
-    const tail = this.tail();
+    // endTime 早于最后一个样本时只算到 endTime（裁掉结尾的静止时用）
+    const end = Number.isFinite(endTime) ? Math.max(endTime, pts[0].t) : pts[pts.length - 1].t;
+    const lastIndex = lastIndexAtOrBefore(pts, end);
+    const tail = this.tail(lastIndex);
     if (tail.counted) distance += tail.meters;
     if (tail.vehicle) { excluded += tail.meters; sawVehicle = true; }
 
     const start = pts[0].t;
-    const lastTime = pts[pts.length - 1].t;
-    const end = (Number.isFinite(endTime) && endTime >= lastTime) ? endTime : lastTime;
     const duration = Math.max(end - start, 0);
     const minuteCount = Math.max(1, Math.ceil(duration / 60));
     const minuteDistance = new Array(minuteCount).fill(0);
@@ -336,7 +339,7 @@ class WalkTrackAggregator {
       stationaryRun = 0;
     };
 
-    for (let i = 1; i < pts.length; i++) {
+    for (let i = 1; i <= lastIndex; i++) {
       const a = pts[i - 1];
       const b = pts[i];
       const dt = b.t - a.t;
@@ -381,6 +384,7 @@ class WalkTrackAggregator {
 
     return {
       startedAt: start,
+      lastSampleAt: pts[lastIndex].t,
       lastMovementAt: this.lastMovementAt,
       distanceM: finite(distance),
       excludedDistanceM: finite(excluded),
@@ -395,7 +399,7 @@ class WalkTrackAggregator {
       lowQualityShare: duration > 0 ? finite(lowQuality / duration) : 0,
       hasVehicle: sawVehicle,
       hasPoorAccuracy: duration > 0 && (lowQuality / duration) >= c.poorAccuracyShare,
-      route: this.route(),
+      route: this.route(lastIndex),
     };
   }
 
@@ -413,14 +417,16 @@ class WalkTrackAggregator {
     }
   }
 
-  /// 抽稀路线：在没有合格定位或乘车的地方断开，每一段做 Douglas–Peucker，点数仍超上限就把容差翻倍
-  route() {
+  /// 抽稀路线：在没有合格定位或乘车的地方断开，每一段做 Douglas–Peucker，点数仍超上限就把容差翻倍。
+  /// 只用下标 lastIndex 以前的点
+  route(lastIndex = this.points.length - 1) {
     const c = this.c;
     const pts = this.points;
     if (pts.length === 0) return emptyRoute();
     const pieces = [];
     let current = [];
-    for (const p of pts) {
+    for (let i = 0; i <= lastIndex; i++) {
+      const p = pts[i];
       if (p.vehicle || p.gap) {
         if (current.length) { pieces.push(current); current = []; }
         continue;

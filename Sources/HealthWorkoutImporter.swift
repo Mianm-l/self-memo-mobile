@@ -1,0 +1,560 @@
+import Foundation
+import HealthKit
+import CoreLocation
+
+/// 「设置手表」里的绑定：哪块表、戴在哪只狗身上、要不要自动导入。存 UserDefaults，不进备份
+struct WatchBinding: Equatable {
+    /// 健康里这块表的来源标识（来源的 bundleIdentifier）
+    var sourceID: String?
+    var sourceName: String = ""
+    var petID: UUID?
+    var autoImport = true
+
+    /// 表和狗都选了才能自动导入
+    var isComplete: Bool {
+        sourceID != nil && petID != nil
+    }
+
+    private static let sourceIDKey = "walk.watch.sourceID"
+    private static let sourceNameKey = "walk.watch.sourceName"
+    private static let petIDKey = "walk.watch.petID"
+    private static let autoImportKey = "walk.watch.autoImport"
+
+    static func load(from defaults: UserDefaults = .standard) -> WatchBinding {
+        var binding = WatchBinding()
+        binding.sourceID = defaults.string(forKey: sourceIDKey)
+        binding.sourceName = defaults.string(forKey: sourceNameKey) ?? ""
+        if let text = defaults.string(forKey: petIDKey) {
+            binding.petID = UUID(uuidString: text)
+        }
+        binding.autoImport = defaults.object(forKey: autoImportKey) as? Bool ?? true
+        return binding
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        if let sourceID {
+            defaults.set(sourceID, forKey: Self.sourceIDKey)
+            defaults.set(sourceName, forKey: Self.sourceNameKey)
+        } else {
+            defaults.removeObject(forKey: Self.sourceIDKey)
+            defaults.removeObject(forKey: Self.sourceNameKey)
+        }
+        defaults.set(petID?.uuidString, forKey: Self.petIDKey)
+        defaults.set(autoImport, forKey: Self.autoImportKey)
+    }
+}
+
+/// 健康里出现过的一块训练设备
+struct HealthDevice: Identifiable, Equatable {
+    /// 来源的 bundleIdentifier，绑定存的就是它
+    let id: String
+    let name: String
+    let lastWorkoutAt: Date
+    let workoutCount: Int
+}
+
+/// 已忽略的一条手表训练
+struct IgnoredWorkout: Identifiable, Equatable {
+    /// 健康里的训练编号
+    let id: UUID
+    let startedAt: Date
+    let endedAt: Date
+}
+
+/// 导入规则里不依赖健康 App 的部分，方便测试
+enum WalkImportRules {
+    /// 结尾连续静止这么久就裁掉。和手机定位的「20 分钟无位移自动结束」是同一条规则，只是事后执行
+    static let tailTrimSeconds: TimeInterval = 20 * 60
+    /// 裁尾之后的时长上限，和手机定位一致
+    static let maxDuration: TimeInterval = 3 * 3600
+    /// 重叠时长达到较短一条的这个比例就自动合并
+    static let mergeOverlapRatio = 0.6
+
+    /// 一条手表记录和已有记录的重叠
+    struct Overlap {
+        var session: WalkSession
+        var ratio: Double
+    }
+
+    /// 两条记录的重叠时长 ÷ 较短一条的时长；不重叠为 0
+    static func overlapRatio(_ a: DateInterval, _ b: DateInterval) -> Double {
+        let start = max(a.start, b.start)
+        let end = min(a.end, b.end)
+        let overlap = end.timeIntervalSince(start)
+        guard overlap > 0 else { return 0 }
+        return overlap / min(a.duration, b.duration)
+    }
+
+    /// 结尾连续静止 20 分钟以上：最后一个样本比最后一次确认位移晚这么久
+    static func needsTailTrim(_ summary: WalkTrackSummary) -> Bool {
+        guard let lastMovement = summary.lastMovementAt, let lastSample = summary.lastSampleAt else { return false }
+        return lastSample.timeIntervalSince(lastMovement) >= tailTrimSeconds
+    }
+
+    /// 重叠的记录能不能自动合并。进行中的手机记录、另一条手表记录、重叠不到 60% 的，都要交给用户决定用哪条
+    static func needsDecision(_ overlaps: [Overlap]) -> Bool {
+        overlaps.contains {
+            $0.session.endedAt == nil || $0.session.source == .appleWatch || $0.ratio < mergeOverlapRatio
+        }
+    }
+
+    /// 并进手表这条时，记下最长一条的来源、距离和备注
+    static func longest(_ sessions: [WalkSession], now: Date) -> WalkSession? {
+        sessions.max { $0.durationSeconds(now: now) < $1.durationSeconds(now: now) }
+    }
+}
+
+/// 从 Apple 健康读手表训练。满足条件的自动收进遛狗记录，其余留成候选行等人点（方案 §5.4）。
+/// 健康的回调在后台队列，这里统一切回主线程再动 store
+final class HealthWorkoutImporter: ObservableObject {
+    /// 候选行：没有自动导入的一条训练
+    struct Candidate: Identifiable, Equatable {
+        enum Reason: Equatable {
+            case overlapping     // 和已有记录重叠不到 60%，或和另一条手表记录、进行中的手机记录重叠
+            case tooLong         // 裁尾之后仍超过 3 小时
+            case noRoute         // 没有合格的路线点，或几乎没有位移
+            case noDevice        // 还没选设备，行内要先选导入到哪只狗
+        }
+
+        /// 健康里的训练编号
+        let id: UUID
+        let startedAt: Date
+        let endedAt: Date
+        /// 健康里记的总距离，没有就为 nil
+        let distanceM: Double?
+        let validPointCount: Int
+        let sourceName: String
+        let reason: Reason
+        /// 行内选的「导入到哪只狗」
+        var petID: UUID?
+
+        var duration: TimeInterval {
+            endedAt.timeIntervalSince(startedAt)
+        }
+    }
+
+    /// 最近一批自动导入，顶部提示用
+    struct ImportNotice: Equatable {
+        var startedAts: [Date]
+        /// 被合并掉的记录的来源
+        var mergedSources: [WalkSource]
+    }
+
+    /// 被合并掉的记录，撤销时原样放回
+    private struct Batch {
+        var importedIDs: [UUID]
+        var merged: [WalkSessionDraft]
+    }
+
+    private enum Outcome {
+        case autoImport(WalkSessionDraft, merged: [WalkSessionDraft])
+        case candidate(Candidate)
+    }
+
+    @Published private(set) var candidates: [Candidate] = []
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var devices: [HealthDevice] = []
+    @Published private(set) var ignored: [IgnoredWorkout] = []
+    /// 最近一批自动导入的提示；撤销或关掉之后为 nil
+    @Published private(set) var notice: ImportNotice?
+    /// 「测试读取」的结果：最近 7 天这块表的训练条数
+    @Published private(set) var recentTestCount: Int?
+    @Published var binding: WatchBinding {
+        didSet { binding.save() }
+    }
+
+    private let healthStore = HKHealthStore()
+    private let store: PetFeedingStore
+    private var lastRefreshAt: Date?
+    private var lastBatch: Batch?
+    /// 这次查到的训练，候选行的操作按编号回来找
+    private var workoutsByID: [UUID: HKWorkout] = [:]
+
+    /// 多久以来的训练会被拿来自动导入：和基线的窗口一样长（§8.2），历史记录顺便成了基线
+    private static let importLookback: TimeInterval = 35 * 24 * 3600
+    /// 设备列表和忽略列表看多久以来的
+    private static let deviceLookback: TimeInterval = 90 * 24 * 3600
+    private static let refreshInterval: TimeInterval = 60
+    private static let maxPendingPerRefresh = 30
+
+    private static let readTypes: Set<HKObjectType> = [
+        HKObjectType.workoutType(),
+        HKSeriesType.workoutRoute(),
+    ]
+
+    init(store: PetFeedingStore) {
+        self.store = store
+        binding = WatchBinding.load()
+    }
+
+    // MARK: 查健康
+
+    /// 回到前台和打开遛狗页签时调用。两次之间不到 60 秒不重复；force 用于「重新同步」
+    func refresh(force: Bool = false) {
+        guard HKHealthStore.isHealthDataAvailable(), binding.autoImport else { return }
+        if !force, let last = lastRefreshAt, Date().timeIntervalSince(last) < Self.refreshInterval { return }
+        lastRefreshAt = Date()
+        isRefreshing = true
+        healthStore.requestAuthorization(toShare: nil, read: Self.readTypes) { [weak self] _, _ in
+            DispatchQueue.main.async {
+                self?.queryWorkouts()
+            }
+        }
+    }
+
+    /// 「测试读取」：刷新之后看最近 7 天这块表的训练条数
+    func runTestRead() {
+        recentTestCount = nil
+        refresh(force: true)
+    }
+
+    private func queryWorkouts() {
+        let predicate = HKQuery.predicateForSamples(
+            withStart: Date().addingTimeInterval(-Self.deviceLookback),
+            end: nil,
+            options: []
+        )
+        let sort = [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]
+        let query = HKSampleQuery(sampleType: HKObjectType.workoutType(), predicate: predicate, limit: 500, sortDescriptors: sort) { [weak self] _, samples, _ in
+            let workouts = (samples as? [HKWorkout]) ?? []
+            DispatchQueue.main.async {
+                self?.handle(workouts)
+            }
+        }
+        healthStore.execute(query)
+    }
+
+    private func handle(_ samples: [HKWorkout]) {
+        let workouts = samples.filter(Self.isOutdoorWalk)
+        workoutsByID = [:]
+        for workout in workouts {
+            workoutsByID[workout.uuid] = workout
+        }
+
+        var devicesByID: [String: HealthDevice] = [:]
+        for workout in workouts {
+            let id = Self.sourceID(of: workout)
+            if let existing = devicesByID[id] {
+                devicesByID[id] = HealthDevice(
+                    id: id,
+                    name: existing.name,
+                    lastWorkoutAt: max(existing.lastWorkoutAt, workout.startDate),
+                    workoutCount: existing.workoutCount + 1
+                )
+            } else {
+                devicesByID[id] = HealthDevice(id: id, name: Self.sourceName(of: workout), lastWorkoutAt: workout.startDate, workoutCount: 1)
+            }
+        }
+        devices = devicesByID.values.sorted { $0.lastWorkoutAt > $1.lastWorkoutAt }
+
+        let dismissed = Set(store.dismissedHealthWorkoutIDs)
+        ignored = workouts
+            .filter { dismissed.contains($0.uuid) }
+            .map { IgnoredWorkout(id: $0.uuid, startedAt: $0.startDate, endedAt: $0.endDate) }
+
+        if let sourceID = binding.sourceID {
+            let weekAgo = Date().addingTimeInterval(-7 * 24 * 3600)
+            recentTestCount = workouts.filter { Self.sourceID(of: $0) == sourceID && $0.endDate >= weekAgo }.count
+        }
+
+        let imported = Set(store.walkSessions.compactMap(\.healthWorkoutUUID))
+        let cutoff = Date().addingTimeInterval(-Self.importLookback)
+        let pending = workouts.filter { workout in
+            workout.endDate >= cutoff
+                && !imported.contains(workout.uuid)
+                && !dismissed.contains(workout.uuid)
+                && (binding.sourceID == nil || Self.sourceID(of: workout) == binding.sourceID)
+        }
+        processPending(Array(pending.prefix(Self.maxPendingPerRefresh)), index: 0, imported: [], merged: [], candidates: [])
+    }
+
+    /// 逐条读路线、判定。读路线是异步的，一条处理完再处理下一条
+    private func processPending(
+        _ pending: [HKWorkout],
+        index: Int,
+        imported: [WalkSessionDraft],
+        merged: [WalkSessionDraft],
+        candidates: [Candidate]
+    ) {
+        guard index < pending.count else {
+            finishRefresh(imported: imported, merged: merged, candidates: candidates)
+            return
+        }
+        let workout = pending[index]
+        let staged = imported.map(\.session)
+        readSamples(for: workout) { [weak self] samples in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch self.classify(workout, samples: samples, staged: staged) {
+                case .autoImport(let draft, let mergedAway):
+                    self.processPending(
+                        pending, index: index + 1,
+                        imported: imported + [draft], merged: merged + mergedAway, candidates: candidates
+                    )
+                case .candidate(let candidate):
+                    self.processPending(pending, index: index + 1, imported: imported, merged: merged, candidates: candidates + [candidate])
+                }
+            }
+        }
+    }
+
+    private func finishRefresh(imported: [WalkSessionDraft], merged: [WalkSessionDraft], candidates: [Candidate]) {
+        isRefreshing = false
+        self.candidates = candidates
+        guard !imported.isEmpty else { return }
+        store.applyWalkImport(imported, removing: merged.map(\.session.id))
+        lastBatch = Batch(importedIDs: imported.map(\.session.id), merged: merged)
+        notice = ImportNotice(
+            startedAts: imported.map(\.session.startedAt).sorted(),
+            mergedSources: merged.map(\.session.source)
+        )
+    }
+
+    // MARK: 判定
+
+    /// 户外步行或徒步。室内步行不算
+    private static func isOutdoorWalk(_ workout: HKWorkout) -> Bool {
+        switch workout.workoutActivityType {
+        case .hiking:
+            return true
+        case .walking:
+            let indoor = workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool ?? false
+            return !indoor
+        default:
+            return false
+        }
+    }
+
+    /// 训练来自哪块表：来源的 bundleIdentifier 当标识
+    private static func sourceID(of workout: HKWorkout) -> String {
+        workout.sourceRevision.source.bundleIdentifier
+    }
+
+    /// 显示名：设备名优先，没有就用来源的名字
+    private static func sourceName(of workout: HKWorkout) -> String {
+        workout.sourceRevision.device?.name ?? workout.sourceRevision.source.name
+    }
+
+    /// 和聚合器的取舍一致：精度合格、数值有限的点才算
+    private static func validSamples(in samples: [WalkTrackSample]) -> [WalkTrackSample] {
+        samples.filter {
+            $0.accuracy >= 0 && $0.accuracy <= WalkTrackConstants.maxAccuracyM
+                && $0.latitude.isFinite && $0.longitude.isFinite
+        }
+    }
+
+    private func makeCandidate(_ workout: HKWorkout, validCount: Int, reason: Candidate.Reason) -> Candidate {
+        Candidate(
+            id: workout.uuid,
+            startedAt: workout.startDate,
+            endedAt: workout.endDate,
+            distanceM: workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?
+                .sumQuantity()?
+                .doubleValue(for: HKUnit.meter()),
+            validPointCount: validCount,
+            sourceName: Self.sourceName(of: workout),
+            reason: reason,
+            petID: binding.petID
+        )
+    }
+
+    private func classify(_ workout: HKWorkout, samples: [WalkTrackSample], staged: [WalkSession]) -> Outcome {
+        let valid = Self.validSamples(in: samples)
+        guard binding.isComplete, binding.sourceID == Self.sourceID(of: workout), let petID = binding.petID else {
+            return .candidate(makeCandidate(workout, validCount: valid.count, reason: valid.count >= 2 ? .noDevice : .noRoute))
+        }
+        guard valid.count >= 2 else {
+            return .candidate(makeCandidate(workout, validCount: valid.count, reason: .noRoute))
+        }
+        guard let draft = makeDraft(workout, petID: petID, valid: valid) else {
+            return .candidate(makeCandidate(workout, validCount: valid.count, reason: .noRoute))
+        }
+        guard let endedAt = draft.session.endedAt,
+              endedAt.timeIntervalSince(draft.session.startedAt) <= WalkImportRules.maxDuration else {
+            return .candidate(makeCandidate(workout, validCount: valid.count, reason: .tooLong))
+        }
+
+        let interval = DateInterval(start: draft.session.startedAt, end: endedAt)
+        let existing = store.walkSessions(for: petID) + staged.filter { $0.petID == petID }
+        let overlaps = existing.compactMap { other -> WalkImportRules.Overlap? in
+            let ratio = WalkImportRules.overlapRatio(interval, DateInterval(start: other.startedAt, end: other.endedAt ?? endedAt))
+            return ratio > 0 ? WalkImportRules.Overlap(session: other, ratio: ratio) : nil
+        }
+        if WalkImportRules.needsDecision(overlaps) {
+            return .candidate(makeCandidate(workout, validCount: valid.count, reason: .overlapping))
+        }
+
+        var session = draft.session
+        let mergedSessions = overlaps.map(\.session)
+        // 重叠达到 60% 的手机或补录记录并进手表这条：记下最长一条的来源、距离和备注
+        if let longest = WalkImportRules.longest(mergedSessions, now: endedAt) {
+            session.flags.append(.mergedDuplicate)
+            session.mergedSource = longest.source
+            session.mergedDistanceM = longest.effectiveDistanceM
+            session.note = longest.note
+        }
+        let merged = mergedSessions.map { WalkSessionDraft(session: $0, route: store.route(for: $0.id)) }
+        return .autoImport(WalkSessionDraft(session: session, route: draft.route), merged: merged)
+    }
+
+    /// 路线点喂给聚合器，裁掉结尾的静止，拼成一条会话。没有有效位移时返回 nil
+    private func makeDraft(_ workout: HKWorkout, petID: UUID, valid: [WalkTrackSample]) -> WalkSessionDraft? {
+        let aggregator = WalkTrackAggregator()
+        valid.forEach { aggregator.add($0) }
+        var summary = aggregator.finish()
+        var flags: [WalkSessionFlag] = []
+        // 结尾连续静止 20 分钟以上：结束时间取最后一次确认位移的时间
+        if WalkImportRules.needsTailTrim(summary), let lastMovement = summary.lastMovementAt {
+            summary = aggregator.finish(endTime: lastMovement)
+            flags.append(.autoStopped)
+        }
+        if summary.hasVehicle { flags.append(.suspectedVehicle) }
+        if summary.hasPoorAccuracy { flags.append(.poorAccuracy) }
+        guard let startedAt = summary.startedAt, let endedAt = summary.lastSampleAt,
+              summary.distanceM >= WalkTrackConstants.tailMinMeters else {
+            return nil
+        }
+        var session = WalkSession(
+            petID: petID,
+            startedAt: startedAt,
+            dayKey: PetFeedingStore.dayKey(for: startedAt),
+            endedAt: endedAt,
+            distanceM: summary.distanceM,
+            movingSeconds: summary.movingSeconds,
+            stopSeconds: summary.stopSeconds,
+            stopCount: summary.stopCount,
+            speedHistogram: summary.speedHistogram,
+            speedByMinute: summary.speedByMinute,
+            vehicleMinutes: summary.vehicleMinutes,
+            excludedDistanceM: summary.excludedDistanceM,
+            source: .appleWatch,
+            healthWorkoutUUID: workout.uuid
+        )
+        session.flags = flags
+        let route = summary.route.pointCount >= 2 ? summary.route : nil
+        return WalkSessionDraft(session: session, route: route)
+    }
+
+    // MARK: 读路线
+
+    /// 一条训练的全部路线点，按时间排序。一次训练可能有好几条路线（中途暂停再继续）
+    private func readSamples(for workout: HKWorkout, completion: @escaping ([WalkTrackSample]) -> Void) {
+        let predicate = HKQuery.predicateForObjects(from: workout)
+        let routeQuery = HKAnchoredObjectQuery(
+            type: HKSeriesType.workoutRoute(),
+            predicate: predicate,
+            anchor: nil,
+            limit: HKObjectQueryNoLimit
+        ) { [weak self] _, samples, _, _, _ in
+            let routes = (samples as? [HKWorkoutRoute]) ?? []
+            self?.readRoutes(routes, accumulated: [], completion: completion)
+        }
+        healthStore.execute(routeQuery)
+    }
+
+    private func readRoutes(
+        _ routes: [HKWorkoutRoute],
+        accumulated: [WalkTrackSample],
+        completion: @escaping ([WalkTrackSample]) -> Void
+    ) {
+        guard let route = routes.first else {
+            completion(accumulated.sorted { $0.time < $1.time })
+            return
+        }
+        var collected: [WalkTrackSample] = []
+        let query = HKWorkoutRouteQuery(route: route) { [weak self] _, locations, done, _ in
+            if let locations {
+                collected += locations.map {
+                    WalkTrackSample(
+                        time: $0.timestamp,
+                        latitude: $0.coordinate.latitude,
+                        longitude: $0.coordinate.longitude,
+                        accuracy: $0.horizontalAccuracy
+                    )
+                }
+            }
+            guard done else { return }
+            self?.readRoutes(Array(routes.dropFirst()), accumulated: accumulated + collected, completion: completion)
+        }
+        healthStore.execute(query)
+    }
+
+    // MARK: 提示与撤销
+
+    /// 撤销最近一批：删掉导入的记录（训练编号进忽略列表），被合并掉的记录和路线原样放回
+    func undoLastImport() {
+        guard let batch = lastBatch else { return }
+        store.undoWalkImport(importedIDs: batch.importedIDs, restoring: batch.merged)
+        lastBatch = nil
+        notice = nil
+    }
+
+    /// 关掉提示。之后想反悔，在当日记录里删掉那一条，效果相同
+    func dismissNotice() {
+        lastBatch = nil
+        notice = nil
+    }
+
+    // MARK: 候选行
+
+    /// 候选行里选了「用手表这条」：导入它，删掉和它重叠的旧记录（连同路线）
+    func importCandidate(_ candidate: Candidate) {
+        guard let workout = workoutsByID[candidate.id], let petID = candidate.petID ?? binding.petID else { return }
+        readSamples(for: workout) { [weak self] samples in
+            DispatchQueue.main.async {
+                self?.finishCandidateImport(workout, petID: petID, samples: samples)
+            }
+        }
+    }
+
+    private func finishCandidateImport(_ workout: HKWorkout, petID: UUID, samples: [WalkTrackSample]) {
+        let valid = Self.validSamples(in: samples)
+        guard let draft = makeDraft(workout, petID: petID, valid: valid), let endedAt = draft.session.endedAt else { return }
+        let interval = DateInterval(start: draft.session.startedAt, end: endedAt)
+        var session = draft.session
+        let overlapping = store.walkSessions(for: petID).filter { other in
+            guard let otherEnd = other.endedAt else { return false }
+            return WalkImportRules.overlapRatio(interval, DateInterval(start: other.startedAt, end: otherEnd)) > 0
+        }
+        if let longest = WalkImportRules.longest(overlapping, now: endedAt) {
+            session.flags.append(.mergedDuplicate)
+            session.mergedSource = longest.source
+            session.mergedDistanceM = longest.effectiveDistanceM
+            session.note = longest.note
+        }
+        store.applyWalkImport([WalkSessionDraft(session: session, route: draft.route)], removing: overlapping.map(\.id))
+        candidates.removeAll { $0.id == workout.uuid }
+    }
+
+    /// 候选行里选了「忽略」：训练编号进忽略列表，不再出现
+    func dismissCandidate(_ candidate: Candidate) {
+        store.dismissHealthWorkout(candidate.id)
+        candidates.removeAll { $0.id == candidate.id }
+        ignored.insert(IgnoredWorkout(id: candidate.id, startedAt: candidate.startedAt, endedAt: candidate.endedAt), at: 0)
+    }
+
+    /// 候选行转补录之后调用：补录的记录带着训练编号，这里只把候选行收走
+    func candidateHandled(_ candidate: Candidate) {
+        candidates.removeAll { $0.id == candidate.id }
+    }
+
+    func restoreIgnored(_ workout: IgnoredWorkout) {
+        store.restoreHealthWorkout(workout.id)
+        ignored.removeAll { $0.id == workout.id }
+    }
+
+    // MARK: 设置手表
+
+    func selectDevice(_ device: HealthDevice) {
+        binding.sourceID = device.id
+        binding.sourceName = device.name
+        refresh(force: true)
+    }
+
+    /// 解除绑定：保留已有记录，只停止后续自动导入
+    func unbind() {
+        binding.sourceID = nil
+        binding.sourceName = ""
+        candidates = []
+    }
+}

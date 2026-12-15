@@ -13,10 +13,18 @@ private enum AppTab: Hashable {
 @main
 struct MouseMemoApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var feedingStore = PetFeedingStore()
+    @StateObject private var feedingStore: PetFeedingStore
+    @StateObject private var walkImporter: HealthWorkoutImporter
     @StateObject private var medicalStore = PetMedicalStore()
     @StateObject private var voiceMemoStore = VoiceMemoStore()
     @State private var selectedTab: AppTab = .today
+
+    init() {
+        // 手表导入器要跟着进食 store 走（遛狗记录存在同一份数据里），两个 StateObject 在这里一起建
+        let store = PetFeedingStore()
+        _feedingStore = StateObject(wrappedValue: store)
+        _walkImporter = StateObject(wrappedValue: HealthWorkoutImporter(store: store))
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -72,6 +80,8 @@ struct MouseMemoApp: App {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     feedingStore.reloadFromDiskIfNewer()
+                    // 回到前台查一次手表训练。后台推送在免费账号侧载下用不了，只能这样现查
+                    walkImporter.refresh()
                 }
             }
             // 释放常驻内存的本地语音识别模型（约 226 MB），下次转写时再加载

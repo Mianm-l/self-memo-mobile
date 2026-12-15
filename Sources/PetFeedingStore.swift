@@ -1197,6 +1197,15 @@ final class PetFeedingStore: ObservableObject {
 
     /// 新增或覆盖一条遛狗记录；带路线时同时写路线文件
     func saveWalkSession(_ session: WalkSession, route: WalkRoute? = nil, reloadWidget: Bool = true) {
+        upsertWalkSession(session)
+        if let route {
+            writeWalkRoute(route, for: session.id)
+        }
+        save(reloadWidget: reloadWidget)
+    }
+
+    /// 新增或覆盖一条遛狗记录，不保存；备注去掉首尾空白
+    private func upsertWalkSession(_ session: WalkSession) {
         var cleaned = session
         cleaned.note = session.note.trimmingCharacters(in: .whitespacesAndNewlines)
         if let index = walkSessions.firstIndex(where: { $0.id == cleaned.id }) {
@@ -1204,10 +1213,6 @@ final class PetFeedingStore: ObservableObject {
         } else {
             walkSessions.append(cleaned)
         }
-        if let route {
-            writeWalkRoute(route, for: cleaned.id)
-        }
-        save(reloadWidget: reloadWidget)
     }
 
     /// 删除一条遛狗记录和它的路线文件。手表导入的记录删掉后，训练编号进忽略列表，不会再自动导入
@@ -1217,6 +1222,48 @@ final class PetFeedingStore: ObservableObject {
         Self.removeWalkRouteFile(for: id)
         if let workoutUUID = removed.healthWorkoutUUID, !dismissedHealthWorkoutIDs.contains(workoutUUID) {
             dismissedHealthWorkoutIDs.append(workoutUUID)
+        }
+        save()
+    }
+
+    /// 导入器一批写入：加入新记录（带路线），删掉被它们合并掉的记录（连同路线文件）。只保存一次。
+    /// 被删的记录如果也是手表导入的，训练编号进忽略列表，免得下次又被当成候选
+    func applyWalkImport(_ added: [WalkSessionDraft], removing removedIDs: [UUID]) {
+        for draft in added {
+            upsertWalkSession(draft.session)
+            if let route = draft.route {
+                writeWalkRoute(route, for: draft.session.id)
+            }
+        }
+        let removedSet = Set(removedIDs)
+        let removed = walkSessions.filter { removedSet.contains($0.id) }
+        walkSessions.removeAll { removedSet.contains($0.id) }
+        for session in removed {
+            Self.removeWalkRouteFile(for: session.id)
+            if let workoutUUID = session.healthWorkoutUUID, !dismissedHealthWorkoutIDs.contains(workoutUUID) {
+                dismissedHealthWorkoutIDs.append(workoutUUID)
+            }
+        }
+        save()
+    }
+
+    /// 撤销一批导入：删掉导入的记录（训练编号进忽略列表，不会再自动导入），被合并掉的记录和路线原样放回
+    func undoWalkImport(importedIDs: [UUID], restoring merged: [WalkSessionDraft]) {
+        let importedSet = Set(importedIDs)
+        for workoutUUID in walkSessions.filter({ importedSet.contains($0.id) }).compactMap(\.healthWorkoutUUID) {
+            if !dismissedHealthWorkoutIDs.contains(workoutUUID) {
+                dismissedHealthWorkoutIDs.append(workoutUUID)
+            }
+        }
+        walkSessions.removeAll { importedSet.contains($0.id) }
+        for id in importedIDs {
+            Self.removeWalkRouteFile(for: id)
+        }
+        for draft in merged {
+            upsertWalkSession(draft.session)
+            if let route = draft.route {
+                writeWalkRoute(route, for: draft.session.id)
+            }
         }
         save()
     }

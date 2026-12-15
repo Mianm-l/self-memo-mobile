@@ -14,6 +14,8 @@ struct WalkTrackSample {
 /// 一次遛狗的聚合结果：只有汇总值，路线最多 60 个点
 struct WalkTrackSummary {
     var startedAt: Date?
+    /// 算进去的最后一个样本的时间
+    var lastSampleAt: Date?
     /// 最后一次确认位移的时间，自动结束靠它
     var lastMovementAt: Date?
     var distanceM: Double
@@ -36,7 +38,7 @@ struct WalkTrackSummary {
     var route: WalkRoute
 
     static let empty = WalkTrackSummary(
-        startedAt: nil, lastMovementAt: nil, distanceM: 0, excludedDistanceM: 0,
+        startedAt: nil, lastSampleAt: nil, lastMovementAt: nil, distanceM: 0, excludedDistanceM: 0,
         movingSeconds: 0, lowSeconds: 0, moderatePlusSeconds: 0, stopSeconds: 0, stopCount: 0,
         speedHistogram: [], speedByMinute: [], vehicleMinutes: [], lowQualityShare: 0,
         hasVehicle: false, hasPoorAccuracy: false, route: WalkRoute(latitude: [], longitude: [], secondOffsets: [])
@@ -135,6 +137,9 @@ final class WalkTrackAggregator {
         var startedAt: Date?
         var distanceM: Double
         var speedMps: Double
+        /// 最近一次确认位移的时间，自动结束靠它
+        var lastMovementAt: Date?
+        var lastSampleAt: Date?
     }
 
     private let lock = NSLock()
@@ -314,20 +319,30 @@ final class WalkTrackAggregator {
         lock.lock()
         defer { lock.unlock() }
         guard let first = points.first, let last = points.last else {
-            return Live(startedAt: nil, distanceM: 0, speedMps: 0)
+            return Live(startedAt: nil, distanceM: 0, speedMps: 0, lastMovementAt: nil, lastSampleAt: nil)
         }
-        let tailSegment = tail()
+        let tailSegment = tail(lastIndex: points.count - 1)
         return Live(
             startedAt: origin?.addingTimeInterval(first.t),
             distanceM: finite(distanceM + (tailSegment.counted ? tailSegment.meters : 0)),
-            speedMps: last.gap || last.vehicle ? 0 : finite(speedAt(points.count - 1))
+            speedMps: last.gap || last.vehicle ? 0 : finite(speedAt(points.count - 1)),
+            lastMovementAt: lastMovementAt.map { origin?.addingTimeInterval($0) } ?? nil,
+            lastSampleAt: origin?.addingTimeInterval(last.t)
         )
     }
 
-    /// 锚点到最后一个平滑点的直线距离，不足 5 米不补；太快的也不补，记成乘车
-    private func tail() -> (counted: Bool, meters: Double, vehicle: Bool) {
+    /// 不收尾的当前路线，进行中的面板实时画图用
+    func route() -> WalkRoute {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !points.isEmpty else { return WalkRoute(latitude: [], longitude: [], secondOffsets: []) }
+        return makeRoute(lastIndex: points.count - 1)
+    }
+
+    /// 锚点到下标 lastIndex 那个平滑点的直线距离，不足 5 米不补；太快的也不补，记成乘车
+    private func tail(lastIndex: Int) -> (counted: Bool, meters: Double, vehicle: Bool) {
         let anchor = points[anchorIndex]
-        let last = points[points.count - 1]
+        let last = points[lastIndex]
         let meters = distanceMeters(anchor.lat, anchor.lon, last.lat, last.lon)
         if meters < WalkTrackConstants.tailMinMeters || last.t <= anchor.t { return (false, 0, false) }
         let speed = max(meters / (last.t - anchor.t), last.short)
@@ -394,7 +409,7 @@ final class WalkTrackAggregator {
         return (state, speed)
     }
 
-    /// 收尾并输出最终值。endTime 早于最后一个样本时按最后一个样本算
+    /// 收尾并输出最终值。endTime 早于最后一个样本时只算到 endTime（裁掉结尾的静止时用）
     func finish(endTime: Date? = nil) -> WalkTrackSummary {
         lock.lock()
         defer { lock.unlock() }
@@ -403,7 +418,12 @@ final class WalkTrackAggregator {
         var distance = distanceM
         var excluded = excludedDistanceM
         var sawRide = sawVehicle
-        let tailSegment = tail()
+        var end = points[points.count - 1].t
+        if let requested = endTime?.timeIntervalSince(origin), requested.isFinite {
+            end = max(requested, first.t)
+        }
+        let lastIndex = lastIndexAtOrBefore(points, end)
+        let tailSegment = tail(lastIndex: lastIndex)
         if tailSegment.counted { distance += tailSegment.meters }
         if tailSegment.vehicle {
             excluded += tailSegment.meters
@@ -411,11 +431,6 @@ final class WalkTrackAggregator {
         }
 
         let start = first.t
-        let lastTime = points[points.count - 1].t
-        var end = lastTime
-        if let requested = endTime?.timeIntervalSince(origin), requested.isFinite, requested >= lastTime {
-            end = requested
-        }
         let duration = max(end - start, 0)
         let minuteCount = max(1, Int((duration / 60).rounded(.up)))
         var minuteDistance = Array(repeating: 0.0, count: minuteCount)
@@ -435,8 +450,8 @@ final class WalkTrackAggregator {
             stationaryRun = 0
         }
 
-        if points.count > 1 {
-            for i in 1..<points.count {
+        if lastIndex >= 1 {
+            for i in 1...lastIndex {
                 let a = points[i - 1]
                 let b = points[i]
                 let dt = b.t - a.t
@@ -496,6 +511,7 @@ final class WalkTrackAggregator {
 
         return WalkTrackSummary(
             startedAt: origin.addingTimeInterval(start),
+            lastSampleAt: origin.addingTimeInterval(points[lastIndex].t),
             lastMovementAt: lastMovementAt.map { origin.addingTimeInterval($0) },
             distanceM: finite(distance),
             excludedDistanceM: finite(excluded),
@@ -510,7 +526,7 @@ final class WalkTrackAggregator {
             lowQualityShare: duration > 0 ? finite(lowQuality / duration) : 0,
             hasVehicle: sawRide,
             hasPoorAccuracy: duration > 0 && lowQuality / duration >= WalkTrackConstants.poorAccuracyShare,
-            route: makeRoute()
+            route: makeRoute(lastIndex: lastIndex)
         )
     }
 
@@ -528,12 +544,14 @@ final class WalkTrackAggregator {
         }
     }
 
-    /// 抽稀路线：在没有合格定位或乘车的地方断开，每一段做 Douglas–Peucker，点数仍超上限就把容差翻倍
-    private func makeRoute() -> WalkRoute {
+    /// 抽稀路线：在没有合格定位或乘车的地方断开，每一段做 Douglas–Peucker，点数仍超上限就把容差翻倍。
+    /// 只用下标 lastIndex 以前的点
+    private func makeRoute(lastIndex: Int) -> WalkRoute {
         guard let first = points.first else { return WalkRoute(latitude: [], longitude: [], secondOffsets: []) }
         var pieces: [[Int]] = []
         var current: [Int] = []
-        for (index, p) in points.enumerated() {
+        for index in 0...lastIndex {
+            let p = points[index]
             if p.vehicle || p.gap {
                 if !current.isEmpty {
                     pieces.append(current)

@@ -219,6 +219,21 @@ final class WalkTrackAggregatorTests: XCTestCase {
         XCTAssertTrue(near(sparse.stopSeconds, uniform.stopSeconds, 30), "\(sparse.stopSeconds) / \(uniform.stopSeconds)")
     }
 
+    /// 裁掉结尾的静止：只算到 endTime，后面的样本不进停留和路线
+    func testTrimmingTheTail() {
+        let path = SyntheticPath(seed: 20261215).walk(seconds: 600).stop(seconds: 1500).walk(seconds: 60)
+        let aggregator = WalkTrackAggregator()
+        path.samples.forEach { aggregator.add($0) }
+        let full = aggregator.finish()
+        let trimmed = aggregator.finish(endTime: epoch.addingTimeInterval(600))
+        XCTAssertTrue(trimmed.speedByMinute.count == 10 && trimmed.stopSeconds == 0, "\(trimmed.speedByMinute.count) 分钟，停留 \(trimmed.stopSeconds)")
+        XCTAssertEqual(trimmed.route.secondOffsets.first, 0)
+        XCTAssertLessThanOrEqual(trimmed.route.secondOffsets.max() ?? 0, 600)
+        XCTAssertTrue(full.speedByMinute.count == 36 && near(full.stopSeconds, 1500, 60), "\(full.speedByMinute.count) 分钟，停留 \(full.stopSeconds)")
+        XCTAssertEqual(full.lastSampleAt, epoch.addingTimeInterval(2159))
+        XCTAssertEqual(trimmed.lastSampleAt, epoch.addingTimeInterval(600))
+    }
+
     // MARK: 路线抽稀
 
     func testRouteThinning() {
@@ -246,7 +261,8 @@ final class WalkTrackAggregatorTests: XCTestCase {
         XCTAssertLessThanOrEqual(wiggly.route.pointCount, WalkTrackConstants.maxRoutePoints, "\(wiggly.route.pointCount)")
 
         let gapped = run(SyntheticPath(seed: 20261215).walk(seconds: 300).gap(180).walk(seconds: 300))
-        XCTAssertEqual(gapped.route.breaks, [1], "\(gapped.route.breaks)")
+        // 前一段抽成 2 个点，后一段的第一个点是下标 2
+        XCTAssertEqual(gapped.route.breaks, [2], "\(gapped.route.breaks)")
         XCTAssertEqual(gapped.route.secondOffsets.first, 0)
     }
 

@@ -265,6 +265,12 @@ struct WalkRouteRecord: Codable, Equatable {
     var route: WalkRoute
 }
 
+/// 一条会话加上它的路线：导入器和跟踪器成批写入、撤销时放回都用它
+struct WalkSessionDraft {
+    var session: WalkSession
+    var route: WalkRoute?
+}
+
 /// 「这天没遛」标记：把一个没有记录的日子确认为 0
 struct RestDayMark: Identifiable, Codable, Equatable, Hashable {
     var id: UUID

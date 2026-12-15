@@ -241,8 +241,22 @@ function hasNonFinite(summary) {
   check('90 分钟的抖动路线不超过 60 个点', wiggly.route.latitude.length <= WALK_CONSTANTS.maxRoutePoints, wiggly.route.latitude.length);
 
   const gapped = run(makePath().walk({ seconds: 300 }).gap(180).walk({ seconds: 300 }));
-  check('断点两侧不连线：中间没有合格定位时记一个断点', gapped.route.breaks.length === 1, gapped.route.breaks.join(','));
+  // 前一段抽成 2 个点，后一段的第一个点是下标 2
+  check('断点两侧不连线：中间没有合格定位时记一个断点', gapped.route.breaks.length === 1 && gapped.route.breaks[0] === 2, gapped.route.breaks.join(','));
   check('路线的时间从 0 开始', gapped.route.secondOffsets[0] === 0);
+}
+
+// 裁掉结尾的静止：只算到 endTime，后面的样本不进停留和路线
+{
+  const path = makePath().walk({ seconds: 600 }).stop({ seconds: 1500 }).walk({ seconds: 60 });
+  const aggregator = new WalkTrackAggregator();
+  path.samples.forEach((sample) => aggregator.add(sample));
+  const full = aggregator.finish();
+  const trimmed = aggregator.finish(600);
+  check('裁尾：只算到 endTime', trimmed.speedByMinute.length === 10 && trimmed.stopSeconds === 0, `${trimmed.speedByMinute.length} 分钟，停留 ${trimmed.stopSeconds}`);
+  check('裁尾：路线不超出 endTime', Math.max(...trimmed.route.secondOffsets) <= 600 && trimmed.route.secondOffsets[0] === 0);
+  check('裁尾：不传 endTime 时照常算到最后', full.speedByMinute.length === 36 && near(full.stopSeconds, 1500, 60), `${full.speedByMinute.length} 分钟，停留 ${full.stopSeconds}`);
+  check('裁尾：最后样本的时间', full.lastSampleAt === 2159 && trimmed.lastSampleAt === 600, `${full.lastSampleAt} / ${trimmed.lastSampleAt}`);
 }
 
 // ---------- 派生指标 ----------
