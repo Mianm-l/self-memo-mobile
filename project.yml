@@ -87,6 +87,7 @@ targets:
       - path: Sources/PetFeedingStore.swift
       - path: Sources/FeedingDeficitAdvisor.swift
       - path: Sources/PetWeightModels.swift
+      - path: Sources/DataFileRecovery.swift
     info:
       path: WidgetSources/Info.plist
       properties:

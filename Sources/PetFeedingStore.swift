@@ -1050,19 +1050,26 @@ final class PetFeedingStore: ObservableObject {
     }
 
     private func load() {
-        guard let url = Self.storageFileURL(),
-              FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
-              let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {
+        guard let url = Self.storageFileURL() else {
             seedInitialFoodsIfNeeded()
             return
         }
-        self.pets = payload.pets
-        self.foods = payload.foods
-        self.logs = payload.logs
-        self.weightLogs = payload.weightLogs ?? []
-        self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
-        self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        if FileManager.default.fileExists(atPath: url.path) {
+            if let data = try? Data(contentsOf: url),
+               let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) {
+                self.pets = payload.pets
+                self.foods = payload.foods
+                self.logs = payload.logs
+                self.weightLogs = payload.weightLogs ?? []
+                self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
+                self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+                return
+            }
+            // 文件在却读不出（损坏，或旧版本写出的结构已无法解码）：改名留档，
+            // 否则下面的预置保存会把它覆盖掉，原有数据再也找不回
+            DataFileRecovery.quarantineUnreadableFile(at: url, moduleName: "宠物进食")
+        }
+        seedInitialFoodsIfNeeded()
     }
 
     private func seedInitialFoodsIfNeeded() {
@@ -1080,8 +1087,17 @@ final class PetFeedingStore: ObservableObject {
             selectedPetID: selectedPetID,
             weightLogs: weightLogs
         )
-        guard let data = try? JSONEncoder().encode(payload) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? JSONEncoder().encode(payload) else {
+            DataFileRecovery.setSaveFailure("宠物进食数据编码失败，本次修改未能保存", forModule: "宠物进食")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            DataFileRecovery.setSaveFailure(nil, forModule: "宠物进食")
+        } catch {
+            // 磁盘满等情况下不能让界面看起来像已保存，留一条记录在设置页提示
+            DataFileRecovery.setSaveFailure("宠物进食数据写入磁盘失败：\(error.localizedDescription)", forModule: "宠物进食")
+        }
         self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
     }

@@ -135,6 +135,7 @@ final class PetMedicalStore: ObservableObject {
 
     init() {
         load()
+        purgeExpiredAttachmentSnapshots()
     }
 
     // MARK: - Formatting Helpers
@@ -1465,6 +1466,48 @@ final class PetMedicalStore: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path)
     }
 
+    // MARK: - 覆盖导入前的附件快照
+
+    private static let attachmentSnapshotPrefix = "attachments-snapshot-"
+
+    /// 最近一次「全量覆盖」导入前留存的附件快照目录名；合并导入或没有可留存的附件时为 nil
+    private(set) var lastAttachmentSnapshotName: String? = nil
+
+    /// 删除超过保留期的附件快照，启动时调用
+    func purgeExpiredAttachmentSnapshots() {
+        guard let baseDir = Self.attachmentsBaseDirectory() else { return }
+        DataFileRecovery.purgeSnapshots(
+            in: baseDir.deletingLastPathComponent(),
+            prefix: Self.attachmentSnapshotPrefix,
+            keepingOnlyLatest: false
+        )
+    }
+
+    /// 把现有附件目录整体改名为新的快照，并清掉更早的快照（只保留最近一份）。
+    /// 没有附件或改名失败时返回 nil
+    private static func makeAttachmentSnapshot(from baseDir: URL) -> URL? {
+        let fileManager = FileManager.default
+        let parent = baseDir.deletingLastPathComponent()
+        DataFileRecovery.purgeSnapshots(
+            in: parent,
+            prefix: Self.attachmentSnapshotPrefix,
+            keepingOnlyLatest: true
+        )
+
+        guard let items = try? fileManager.contentsOfDirectory(atPath: baseDir.path),
+              !items.isEmpty else { return nil }
+        let snapshotDir = parent.appendingPathComponent(
+            DataFileRecovery.snapshotDirectoryName(prefix: Self.attachmentSnapshotPrefix),
+            isDirectory: true
+        )
+        do {
+            try fileManager.moveItem(at: baseDir, to: snapshotDir)
+            return snapshotDir
+        } catch {
+            return nil
+        }
+    }
+
     func loadAttachmentImage(_ attachment: MedicalAttachment, ownerID: UUID) -> UIImage? {
         guard attachment.kind == .image,
               let url = attachmentURL(for: attachment, ownerID: ownerID),
@@ -2044,13 +2087,12 @@ final class PetMedicalStore: ObservableObject {
             }
         }
 
+        lastAttachmentSnapshotName = nil
         switch mode {
         case .replaceAll:
-            if let existingItems = try? fm.contentsOfDirectory(at: baseDir, includingPropertiesForKeys: nil) {
-                for item in existingItems {
-                    try? fm.removeItem(at: item)
-                }
-            }
+            // 现有附件先整体挪进快照再恢复：包里没带附件、或复制中途失败时，原文件都还在快照里。
+            // 没能留快照时不删现有附件，只让同名文件被覆盖
+            lastAttachmentSnapshotName = Self.makeAttachmentSnapshot(from: baseDir)?.lastPathComponent
             for visit in backup.payload.visits {
                 restoreFiles(for: visit.attachments, ownerID: visit.id, overwriteMissingOnly: false)
             }
@@ -2150,9 +2192,12 @@ final class PetMedicalStore: ObservableObject {
 
     private func load() {
         guard let url = Self.storageFileURL(),
-              FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
+              FileManager.default.fileExists(atPath: url.path) else { return }
+        guard let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {
+            // 文件在却读不出（损坏，或旧版本写出的结构已无法解码）：改名留档，
+            // 否则下一次保存会把它覆盖掉，原有数据再也找不回
+            DataFileRecovery.quarantineUnreadableFile(at: url, moduleName: "宠物病史")
             return
         }
         self.visits = payload.visits
@@ -2162,8 +2207,17 @@ final class PetMedicalStore: ObservableObject {
     private func save() {
         guard let url = Self.storageFileURL() else { return }
         let payload = StoragePayload(visits: visits, reports: reports)
-        guard let data = try? JSONEncoder().encode(payload) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? JSONEncoder().encode(payload) else {
+            DataFileRecovery.setSaveFailure("宠物病史数据编码失败，本次修改未能保存", forModule: "宠物病史")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            DataFileRecovery.setSaveFailure(nil, forModule: "宠物病史")
+        } catch {
+            // 磁盘满等情况下不能让界面看起来像已保存，留一条记录在设置页提示
+            DataFileRecovery.setSaveFailure("宠物病史数据写入磁盘失败：\(error.localizedDescription)", forModule: "宠物病史")
+        }
     }
 }
 

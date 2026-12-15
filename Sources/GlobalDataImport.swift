@@ -171,7 +171,11 @@ enum GlobalDataImporter {
                     stagedAttachmentRelativePaths: candidate.medicalAttachmentRelativePaths
                 )
                 let result = medical.applyFullBackup(archive, mode: mode, feedingStore: feeding)
-                stats.lines.append("宠物病史：\(payload.visits.count) 条就诊 · \(payload.reports.count) 份报告 · \(result.restoredFiles) 个附件")
+                var medicalLine = "宠物病史：\(payload.visits.count) 条就诊 · \(payload.reports.count) 份报告 · \(result.restoredFiles) 个附件"
+                if medical.lastAttachmentSnapshotName != nil {
+                    medicalLine += " · 导入前的附件已留存快照（7 天）"
+                }
+                stats.lines.append(medicalLine)
             } catch {
                 stats.lines.append("宠物病史：恢复失败（\(error.localizedDescription)）")
             }
@@ -188,7 +192,11 @@ enum GlobalDataImporter {
                     mode: mode,
                     audioDirectory: staging.appendingPathComponent("voice-audio", isDirectory: true)
                 )
-                stats.lines.append("语音备忘：\(payload.memos.count) 条备忘 · \(candidate.voiceAudioCount) 个音频")
+                var voiceLine = "语音备忘：\(payload.memos.count) 条备忘 · \(candidate.voiceAudioCount) 个音频"
+                if voice.lastImportSnapshotName != nil {
+                    voiceLine += " · 导入前的音频已留存快照（7 天）"
+                }
+                stats.lines.append(voiceLine)
             } catch {
                 stats.lines.append("语音备忘：恢复失败（\(error.localizedDescription)）")
             }
@@ -266,9 +274,17 @@ struct GlobalDataImportSheet: View {
                             Text("病史附件 \(candidate.medicalAttachmentRelativePaths.count) 个")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        } else if candidate.medicalData != nil {
+                            Text("病史附件：备份包未包含")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         if candidate.voiceAudioCount > 0 {
                             Text("语音音频 \(candidate.voiceAudioCount) 个")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else if candidate.voiceData != nil {
+                            Text("语音音频：备份包未包含")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -329,13 +345,50 @@ struct GlobalDataImportSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("恢复后无法撤销。全量覆盖会替换进食、病史与语音的现有数据。")
+                Text(confirmMessage)
             }
             .onDisappear {
                 candidate?.cleanup()
                 candidate = nil
             }
         }
+    }
+
+    /// 确认弹窗的说明：通用警告之外，逐条写明全量覆盖会把本机哪些现有内容移出
+    private var confirmMessage: String {
+        var lines = ["恢复后无法撤销。全量覆盖会替换进食、病史与语音的现有数据。"]
+        lines.append(contentsOf: replaceAllConsequenceLines)
+        return lines.joined(separator: "\n")
+    }
+
+    /// 备份包没带附件或音频时，覆盖会让本机现有内容被移出，这里算出具体数量
+    private var replaceAllConsequenceLines: [String] {
+        guard let candidate else { return [] }
+        var lines: [String] = []
+
+        if candidate.medicalData != nil, candidate.medicalAttachmentRelativePaths.isEmpty {
+            let existing = medicalStore.visits.reduce(0) { $0 + $1.attachments.count }
+                + medicalStore.reports.reduce(0) { $0 + $1.attachments.count }
+            if existing > 0 {
+                lines.append("该备份包不含病史附件，覆盖后本机现有 \(existing) 个附件会移出（保留 7 天快照）。")
+            }
+        }
+
+        if let data = candidate.voiceData, candidate.voiceAudioCount == 0 {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            if let payload = try? decoder.decode(VoiceExportPayload.self, from: data) {
+                let backupIDs = Set(payload.memos.map(\.id))
+                let affected = voiceMemoStore.memos.filter { memo in
+                    !backupIDs.contains(memo.id) && voiceMemoStore.hasStoredAudioFiles(for: memo)
+                }.count
+                if affected > 0 {
+                    lines.append("该备份包不含语音音频，覆盖后备份里没有的 \(affected) 条备忘的音频会移出（保留 7 天快照）。")
+                }
+            }
+        }
+
+        return lines
     }
 
     private func handleSelection(_ result: Result<[URL], Error>) {
@@ -364,11 +417,21 @@ struct GlobalDataImportSheet: View {
         }
 
         do {
-            let data = try Data(contentsOf: url)
             let staged = FileManager.default.temporaryDirectory
                 .appendingPathComponent("IncomingGlobalExport-\(UUID().uuidString).zip")
-            try data.write(to: staged, options: .atomic)
             defer { try? FileManager.default.removeItem(at: staged) }
+            // 只复制文件，不把整个压缩包读进内存；复制放后台，大包也不卡界面
+            let copyError: Error? = await Task.detached(priority: .userInitiated) { () -> Error? in
+                do {
+                    try FileManager.default.copyItem(at: url, to: staged)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            if let copyError {
+                throw copyError
+            }
 
             let parsed = try await Task.detached(priority: .userInitiated) {
                 try GlobalImportParser.parse(from: staged)

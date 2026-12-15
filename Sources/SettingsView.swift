@@ -13,10 +13,49 @@ struct SettingsView: View {
     @State private var showingFeedingPDFExport = false
     @State private var showingSlicePicker = false
     @State private var showingModelSettings = false
+    @State private var dismissedUnreadableNotices = false
 
     var body: some View {
+        // 数据文件提示的记录存在 UserDefaults；store 每次保存都会触发本页刷新，每次重读即可
+        let saveFailures = DataFileRecovery.saveFailures()
+        let unreadableNotices = dismissedUnreadableNotices ? [:] : DataFileRecovery.unreadableNotices()
         NavigationStack {
             List {
+                if !saveFailures.isEmpty {
+                    Section {
+                        ForEach(saveFailures.keys.sorted(), id: \.self) { module in
+                            Label("\(module)：\(saveFailures[module] ?? "")", systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    } header: {
+                        Text("数据保存失败")
+                    } footer: {
+                        Text("最近一次修改没有写进磁盘，重启后会丢失。请检查手机剩余存储空间。")
+                    }
+                }
+
+                if !unreadableNotices.isEmpty {
+                    Section {
+                        ForEach(unreadableNotices.keys.sorted(), id: \.self) { module in
+                            Label(
+                                "\(module)数据文件无法读取，原文件已保留为 \(unreadableNotices[module] ?? "")。当前显示的是重新开始的数据。",
+                                systemImage: "archivebox"
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                        }
+                        Button("知道了") {
+                            for module in unreadableNotices.keys {
+                                DataFileRecovery.clearUnreadableNotice(forModule: module)
+                            }
+                            dismissedUnreadableNotices = true
+                        }
+                    } header: {
+                        Text("数据文件损坏留档")
+                    }
+                }
+
                 Section("数据与备份") {
                     entryRow("全量数据导出（zip · 全部模块）", icon: "archivebox") {
                         showingGlobalExport = true

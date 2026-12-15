@@ -419,7 +419,10 @@ struct PetMedicalBackupSheet: View {
                 if FileManager.default.fileExists(atPath: stagedZipURL.path) {
                     try? FileManager.default.removeItem(at: stagedZipURL)
                 }
-                try FileManager.default.copyItem(at: url, to: stagedZipURL)
+                // 复制放后台，大包也不卡界面
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.copyItem(at: url, to: stagedZipURL)
+                }.value
                 defer { try? FileManager.default.removeItem(at: stagedZipURL) }
 
                 let parsedArchive = try await Task.detached(priority: .userInitiated) {
@@ -447,7 +450,11 @@ struct PetMedicalBackupSheet: View {
             statusMessage = "已完成纯 JSON \(actionName)，当前共 \(medicalStore.visits.count) 条就诊 · \(medicalStore.reports.count) 份报告"
         case .fullArchive(let archive):
             let stats = medicalStore.applyFullBackup(archive, mode: mode, feedingStore: feedingStore)
-            statusMessage = "已完成完整包\(actionName)，恢复 \(stats.restoredFiles) 个附件；当前共 \(medicalStore.visits.count) 条就诊 · \(medicalStore.reports.count) 份报告"
+            var message = "已完成完整包\(actionName)，恢复 \(stats.restoredFiles) 个附件；当前共 \(medicalStore.visits.count) 条就诊 · \(medicalStore.reports.count) 份报告"
+            if medicalStore.lastAttachmentSnapshotName != nil {
+                message += "；导入前的附件已留存快照（7 天）"
+            }
+            statusMessage = message
         }
         pendingImport = nil
         packedFullBackup = nil

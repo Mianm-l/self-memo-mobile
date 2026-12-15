@@ -36,6 +36,7 @@ final class VoiceMemoStore: ObservableObject {
 
     init() {
         load()
+        purgeExpiredImportSnapshots()
         Task {
             await refreshEngineCapability()
         }
@@ -95,6 +96,32 @@ final class VoiceMemoStore: ObservableObject {
         guard let dir = memoDirectory(for: memo.id) else { return false }
         let fileName = track == .enhanced ? memo.enhancedAudioFileName : memo.rawAudioFileName
         return FileManager.default.fileExists(atPath: dir.appendingPathComponent(fileName).path)
+    }
+
+    /// 只检查、不创建目录，供导入前统计使用
+    func hasStoredAudioFiles(for memo: VoiceMemoRecord) -> Bool {
+        guard let root = Self.rootDirectory() else { return false }
+        let dir = root.appendingPathComponent(memo.id.uuidString, isDirectory: true)
+        return [memo.rawAudioFileName, memo.enhancedAudioFileName]
+            .filter { !$0.isEmpty }
+            .contains { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) }
+    }
+
+    // MARK: - 覆盖导入前的音频快照
+
+    private static let importSnapshotPrefix = "import-snapshot-"
+
+    /// 最近一次「全量覆盖」导入前留存的音频快照目录名；没有需要挪走的音频时为 nil
+    private(set) var lastImportSnapshotName: String? = nil
+
+    /// 删除超过保留期的导入快照，启动时调用
+    func purgeExpiredImportSnapshots() {
+        guard let root = Self.rootDirectory() else { return }
+        DataFileRecovery.purgeSnapshots(
+            in: root,
+            prefix: Self.importSnapshotPrefix,
+            keepingOnlyLatest: false
+        )
     }
 
     func storageSizeDescription() -> String {
@@ -1257,12 +1284,38 @@ final class VoiceMemoStore: ObservableObject {
     func applyBackup(_ payload: VoiceExportPayload, mode: BackupImportMode, audioDirectory: URL?) {
         let fm = FileManager.default
 
+        lastImportSnapshotName = nil
         if mode == .replaceAll, let root = Self.rootDirectory(),
            let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
             let keepIDs = Set(payload.memos.map(\.id.uuidString))
+            // 备份里没有的备忘，音频先挪进快照而不是直接删，7 天内可找回；只保留最近一份快照
+            DataFileRecovery.purgeSnapshots(
+                in: root,
+                prefix: Self.importSnapshotPrefix,
+                keepingOnlyLatest: true
+            )
+            let snapshotDir = root.appendingPathComponent(
+                DataFileRecovery.snapshotDirectoryName(prefix: Self.importSnapshotPrefix),
+                isDirectory: true
+            )
+            var hasSnapshot = false
             for item in items where item.hasDirectoryPath && !keepIDs.contains(item.lastPathComponent) {
-                try? fm.removeItem(at: item)
+                // 只动备忘目录（名字是 UUID），不碰其他内容
+                guard UUID(uuidString: item.lastPathComponent) != nil else { continue }
+                if !hasSnapshot {
+                    do {
+                        try fm.createDirectory(at: snapshotDir, withIntermediateDirectories: true)
+                    } catch {
+                        break
+                    }
+                    hasSnapshot = true
+                }
+                try? fm.moveItem(
+                    at: item,
+                    to: snapshotDir.appendingPathComponent(item.lastPathComponent, isDirectory: true)
+                )
             }
+            lastImportSnapshotName = hasSnapshot ? snapshotDir.lastPathComponent : nil
         }
 
         for memo in payload.memos {
@@ -1299,9 +1352,12 @@ final class VoiceMemoStore: ObservableObject {
 
     private func load() {
         guard let url = Self.indexFileURL(),
-              FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
+              FileManager.default.fileExists(atPath: url.path) else { return }
+        guard let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {
+            // 文件在却读不出（损坏，或旧版本写出的结构已无法解码）：改名留档，
+            // 否则下一次保存会把它覆盖掉；音频原文件仍在各自目录里
+            DataFileRecovery.quarantineUnreadableFile(at: url, moduleName: "语音备忘")
             return
         }
         var loaded = payload.memos.sorted { $0.createdAt > $1.createdAt }
@@ -1316,7 +1372,16 @@ final class VoiceMemoStore: ObservableObject {
     private func save() {
         guard let url = Self.indexFileURL() else { return }
         let payload = StoragePayload(memos: memos, settings: settings)
-        guard let data = try? JSONEncoder().encode(payload) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? JSONEncoder().encode(payload) else {
+            DataFileRecovery.setSaveFailure("语音备忘数据编码失败，本次修改未能保存", forModule: "语音备忘")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            DataFileRecovery.setSaveFailure(nil, forModule: "语音备忘")
+        } catch {
+            // 磁盘满等情况下不能让界面看起来像已保存，留一条记录在设置页提示
+            DataFileRecovery.setSaveFailure("语音备忘数据写入磁盘失败：\(error.localizedDescription)", forModule: "语音备忘")
+        }
     }
 }
