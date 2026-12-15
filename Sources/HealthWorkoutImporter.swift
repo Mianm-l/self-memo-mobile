@@ -330,9 +330,9 @@ final class HealthWorkoutImporter: ObservableObject {
         workout.sourceRevision.source.bundleIdentifier
     }
 
-    /// 显示名：设备名优先，没有就用来源的名字
+    /// 显示名：设备名优先（在手表 App 里改的名字在这里），没有就用来源的名字
     private static func sourceName(of workout: HKWorkout) -> String {
-        workout.sourceRevision.device?.name ?? workout.sourceRevision.source.name
+        workout.device?.name ?? workout.sourceRevision.source.name
     }
 
     /// 和聚合器的取舍一致：精度合格、数值有限的点才算
