@@ -1289,9 +1289,9 @@ struct MedicalVisitEditorSheet: View {
                             }
                             // 拼好了再给 Text：内联三目加拼接会让类型检查器超时
                             let periodLine: String = {
-                                var line = Self.medicationDayText(med.startDate) + "起"
+                                var line = medicationDayText(med.startDate) + "起"
                                 if !med.isOngoing {
-                                    line += " · " + Self.medicationDayText(med.stoppedAt ?? med.startDate) + "停"
+                                    line += " · " + medicationDayText(med.stoppedAt ?? med.startDate) + "停"
                                 }
                                 return line
                             }()
@@ -1751,16 +1751,16 @@ struct MedicalVisitEditorSheet: View {
     }
 }
 
+/// 就诊编辑页的用药行小字用的「M月d日」
+private func medicationDayText(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "M月d日"
+    formatter.locale = Locale(identifier: "zh_CN")
+    return formatter.string(from: date)
+}
+
 /// 添加 / 编辑单条用药记录弹窗（支持拍照/相册扫描药盒自动填入品牌、规格与计量）
 struct MedicationEntryEditorSheet: View {
-    /// 用药行小字和用药时间线共用的「M月d日」
-    static func medicationDayText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日"
-        formatter.locale = Locale(identifier: "zh_CN")
-        return formatter.string(from: date)
-    }
-
     @Environment(\.dismiss) private var dismiss
     let target: MedicationEditorTarget
     let onSave: (MedicationEntry, UIImage?) -> Void
