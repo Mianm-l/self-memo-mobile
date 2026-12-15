@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import UIKit
 
 /// 遛狗页签（方案 §11.1）：狗狗切换条、日期切换条、自动导入提示、候选行、进行中面板、

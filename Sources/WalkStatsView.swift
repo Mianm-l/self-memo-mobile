@@ -185,7 +185,7 @@ struct WalkStatsView: View {
 
     /// 周和月的汇总卡
     private func summaryCard(current: [WalkDailyStat], previous: [WalkDailyStat]) -> some View {
-        let summary = summary(current)
+        let currentSummary = summary(current)
         let previousSummary = summary(previous)
         let columns = [
             GridItem(.flexible(), alignment: .leading),
@@ -197,21 +197,21 @@ struct WalkStatsView: View {
                 Text(period == .week ? "近 7 天" : "近 30 天")
                     .font(.subheadline.weight(.bold))
                 Spacer()
-                if let change = changeText(summary.totalDistanceM, previousSummary.totalDistanceM) {
+                if let change = changeText(currentSummary.totalDistanceM, previousSummary.totalDistanceM) {
                     Text("距离比上期 \(change)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(summary.totalDistanceM >= previousSummary.totalDistanceM ? Self.mintGreen : Self.amberOrange)
+                        .foregroundStyle(currentSummary.totalDistanceM >= previousSummary.totalDistanceM ? Self.mintGreen : Self.amberOrange)
                 }
             }
-            Text("合计 \(WalkActivityAnalyzer.distanceText(summary.totalDistanceM)) · \(summary.sessionCount) 次 · \(WalkFormat.duration(summary.totalDuration))")
+            Text("合计 \(WalkActivityAnalyzer.distanceText(currentSummary.totalDistanceM)) · \(currentSummary.sessionCount) 次 · \(WalkFormat.duration(currentSummary.totalDuration))")
                 .font(.title3.weight(.semibold))
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                gridTile("次数", "\(summary.sessionCount)")
-                gridTile("总时长", WalkFormat.duration(summary.totalDuration))
-                gridTile("中高强度", WalkFormat.duration(summary.totalIntensity))
-                gridTile("日均距离", WalkActivityAnalyzer.distanceText(summary.averageDailyDistanceM))
-                gridTile("停留占比", summary.stopShare.map { WalkActivityAnalyzer.percentText($0 * 100) } ?? "—")
-                gridTile("峰值速度", summary.peakSpeedMps > 0 ? String(format: "%.2f m/s", summary.peakSpeedMps) : "—")
+                gridTile("次数", "\(currentSummary.sessionCount)")
+                gridTile("总时长", WalkFormat.duration(currentSummary.totalDuration))
+                gridTile("中高强度", WalkFormat.duration(currentSummary.totalIntensity))
+                gridTile("日均距离", WalkActivityAnalyzer.distanceText(currentSummary.averageDailyDistanceM))
+                gridTile("停留占比", currentSummary.stopShare.map { WalkActivityAnalyzer.percentText($0 * 100) } ?? "—")
+                gridTile("峰值速度", currentSummary.peakSpeedMps > 0 ? String(format: "%.2f m/s", currentSummary.peakSpeedMps) : "—")
             }
             Text("只有手表和手机的记录计入中高强度和停留占比；补录的没有速度分区。没记录的日子不计次数和距离，标了「没遛」的按 0 计入日均。")
                 .font(.caption2)
