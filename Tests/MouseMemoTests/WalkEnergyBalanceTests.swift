@@ -61,7 +61,7 @@ final class WalkEnergyBalanceTests: XCTestCase {
             if let distance {
                 sessions.append(session(daysAgo: offset, distanceM: distance))
             } else if offset <= 7 {
-                marks.append(mark(daysAgo: offset))
+                marks.append(RestDayMark(id: UUID(), petID: pet.id, dayKey: key(daysAgo: offset), note: ""))
             }
             let grams = recentIntakes.flatMap { $0[index] } ?? (recentIntakes == nil ? 210 : nil)
             if let grams {
