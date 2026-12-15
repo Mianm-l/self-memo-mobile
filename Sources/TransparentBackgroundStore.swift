@@ -486,7 +486,20 @@ struct TransparentBackgroundConfig: Codable, Sendable {
 /// 原理: 用户在 App 里导入一张桌面空白页截图，选择组件尺寸与桌面固定定位（如左上/右中/上/中/下），
 /// 自动按设备像素网格裁出对应区块并保存到 App Group 容器，小组件的"透明"样式直接加载对应定位切片。
 enum TransparentBackgroundStore {
-    static let appGroupID = "group.com.mouse.memo.MouseMemo"
+    /// App Group 标识:正式版与测试版各用各的,值由 project.yml 写进 Info.plist
+    static let appGroupID: String = {
+        if let id = Bundle.main.object(forInfoDictionaryKey: "MouseMemoAppGroupID") as? String, !id.isEmpty {
+            return id
+        }
+        return "group.com.mouse.memo.MouseMemo"
+    }()
+    /// 打开本 App 的 URL scheme,同样区分正式版与测试版
+    static let urlScheme: String = {
+        if let scheme = Bundle.main.object(forInfoDictionaryKey: "MouseMemoURLScheme") as? String, !scheme.isEmpty {
+            return scheme
+        }
+        return "mousememo"
+    }()
     private static let configLock = NSLock()
 
     /// iPhone 逻辑分辨率参考

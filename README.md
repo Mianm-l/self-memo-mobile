@@ -36,9 +36,10 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 
 1. 远程仓库:`Mianm-l/self-memo-mobile`(public,Actions 免费)。
 2. push 到任意分支都会触发 `.github/workflows/build.yml`(编译出包)和 `.github/workflows/test.yml`(单元测试);纯 `*.md` 改动不触发(paths-ignore)。
-3. **正式出包的顺序**:先把改动推到一个功能分支(按仓库规范命名 `feature/YYYYMMDD-描述`),确认 Actions 编译通过;再升 `project.yml` 里主 App 的 `CURRENT_PROJECT_VERSION`,推 main 出正式包。只有 main 的包用来安装,这样编译错误不会白烧构建号。
-4. Actions 页 main 最新一次运行底部下载 artifact `MouseMemo-unsigned-ipa`,解压得 ipa;
-   或手动 Run workflow 补跑。
+3. **出包的顺序**:先把改动推到一个功能分支(按仓库规范命名 `feature/YYYYMMDD-描述`)。Actions 编译通过后,这次运行里除了 `MouseMemo-unsigned-ipa` 还会多一个 **`MouseMemo-test-unsigned-ipa`(测试版)**:它是独立的 App——名字带「测试」、图标有「测试版」色带、bundle ID 和 App Group 都和正式版不同,装到手机上和正式版并存、数据互不相通,还能直接覆盖安装上一版测试版。先装测试版上真机验。
+4. 真机验过之后,再升 `project.yml` 里主 App 的 `CURRENT_PROJECT_VERSION`,推 main 出正式包。只有 main 的包用来覆盖正式版,这样没验过的改动进不了正式版,编译错误也不会白烧构建号。
+5. Actions 页 main 最新一次运行底部下载 artifact `MouseMemo-unsigned-ipa`,解压得 ipa;
+   或手动 Run workflow 补跑。测试版在功能分支那次运行的底部下载,文件名带 `test`。
 
 ## 步骤二:Windows 上侧载安装(AltStore,自动续签)
 
@@ -58,7 +59,7 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 | 规则 | 说明 |
 |---|---|
 | 7 天掉签 | 过期打开闪退。**不要卸载**,连电脑刷新一次即可,数据不丢 |
-| 最多 3 个 | 一个免费 Apple ID 同时最多 3 个 App;App ID 槽位 10 个 |
+| 最多 3 个 | 一个免费 Apple ID 同时最多 3 个 App(测试版算第 2 个);App ID 槽位 10 个(主 App 和小组件各占 1 个) |
 | 无高级权限 | 推送、iCloud 等免费用不了;本 App 全本地,不受影响 |
 
 ## 二次开发
@@ -67,14 +68,16 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 - 双 target 共用的文件在 `project.yml` 的 `MemoWidget.sources` 里逐个列出(`RemindersStore`、`PetFeedingStore`、`PetWeightModels`、`DataFileRecovery` 等),改这些文件时要保证在小组件 target 里也能编译
 - `WidgetSources/`:小组件与实时活动(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView 桌面/锁屏小组件、MemoLiveActivity 锁屏实时活动与灵动岛、ToggleReminderIntent 小组件勾选、PetFeedingWidget 进食小组件与 FeedingWidgetIntents 快捷记录)
 - 改口径(比如"当天"的定义、行数上限、刷新间隔)就在 RemindersStore / MemoListWidget / MemoLiveActivityManager 里调
-- 改完先推功能分支,Actions 编译通过后再升构建号推 main 出包 → AltStore 覆盖安装
+- 改完先推功能分支,Actions 编译通过后出测试版 → 真机验过再升构建号推 main → AltStore 覆盖安装正式版
 - 单元测试在 `Tests/MouseMemoTests/`,覆盖体重判定、缺口建议、备份解码、营养标签数字解析这些纯逻辑;样例一律用虚构数据(仓库是公开的),改判定规则或备份字段时同步补用例
+- 测试版用 `project.yml` 的 `Test` 构建配置:bundle ID `com.mouse.memo.MouseMemo.test`、App Group `group.com.mouse.memo.MouseMemo.test`、URL scheme `mousememo-test`,entitlements 在根目录的 `MouseMemo-Test.entitlements` / `MemoWidget-Test.entitlements`。App Group 和 scheme 由构建变量 `MOUSEMEMO_APP_GROUP` / `MOUSEMEMO_URL_SCHEME` 写进 Info.plist,代码从 Info.plist 读取(`TransparentBackgroundStore`);要改测试版的标识,构建变量、entitlements 两处一起改
 
 ## 目录结构
 
 ```
 self-memo-mobile/
-├── project.yml                        # XcodeGen:主 App + MemoWidget 扩展(含双 target 共用文件清单)
+├── project.yml                        # XcodeGen:主 App + MemoWidget 扩展(含双 target 共用文件清单);Test 配置是测试版
+├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
 │   ├── MouseMemoApp.swift             # 入口:5 个页签与外部文件/URL 分发
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView      # 今日待办、锁屏实时活动、快捷指令
@@ -86,7 +89,7 @@ self-memo-mobile/
 │   └── DataFileRecovery.swift         # 数据文件保护:损坏留档、保存失败记录、导入快照(双 target 共用)
 ├── WidgetSources/                     # 小组件扩展:待办小组件、锁屏实时活动、进食小组件与快捷记录
 ├── Tests/MouseMemoTests/              # 单元测试:跑在 iPhone 模拟器上的 App 里,样例为虚构数据
-├── Resources/Assets.xcassets/         # App 图标
-├── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发)
+├── Resources/Assets.xcassets/         # App 图标(正式版 AppIcon,测试版 AppIcon-Test)
+├── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发;功能分支另出测试版 ipa)
 └── .github/workflows/test.yml         # 单元测试流水线(任意分支 push 触发,与出包互不影响)
 ```

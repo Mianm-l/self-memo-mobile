@@ -83,7 +83,7 @@ struct MouseMemoApp: App {
             return
         }
 
-        guard url.scheme == "mousememo" else { return }
+        guard url.scheme == TransparentBackgroundStore.urlScheme else { return }
         if url.host == "feeding" {
             feedingStore.reloadFromDiskIfNewer()
             feedingStore.selectToday()

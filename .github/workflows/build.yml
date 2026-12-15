@@ -2,7 +2,8 @@ name: 构建 IPA
 
 on:
   push:
-    # 任意分支都先编译一遍：改完先推到功能分支验证，绿了再升构建号推 main 出包
+    # 任意分支都先编译一遍：改完先推到功能分支验证，绿了再升构建号推 main 出包。
+    # 功能分支另外多打一个测试版 ipa（独立 App，和正式版并存、数据隔离），真机验过再合并
     branches: ['**']
     paths-ignore:
       - "**.md"
@@ -62,3 +63,58 @@ jobs:
           name: MouseMemo-unsigned-ipa
           path: build/MouseMemo-unsigned.ipa
           retention-days: 30
+
+      # 测试版用 project.yml 的 Test 配置：名称、图标、bundle ID、App Group、URL scheme 都与正式版不同。
+      # 中文名来自 InfoPlist.strings，它不认构建变量，只能在打包前改写（runner 是一次性的，不用还原）
+      - name: 测试版改写本地化显示名
+        if: github.ref != 'refs/heads/main'
+        run: |
+          sed -i '' 's/"随手备忘"/"随手备忘 测试"/' Sources/zh-Hans.lproj/InfoPlist.strings
+          sed -i '' 's/"今日待办"/"今日待办 测试"/' WidgetSources/zh-Hans.lproj/InfoPlist.strings
+          grep -H CFBundleDisplayName Sources/zh-Hans.lproj/InfoPlist.strings WidgetSources/zh-Hans.lproj/InfoPlist.strings
+
+      # 构建号用工作流的运行序号，保证每次都比手机上已装的测试版新，可以直接覆盖安装
+      - name: 编译测试版(免签名)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MouseMemo.xcodeproj \
+            -scheme MouseMemo \
+            -configuration Test \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            ARCHS=arm64 \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            -quiet 2>&1 | tee /tmp/xcodebuild-test.log || {
+              grep -E "error:|fatal error:" /tmp/xcodebuild-test.log | head -n 20 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              exit 65
+            }
+
+      - name: 注入 entitlements(测试版)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          codesign --force --sign - --entitlements MemoWidget-Test.entitlements \
+            "build/Build/Products/Test-iphoneos/MouseMemo.app/PlugIns/MemoWidget.appex"
+          codesign --force --sign - --entitlements MouseMemo-Test.entitlements \
+            "build/Build/Products/Test-iphoneos/MouseMemo.app"
+          codesign -d --entitlements :- \
+            "build/Build/Products/Test-iphoneos/MouseMemo.app" 2>&1 | grep -c "application-groups" || true
+
+      - name: 打包测试版 IPA
+        if: github.ref != 'refs/heads/main'
+        run: |
+          mkdir -p build/test/Payload
+          cp -R "build/Build/Products/Test-iphoneos/MouseMemo.app" build/test/Payload/
+          cd build/test && zip -qry ../MouseMemo-test-unsigned.ipa Payload
+
+      - name: 上传测试版 IPA
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MouseMemo-test-unsigned-ipa
+          path: build/MouseMemo-test-unsigned.ipa
+          retention-days: 14

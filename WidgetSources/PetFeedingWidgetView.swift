@@ -10,10 +10,11 @@ struct PetFeedingWidgetView: View {
     private static let amberOrange = Color(hex: "#F59E0B")
 
     private var widgetDeepLinkURL: URL {
+        let scheme = TransparentBackgroundStore.urlScheme
         if let pet = entry.pet {
-            return URL(string: "mousememo://feeding?pet=\(pet.id.uuidString)") ?? URL(string: "mousememo://feeding")!
+            return URL(string: "\(scheme)://feeding?pet=\(pet.id.uuidString)") ?? URL(string: "\(scheme)://feeding")!
         }
-        return URL(string: "mousememo://feeding")!
+        return URL(string: "\(scheme)://feeding")!
     }
 
     private var innerCardColor: Color {
