@@ -80,7 +80,7 @@ self-memo-mobile/
 ├── project.yml                        # XcodeGen:主 App + MemoWidget 扩展(含双 target 共用文件清单);Test 配置是测试版
 ├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
-│   ├── MouseMemoApp.swift             # 入口:5 个页签与外部文件/URL 分发
+│   ├── MouseMemoApp.swift             # 入口:6 个页签、自绘 6 项底部标签栏(绕开系统 5 页签上限)与外部文件/URL 分发
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView      # 今日待办、锁屏实时活动、快捷指令
 │   ├── PetFeeding* / Feeding* / Food* / NutritionLabelOCR / PetWeight*   # 宠物进食:档案、记录、识图、体重、建议、报告 PDF
 │   ├── PetMedical* / Medical* / LabTrend* / ReportScanner* / MedicineBoxOCR   # 宠物病史:病历、报告扫描识别、趋势、PDF

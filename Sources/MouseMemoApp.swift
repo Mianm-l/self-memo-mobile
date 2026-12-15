@@ -1,13 +1,37 @@
 import SwiftUI
 import UIKit
 
-private enum AppTab: Hashable {
+private enum AppTab: String, CaseIterable, Identifiable {
     case today
     case feeding
     case walk
     case medical
     case voiceMemo
     case settings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .today: return "今日待办"
+        case .feeding: return "宠物进食"
+        case .walk: return "遛狗"
+        case .medical: return "宠物病史"
+        case .voiceMemo: return "语音备忘"
+        case .settings: return "设置"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .today: return "checklist"
+        case .feeding: return "pawprint.fill"
+        case .walk: return "figure.walk"
+        case .medical: return "cross.case.fill"
+        case .voiceMemo: return "mic.fill"
+        case .settings: return "gearshape"
+        }
+    }
 }
 
 @main
@@ -19,6 +43,9 @@ struct MouseMemoApp: App {
     @StateObject private var medicalStore = PetMedicalStore()
     @StateObject private var voiceMemoStore = VoiceMemoStore()
     @State private var selectedTab: AppTab = .today
+    /// 首次切到某个页签才创建它的视图，之后一直留在 ZStack 里保留状态（同系统 TabView 的懒加载）
+    @State private var visitedTabs: Set<AppTab> = [.today]
+    @State private var isKeyboardVisible = false
 
     init() {
         // 手表导入器和定位跟踪器都挂在进食 store 上（遛狗记录存在同一份数据里），在这里一起建
@@ -30,57 +57,20 @@ struct MouseMemoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $selectedTab) {
-                TodayView(
-                    feedingStore: feedingStore,
-                    medicalStore: medicalStore,
-                    voiceMemoStore: voiceMemoStore
-                )
-                    .tabItem {
-                        Label("今日待办", systemImage: "checklist")
-                    }
-                    .tag(AppTab.today)
-
-                PetFeedingView(store: feedingStore)
-                    .tabItem {
-                        Label("宠物进食", systemImage: "pawprint.fill")
-                    }
-                    .tag(AppTab.feeding)
-
-                WalkHomeView(
-                    store: feedingStore,
-                    medicalStore: medicalStore,
-                    tracking: walkTracking,
-                    importer: walkImporter
-                )
-                    .tabItem {
-                        Label("遛狗", systemImage: "figure.walk")
-                    }
-                    .tag(AppTab.walk)
-
-                PetMedicalView(feedingStore: feedingStore, medicalStore: medicalStore)
-                    .tabItem {
-                        Label("宠物病史", systemImage: "cross.case.fill")
-                    }
-                    .tag(AppTab.medical)
-
-                VoiceMemoView(store: voiceMemoStore)
-                    .tabItem {
-                        Label("语音备忘", systemImage: "mic.fill")
-                    }
-                    .tag(AppTab.voiceMemo)
-
-                SettingsView(
-                    feedingStore: feedingStore,
-                    medicalStore: medicalStore,
-                    voiceMemoStore: voiceMemoStore,
-                    walkImporter: walkImporter,
-                    walkTracking: walkTracking
-                )
-                    .tabItem {
-                        Label("设置", systemImage: "gearshape")
-                    }
-                    .tag(AppTab.settings)
+            // 系统 TabView 在 iPhone 上最多显示 5 个页签，第 6 个会被自动塞进系统「更多」页且无法定制；
+            // 这里改成自绘的 6 项底部标签栏，6 个模块都留在一级导航
+            ZStack {
+                tabContent
+            }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !isKeyboardVisible {
+                    AppTabBar(selection: Binding(
+                        get: { selectedTab },
+                        set: { selectTab($0) }
+                    ))
+                    .padding(.top, 4)
+                }
             }
             .onOpenURL { url in
                 handleIncomingURL(url)
@@ -96,15 +86,80 @@ struct MouseMemoApp: App {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 VoiceSenseVoiceEngine.releaseCachedRecognizer()
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                isKeyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                isKeyboardVisible = false
+            }
         }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        ZStack {
+            if visitedTabs.contains(.today) {
+                tabPage(TodayView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    voiceMemoStore: voiceMemoStore
+                ), tab: .today)
+            }
+
+            if visitedTabs.contains(.feeding) {
+                tabPage(PetFeedingView(store: feedingStore), tab: .feeding)
+            }
+
+            if visitedTabs.contains(.walk) {
+                tabPage(WalkHomeView(
+                    store: feedingStore,
+                    medicalStore: medicalStore,
+                    tracking: walkTracking,
+                    importer: walkImporter
+                ), tab: .walk)
+            }
+
+            if visitedTabs.contains(.medical) {
+                tabPage(PetMedicalView(feedingStore: feedingStore, medicalStore: medicalStore), tab: .medical)
+            }
+
+            if visitedTabs.contains(.voiceMemo) {
+                tabPage(VoiceMemoView(store: voiceMemoStore), tab: .voiceMemo)
+            }
+
+            if visitedTabs.contains(.settings) {
+                tabPage(SettingsView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    voiceMemoStore: voiceMemoStore,
+                    walkImporter: walkImporter,
+                    walkTracking: walkTracking
+                ), tab: .settings)
+            }
+        }
+    }
+
+    private func tabPage<Content: View>(_ content: Content, tab: AppTab) -> some View {
+        let isActive = selectedTab == tab
+        return content
+            .opacity(isActive ? 1 : 0)
+            .allowsHitTesting(isActive)
+            .accessibilityHidden(!isActive)
+            .zIndex(isActive ? 1 : 0)
+    }
+
+    private func selectTab(_ tab: AppTab) {
+        guard selectedTab != tab else { return }
+        visitedTabs.insert(tab)
+        selectedTab = tab
     }
 
     private func handleIncomingURL(_ url: URL) {
         if url.isFileURL {
             if medicalStore.stageIncomingPDF(from: url) {
-                selectedTab = .medical
+                selectTab(.medical)
             } else if voiceMemoStore.stageIncomingAudio(from: url) {
-                selectedTab = .voiceMemo
+                selectTab(.voiceMemo)
             }
             return
         }
@@ -119,9 +174,71 @@ struct MouseMemoApp: App {
                feedingStore.pets.contains(where: { $0.id == petUUID }) {
                 feedingStore.selectPet(id: petUUID)
             }
-            selectedTab = .feeding
+            selectTab(.feeding)
         } else if url.host == "voicememo" {
-            selectedTab = .voiceMemo
+            selectTab(.voiceMemo)
         }
+    }
+}
+
+/// 自绘 6 项底部标签栏：玻璃胶囊 + 选中蓝色药丸，样式对齐 iOS 27 系统标签栏
+private struct AppTabBar: View {
+    @Binding var selection: AppTab
+    @Namespace private var pillNamespace
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases) { tab in
+                tabButton(tab)
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        }
+        .shadow(color: Color.black.opacity(0.12), radius: 16, x: 0, y: 6)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+    }
+
+    private func tabButton(_ tab: AppTab) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            guard selection != tab else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.snappy(duration: 0.22)) {
+                selection = tab
+            }
+        } label: {
+            ZStack {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.accentColor.opacity(0.14))
+                        .matchedGeometryEffect(id: "selectedTabPill", in: pillNamespace)
+                }
+
+                VStack(spacing: 3) {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(height: 22)
+                    Text(tab.title)
+                        .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
