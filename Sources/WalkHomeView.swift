@@ -32,26 +32,28 @@ struct WalkHomeView: View {
     }
 
     var body: some View {
-        Group {
-            if let pet = store.activePet {
-                content(for: pet)
-            } else {
-                ContentUnavailableView {
-                    Label("还没有添加宠物", systemImage: "pawprint.fill")
-                } description: {
-                    Text("遛狗记录按狗狗分开存放，先到「宠物进食」页签添加一只")
+        NavigationStack {
+            Group {
+                if let pet = store.activePet {
+                    content(for: pet)
+                } else {
+                    ContentUnavailableView {
+                        Label("还没有添加宠物", systemImage: "pawprint.fill")
+                    } description: {
+                        Text("遛狗记录按狗狗分开存放，先到「宠物进食」页签添加一只")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(uiColor: .systemGroupedBackground))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .systemGroupedBackground))
             }
-        }
-        .navigationDestination(item: $detailTarget) { target in
-            WalkSessionDetailView(
-                store: store,
-                sessionID: target.id,
-                weightKg: effectiveWeightKg,
-                walkCoefficient: WalkEnergyBalance.priorWalkCoefficient
-            )
+            .navigationDestination(item: $detailTarget) { target in
+                WalkSessionDetailView(
+                    store: store,
+                    sessionID: target.id,
+                    weightKg: effectiveWeightKg,
+                    walkCoefficient: WalkEnergyBalance.priorWalkCoefficient
+                )
+            }
         }
     }
 

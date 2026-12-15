@@ -146,13 +146,14 @@ struct MouseMemoApp: App {
 
     private func tabPage<Content: View>(_ content: Content, tab: AppTab) -> some View {
         let isActive = selectedTab == tab
-        return NavigationStack {
-            content
-        }
-        .opacity(isActive ? 1 : 0)
-        .allowsHitTesting(isActive)
-        .accessibilityHidden(!isActive)
-        .zIndex(isActive ? 1 : 0)
+        // 各页签自己带 NavigationStack（WalkHomeView 在 body 里包了一层）：
+        // 这里再包一层会嵌套两个 NavigationStack，内层拿不到外层 safeAreaInset 的底部安全区（内容被标签栏盖住），
+        // 语音备忘的 .searchable 也会多出一个贴底的搜索气泡
+        return content
+            .opacity(isActive ? 1 : 0)
+            .allowsHitTesting(isActive)
+            .accessibilityHidden(!isActive)
+            .zIndex(isActive ? 1 : 0)
     }
 
     private func selectTab(_ tab: AppTab) {

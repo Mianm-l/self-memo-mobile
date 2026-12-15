@@ -4,8 +4,8 @@ import SwiftUI
 private let walkSwipeRevealWidth: CGFloat = 72
 
 /// 列表行的左滑删除。遛狗的记录列表是 ScrollView 加 LazyVStack，原生 swipeActions 只在 List 里可用，
-/// 所以自己做：横向拖动露出后面的删除按钮，过半吸附展开，竖向拖动放行给滚动。
-/// 行内容要有和所在卡片一致的不透明底色（secondarySystemGroupedBackground），收起时才能盖住后面的按钮。
+/// 所以自己做：横向拖动把行内容的可用宽度收窄、右侧露出删除按钮，过半吸附展开，竖向拖动放行给滚动。
+/// 用「收窄内容宽度」而不是「把内容整体左移再裁剪」：左移会把行首的时间/缩略图裁掉，还会让删除按钮压住右侧的 kcal。
 /// 行内容不要再自己包 Button：点按统一走这里的 onTap，拖动用 simultaneousGesture，
 /// 否则 Button 和 ScrollView 会抢走手势，左滑露不出删除按钮。
 /// 删除确认框挂在删除按钮上，iOS 26 的气泡才会对准按钮而不是按整页定位偏到顶部。
@@ -19,17 +19,16 @@ struct WalkSwipeableRow<Content: View>: View {
     let onDelete: (_ applyToGroup: Bool) -> Void
     @ViewBuilder let content: () -> Content
 
-    @State private var offsetX: CGFloat = 0
+    /// 当前露出的宽度：0 = 收起，walkSwipeRevealWidth = 完全展开
+    @State private var revealedWidth: CGFloat = 0
     @State private var confirmingDelete = false
 
     private var isOpen: Bool { openRowID == rowID }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            deleteButton
-
+        HStack(spacing: 0) {
             content()
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if isOpen {
@@ -39,12 +38,18 @@ struct WalkSwipeableRow<Content: View>: View {
                     }
                 }
                 .simultaneousGesture(dragGesture)
-                .offset(x: offsetX)
+
+            deleteButton
+                .frame(width: revealedWidth, alignment: .trailing)
                 .clipped()
-                .onChange(of: isOpen) { _, open in
-                    // 另一行展开了，把自己吸回
-                    if !open { close() }
-                }
+                .opacity(revealedWidth > 0.5 ? 1 : 0)
+                .allowsHitTesting(revealedWidth > 1)
+                .accessibilityHidden(revealedWidth <= 1)
+        }
+        .frame(minHeight: 44)
+        .onChange(of: isOpen) { _, open in
+            // 另一行展开了，把自己收回
+            if !open { close() }
         }
     }
 
@@ -64,7 +69,6 @@ struct WalkSwipeableRow<Content: View>: View {
         }
         .buttonStyle(.plain)
         .padding(.trailing, 8)
-        .opacity(offsetX < -1 ? 1 : 0)
         .confirmationDialog(
             hasGroupPeers ? "删除同一次遛狗的全部记录？" : "删除这条记录？",
             isPresented: $confirmingDelete,
@@ -85,19 +89,19 @@ struct WalkSwipeableRow<Content: View>: View {
             .onChanged { value in
                 // 竖向位移更大时不跟手，让 ScrollView 接管滚动
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                let base: CGFloat = isOpen ? -walkSwipeRevealWidth : 0
-                offsetX = min(0, max(-walkSwipeRevealWidth - 30, base + value.translation.width))
+                let base: CGFloat = isOpen ? walkSwipeRevealWidth : 0
+                revealedWidth = min(walkSwipeRevealWidth, max(0, base - value.translation.width))
             }
             .onEnded { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                let base: CGFloat = isOpen ? -walkSwipeRevealWidth : 0
-                let final = base + value.translation.width
-                if final < -walkSwipeRevealWidth / 2 {
+                let base: CGFloat = isOpen ? walkSwipeRevealWidth : 0
+                let final = base - value.translation.width
+                if final > walkSwipeRevealWidth / 2 {
                     openRowID = rowID
-                    withAnimation(.easeOut(duration: 0.18)) { offsetX = -walkSwipeRevealWidth }
+                    withAnimation(.easeOut(duration: 0.18)) { revealedWidth = walkSwipeRevealWidth }
                 } else {
                     openRowID = nil
-                    withAnimation(.easeOut(duration: 0.18)) { offsetX = 0 }
+                    withAnimation(.easeOut(duration: 0.18)) { revealedWidth = 0 }
                 }
             }
     }
@@ -105,10 +109,11 @@ struct WalkSwipeableRow<Content: View>: View {
     private func confirmDelete(applyToGroup: Bool) {
         confirmingDelete = false
         openRowID = nil
+        revealedWidth = 0
         onDelete(applyToGroup)
     }
 
     private func close() {
-        withAnimation(.easeOut(duration: 0.18)) { offsetX = 0 }
+        withAnimation(.easeOut(duration: 0.18)) { revealedWidth = 0 }
     }
 }

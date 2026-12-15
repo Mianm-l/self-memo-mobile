@@ -35,6 +35,39 @@ struct WalkSessionDetailView: View {
         }
         .navigationTitle("遛狗记录")
         .navigationBarTitleDisplayMode(.inline)
+        // 编辑/删除放到右上角工具胶囊里，和其他页签的工具栏一致
+        .toolbar {
+            if let session {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showEdit = true
+                    } label: {
+                        Label("编辑", systemImage: "pencil")
+                    }
+
+                    Button(role: .destructive) {
+                        if session.groupID != nil && store.walkSessions.contains(where: { $0.groupID == session.groupID && $0.id != session.id }) {
+                            groupDeletePrompt = true
+                        } else {
+                            confirmDelete = true
+                        }
+                    } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                    .tint(Self.coralRed)
+                    // 确认框挂在删除按钮上：iOS 26 把它画成带箭头的气泡，挂在整个页面上会锚到页面顶部而偏移
+                    .confirmationDialog("删除这条记录？", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button("删除", role: .destructive) { delete(applyToGroup: false) }
+                        Button("取消", role: .cancel) {}
+                    }
+                    .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $groupDeletePrompt, titleVisibility: .visible) {
+                        Button("全部删除", role: .destructive) { delete(applyToGroup: true) }
+                        Button("只删这一条", role: .destructive) { delete(applyToGroup: false) }
+                        Button("取消", role: .cancel) {}
+                    }
+                }
+            }
+        }
     }
 
     private func content(_ session: WalkSession) -> some View {
@@ -52,7 +85,6 @@ struct WalkSessionDetailView: View {
                     manualCard(session)
                 }
                 flagsCard(session)
-                actionsCard(session)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -268,41 +300,6 @@ struct WalkSessionDetailView: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(color.opacity(0.14), in: Capsule())
-    }
-
-    private func actionsCard(_ session: WalkSession) -> some View {
-        VStack(spacing: 10) {
-            Button {
-                showEdit = true
-            } label: {
-                Label("编辑", systemImage: "pencil")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            Button(role: .destructive) {
-                if session.groupID != nil && store.walkSessions.contains(where: { $0.groupID == session.groupID && $0.id != session.id }) {
-                    groupDeletePrompt = true
-                } else {
-                    confirmDelete = true
-                }
-            } label: {
-                Label("删除", systemImage: "trash")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            // 确认框挂在删除按钮上：iOS 26 把它画成带箭头的气泡，挂在整个页面上会锚到页面顶部而偏移
-            .confirmationDialog("删除这条记录？", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("删除", role: .destructive) { delete(applyToGroup: false) }
-                Button("取消", role: .cancel) {}
-            }
-            .confirmationDialog("删除同一次遛狗的全部记录？", isPresented: $groupDeletePrompt, titleVisibility: .visible) {
-                Button("全部删除", role: .destructive) { delete(applyToGroup: true) }
-                Button("只删这一条", role: .destructive) { delete(applyToGroup: false) }
-                Button("取消", role: .cancel) {}
-            }
-        }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
