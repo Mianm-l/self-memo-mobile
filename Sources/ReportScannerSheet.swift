@@ -4,6 +4,31 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// 扫描页缩略图：只解码出 240px 的小图来显示。
+/// 每页原图解码后有几十 MB，直接放进 72×96 的格子会让十来页的缩略图条占掉几百 MB
+private struct ScannedPageThumbnail: View {
+    let image: UIImage
+    @State private var thumbnail: UIImage? = nil
+
+    var body: some View {
+        Group {
+            if let thumbnail = thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color(uiColor: .tertiarySystemFill)
+            }
+        }
+        .task(id: ObjectIdentifier(image)) {
+            let source = image
+            thumbnail = await Task.detached(priority: .utility) {
+                PetMedicalStore.downsampledImageForStorage(source, maxDimension: 240)
+            }.value
+        }
+    }
+}
+
 enum ReportScanSourceMode: String, Identifiable {
     case documentCamera
     case photoLibrary
@@ -64,6 +89,8 @@ struct ReportScannerSheet: View {
     @State private var rawOCRText: String = ""
 
     @State private var capturedImages: [UIImage] = []
+    /// 已识别页的结果缓存：加拍或删页时，已有的页不再整页重新识别
+    @State private var pageCache = MedicalReportOCR.PageCache()
     @State private var importedPDFURL: URL? = nil
     @State private var importedPDFPageCount: Int = 0
     @State private var existingAttachments: [MedicalAttachment] = []
@@ -367,9 +394,7 @@ struct ReportScannerSheet: View {
                             Button {
                                 showingPreviewGallery = true
                             } label: {
-                                Image(uiImage: img)
-                                    .resizable()
-                                    .scaledToFill()
+                                ScannedPageThumbnail(image: img)
                                     .frame(width: 72, height: 96)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(
@@ -388,6 +413,7 @@ struct ReportScannerSheet: View {
                             if !isEditingExisting && importedPDFURL == nil {
                                 Button {
                                     capturedImages.remove(at: index)
+                                    rebuildDraftFromCache()
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.caption)
@@ -795,18 +821,43 @@ struct ReportScannerSheet: View {
     private func appendAndRecognizeImages(_ newImages: [UIImage]) async {
         importedPDFURL = nil
         importedPDFPageCount = 0
-        capturedImages.append(contentsOf: newImages)
+        // 拍照、文档扫描、相册三个入口都经过这里：统一按识别需要的尺寸降采样后再入列。
+        // 整张原图解码后每页几十 MB，十来页就是几百 MB；3200px 与 PDF 导入路径的识别分辨率相同
+        let preparedImages = await Task.detached(priority: .userInitiated) {
+            newImages.map { PetMedicalStore.downsampledImageForStorage($0, maxDimension: 3200) }
+        }.value
+        capturedImages.append(contentsOf: preparedImages)
         isRecognizing = true
         statusMessage = nil
         statusIsError = false
         defer { isRecognizing = false }
 
         do {
-            let draft = try await MedicalReportOCR.recognize(images: capturedImages)
+            let draft = try await MedicalReportOCR.recognize(images: capturedImages, cache: pageCache)
             applyDraft(draft)
         } catch {
             statusMessage = "图片识别失败：\(error.localizedDescription)"
             statusIsError = true
+        }
+    }
+
+    /// 删页后用缓存重建识别结果：已有的页不重新识别，被删那一页的指标不再残留在草稿里。
+    /// 和加拍一页一样，会按识别结果把表单重新填一遍
+    @MainActor
+    private func rebuildDraftFromCache() {
+        pageCache.retainOnly(capturedImages)
+        let images = capturedImages
+        guard !images.isEmpty else { return }
+        Task {
+            isRecognizing = true
+            defer { isRecognizing = false }
+            do {
+                let draft = try await MedicalReportOCR.recognize(images: images, cache: pageCache)
+                applyDraft(draft)
+            } catch {
+                statusMessage = "更新识别结果失败：\(error.localizedDescription)"
+                statusIsError = true
+            }
         }
     }
 

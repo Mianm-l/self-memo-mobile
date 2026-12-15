@@ -52,7 +52,7 @@ struct ScannedMedicalReportDraft {
 /// 支持：相机文档扫描、相册多图、电子 PDF（含字库错码回退渲染 OCR 与隐藏文本层坐标重排）
 enum MedicalReportOCR {
 
-    private struct TextBox {
+    struct TextBox {
         let text: String
         let normalized: String
         let box: CGRect
@@ -83,6 +83,48 @@ enum MedicalReportOCR {
         var midY: CGFloat { box.midY }
     }
 
+    /// 逐页识别结果的缓存：以图片对象为键，加拍或删页后已有的页不必重新识别。
+    /// 只存文字框和两个标记，不存页面图——补识别要用的页面图在命中时按同一步骤现做，内存占用与不缓存时一致。
+    /// 条目会持有图片本身，这样图片对象不会被回收后再分配给别的图片、造成误命中
+    final class PageCache {
+        struct Entry {
+            let image: UIImage
+            /// 识别时是否按首页处理；角色变了的页不能复用
+            let isFirstPage: Bool
+            let boxes: [TextBox]
+            /// 当时的结果是否来自整张原图（而不是透视拉正后的图）
+            let usedFullFrame: Bool
+            /// 当时为了让文字方向正确而物理旋转图像的角度（弧度），没旋转就是 0
+            let rotationRadians: CGFloat
+        }
+
+        private let lock = NSLock()
+        private var entries: [ObjectIdentifier: Entry] = [:]
+
+        func entry(for image: UIImage, isFirstPage: Bool) -> Entry? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let entry = entries[ObjectIdentifier(image)], entry.isFirstPage == isFirstPage else {
+                return nil
+            }
+            return entry
+        }
+
+        func store(_ entry: Entry) {
+            lock.lock()
+            defer { lock.unlock() }
+            entries[ObjectIdentifier(entry.image)] = entry
+        }
+
+        /// 丢掉不在 images 里的条目（比如已被删掉的页）
+        func retainOnly(_ images: [UIImage]) {
+            lock.lock()
+            defer { lock.unlock() }
+            let keep = Set(images.map { ObjectIdentifier($0) })
+            entries = entries.filter { keep.contains($0.key) }
+        }
+    }
+
     private static let sharedCIContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private struct PageExtraction {
@@ -104,6 +146,12 @@ enum MedicalReportOCR {
     // MARK: - Public Entry Points
 
     static func recognize(images: [UIImage]) async throws -> ScannedMedicalReportDraft {
+        try await recognize(images: images, cache: nil)
+    }
+
+    /// 与 recognize(images:) 相同。传入 cache 时，已经识别过且角色没变（是否首页）的页不再整页重新识别，
+    /// 只重做「透视拉正 + 清晰化」得到同一张页面图（后面的补识别要用）；加拍一页的耗时从 N 页降到 1 页
+    static func recognize(images: [UIImage], cache: PageCache?) async throws -> ScannedMedicalReportDraft {
         let validImages = images.filter { $0.size.width > 0 && $0.size.height > 0 }
         guard !validImages.isEmpty else {
             return ScannedMedicalReportDraft()
@@ -112,13 +160,36 @@ enum MedicalReportOCR {
         return try await Task.detached(priority: .userInitiated) {
             var pages: [PageExtraction] = []
             for (index, img) in validImages.enumerated() {
+                let isFirstPage = index == 0
                 let upright = uprightUIImage(img)
-                let (baseBoxes, orientedImage) = try recognizePreparedImage(upright, isFirstPage: index == 0)
-                let enhancedBoxes = enrichDensePortraitBoxesIfNeeded(
-                    baseBoxes: baseBoxes,
-                    orientedImage: orientedImage
-                )
-                pages.append(PageExtraction(pageIndex: index, boxes: deduplicateOverlappingBoxes(enhancedBoxes), renderedImage: orientedImage))
+                let pageBoxes: [TextBox]
+                let renderedImage: UIImage
+                if let cached = cache?.entry(for: img, isFirstPage: isFirstPage) {
+                    pageBoxes = cached.boxes
+                    renderedImage = pageImageForReuse(
+                        upright,
+                        usedFullFrame: cached.usedFullFrame,
+                        rotationRadians: cached.rotationRadians
+                    )
+                } else {
+                    let extracted = try recognizePreparedImage(upright, isFirstPage: isFirstPage)
+                    let enrichedBoxes = enrichDensePortraitBoxesIfNeeded(
+                        baseBoxes: extracted.boxes,
+                        orientedImage: extracted.orientedImage
+                    )
+                    pageBoxes = deduplicateOverlappingBoxes(enrichedBoxes)
+                    renderedImage = extracted.orientedImage
+                    cache?.store(
+                        PageCache.Entry(
+                            image: img,
+                            isFirstPage: isFirstPage,
+                            boxes: pageBoxes,
+                            usedFullFrame: extracted.usedFullFrame,
+                            rotationRadians: extracted.rotationRadians
+                        )
+                    )
+                }
+                pages.append(PageExtraction(pageIndex: index, boxes: pageBoxes, renderedImage: renderedImage))
             }
             var draft = buildDraft(from: pages)
             draft.sourceImages = validImages
@@ -189,7 +260,7 @@ enum MedicalReportOCR {
     private static func recognizePreparedImage(
         _ uprightImage: UIImage,
         isFirstPage: Bool
-    ) throws -> (boxes: [TextBox], orientedImage: UIImage) {
+    ) throws -> (boxes: [TextBox], orientedImage: UIImage, usedFullFrame: Bool, rotationRadians: CGFloat) {
         let (rectified, wasCropped) = rectifyDocumentIfDetected(uprightImage)
         let preparedRectified = enhanceImageForOCR(rectified)
         let primary = try recognizeImageBoxesWithAutoOrientation(preparedRectified, isFirstPage: isFirstPage)
@@ -201,11 +272,28 @@ enum MedicalReportOCR {
                 let primaryQuality = medicalKeywordScore(boxes: primary.boxes) * 12 + Swift.min(primary.boxes.count, 80)
                 let fallbackQuality = medicalKeywordScore(boxes: fallback.boxes) * 12 + Swift.min(fallback.boxes.count, 80)
                 if fallbackQuality > primaryQuality + 6 {
-                    return fallback
+                    return (fallback.boxes, fallback.orientedImage, true, fallback.rotationRadians)
                 }
             }
         }
-        return primary
+        return (primary.boxes, primary.orientedImage, false, primary.rotationRadians)
+    }
+
+    /// 缓存命中时按 recognizePreparedImage 的同一步骤现做页面图：默认用透视拉正后的图，
+    /// 当时是整张原图的兜底结果胜出时就用整张原图；当时为摆正文字旋转过的话，再旋转同样的角度
+    private static func pageImageForReuse(
+        _ uprightImage: UIImage,
+        usedFullFrame: Bool,
+        rotationRadians: CGFloat
+    ) -> UIImage {
+        let base: UIImage
+        if usedFullFrame {
+            base = enhanceImageForOCR(uprightImage)
+        } else {
+            let (rectified, _) = rectifyDocumentIfDetected(uprightImage)
+            base = enhanceImageForOCR(rectified)
+        }
+        return rotationRadians == 0 ? base : rotatedUIImage(base, radians: rotationRadians)
     }
 
     private static func rectifyDocumentIfDetected(_ uprightImage: UIImage) -> (image: UIImage, wasCropped: Bool) {
@@ -319,10 +407,11 @@ enum MedicalReportOCR {
     private static func recognizeImageBoxesWithAutoOrientation(
         _ uprightImage: UIImage,
         isFirstPage: Bool
-    ) throws -> (boxes: [TextBox], orientedImage: UIImage) {
-        guard let cgImage = normalizedCGImage(from: uprightImage) else { return ([], uprightImage) }
+    ) throws -> (boxes: [TextBox], orientedImage: UIImage, rotationRadians: CGFloat) {
+        guard let cgImage = normalizedCGImage(from: uprightImage) else { return ([], uprightImage, 0) }
         var bestBoxes = try recognizeTextBoxes(cgImage: cgImage, orientation: .up)
         var bestImage = uprightImage
+        var bestRotation: CGFloat = 0
 
         // 若正方向识别不到足够有效中英文医疗关键词，物理旋转图像后重试，确保坐标框与图像始终严格对齐
         if isFirstPage && medicalKeywordScore(boxes: bestBoxes) < 2 {
@@ -334,13 +423,14 @@ enum MedicalReportOCR {
                    medicalKeywordScore(boxes: candidate) > medicalKeywordScore(boxes: bestBoxes) {
                     bestBoxes = candidate
                     bestImage = rotated
+                    bestRotation = radians
                     if medicalKeywordScore(boxes: bestBoxes) >= 4 {
                         break
                     }
                 }
             }
         }
-        return (bestBoxes, bestImage)
+        return (bestBoxes, bestImage, bestRotation)
     }
 
     private static func recognizeTextBoxes(
