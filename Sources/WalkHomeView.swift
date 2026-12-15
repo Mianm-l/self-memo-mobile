@@ -27,7 +27,7 @@ struct WalkHomeView: View {
     @State private var routeCache: [UUID: WalkRoute] = [:]
     @State private var clockNow = Date()
 
-    struct DetailTarget: Identifiable {
+    struct DetailTarget: Identifiable, Hashable {
         let id: UUID
     }
 
@@ -366,7 +366,7 @@ struct WalkHomeView: View {
                         entryTarget = WalkEntryTarget(mode: .create(
                             petID: target,
                             date: candidate.startedAt,
-                            prefillDurationMinutes: min(240, max(1, Int(candidate.duration / 60).rounded())),
+                            prefillDurationMinutes: min(240, max(1, Int((candidate.duration / 60).rounded()))),
                             linkedHealthWorkoutUUID: candidate.id
                         ))
                         importer.candidateHandled(candidate)
@@ -666,7 +666,7 @@ struct WalkHomeView: View {
                         moderatePlusSeconds: session.moderatePlusSeconds,
                         durationSeconds: session.durationSeconds()
                     )
-                    Text("≈ \(Int(walkKcal(session)).rounded()) kcal")
+                    Text("≈ \(Int(walkKcal(session).rounded())) kcal")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -760,7 +760,7 @@ struct WalkHomeView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
                         }
-                        .buttonStyle(isPrimary ? .borderedProminent : .bordered)
+                        .modifier(WalkProminentButtonStyle(isProminent: isPrimary))
                     }
                     Button {
                         entryTarget = WalkEntryTarget(mode: .create(petID: pet.id, date: store.selectedDate))
@@ -823,5 +823,18 @@ struct WalkHomeView: View {
             }
         }
         routeCache = cache
+    }
+}
+
+/// 主按钮和普通按钮的切换：buttonStyle 不能用三目表达式选（两个具体样式类型不同）
+struct WalkProminentButtonStyle: ViewModifier {
+    let isProminent: Bool
+
+    func body(content: Content) -> some View {
+        if isProminent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
+        }
     }
 }
