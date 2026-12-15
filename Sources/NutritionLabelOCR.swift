@@ -240,8 +240,8 @@ enum NutritionLabelOCR {
     }
 
     /// 单次解析内复用的正则集合
-    private struct RegexSet {
-        let labels: [(kind: NutritionLabelKind, regex: NSRegularExpression)]
+    struct RegexSet {
+        fileprivate let labels: [(kind: NutritionLabelKind, regex: NSRegularExpression)]
         let number: NSRegularExpression?
         let word: NSRegularExpression?
 
@@ -609,7 +609,7 @@ enum NutritionLabelOCR {
     }
 
     /// 解析数字匹配；OCR 常把 0/1/5/8 认成 O/l/S/B，在数字上下文里按形近还原
-    private static func parseNumber(in text: String, match: NSTextCheckingResult, followedByPercent: Bool) -> Double? {
+    static func parseNumber(in text: String, match: NSTextCheckingResult, followedByPercent: Bool) -> Double? {
         guard match.numberOfRanges >= 4,
               let integerText = substring(of: text, range: match.range(at: 1)) else { return nil }
         // 必须在还原之前就含有真正的数字，否则 liver / salmon / oil 这类英文词会被当成数字；
@@ -661,7 +661,7 @@ enum NutritionLabelOCR {
     }
 
     /// 数字后面是否紧跟百分号
-    private static func hasPercentSign(in text: String, after location: Int) -> Bool {
+    static func hasPercentSign(in text: String, after location: Int) -> Bool {
         let units = Array(text.utf16)
         var index = location
         while index < units.count, units[index] == 32 || units[index] == 9 {

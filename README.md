@@ -35,7 +35,7 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 ## 步骤一:推到 GitHub,自动出 ipa
 
 1. 远程仓库:`Mianm-l/self-memo-mobile`(public,Actions 免费)。
-2. push 到任意分支都会触发 `.github/workflows/build.yml`;纯 `*.md` 改动不触发(paths-ignore)。
+2. push 到任意分支都会触发 `.github/workflows/build.yml`(编译出包)和 `.github/workflows/test.yml`(单元测试);纯 `*.md` 改动不触发(paths-ignore)。
 3. **正式出包的顺序**:先把改动推到一个功能分支(按仓库规范命名 `feature/YYYYMMDD-描述`),确认 Actions 编译通过;再升 `project.yml` 里主 App 的 `CURRENT_PROJECT_VERSION`,推 main 出正式包。只有 main 的包用来安装,这样编译错误不会白烧构建号。
 4. Actions 页 main 最新一次运行底部下载 artifact `MouseMemo-unsigned-ipa`,解压得 ipa;
    或手动 Run workflow 补跑。
@@ -68,6 +68,7 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
 - `WidgetSources/`:小组件与实时活动(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView 桌面/锁屏小组件、MemoLiveActivity 锁屏实时活动与灵动岛、ToggleReminderIntent 小组件勾选、PetFeedingWidget 进食小组件与 FeedingWidgetIntents 快捷记录)
 - 改口径(比如"当天"的定义、行数上限、刷新间隔)就在 RemindersStore / MemoListWidget / MemoLiveActivityManager 里调
 - 改完先推功能分支,Actions 编译通过后再升构建号推 main 出包 → AltStore 覆盖安装
+- 单元测试在 `Tests/MouseMemoTests/`,覆盖体重判定、缺口建议、备份解码、营养标签数字解析这些纯逻辑;样例一律用虚构数据(仓库是公开的),改判定规则或备份字段时同步补用例
 
 ## 目录结构
 
@@ -84,6 +85,8 @@ self-memo-mobile/
 │   ├── TransparentBackgroundStore / SlicePickerView           # 小组件透明背景
 │   └── DataFileRecovery.swift         # 数据文件保护:损坏留档、保存失败记录、导入快照(双 target 共用)
 ├── WidgetSources/                     # 小组件扩展:待办小组件、锁屏实时活动、进食小组件与快捷记录
+├── Tests/MouseMemoTests/              # 单元测试:跑在 iPhone 模拟器上的 App 里,样例为虚构数据
 ├── Resources/Assets.xcassets/         # App 图标
-└── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发)
+├── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发)
+└── .github/workflows/test.yml         # 单元测试流水线(任意分支 push 触发,与出包互不影响)
 ```

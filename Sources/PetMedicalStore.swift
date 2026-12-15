@@ -1909,7 +1909,8 @@ final class PetMedicalStore: ObservableObject {
         try Self.decodeBackupPayload(from: data)
     }
 
-    private static func decodeBackupPayload(from data: Data) throws -> PetMedicalBackupPayload {
+    /// 按当前格式、旧时间格式依次尝试解码；供单元测试直接调用
+    static func decodeBackupPayload(from data: Data) throws -> PetMedicalBackupPayload {
         let isoDecoder = JSONDecoder()
         isoDecoder.dateDecodingStrategy = .iso8601
         if let decoded = try? isoDecoder.decode(PetMedicalBackupPayload.self, from: data) {
