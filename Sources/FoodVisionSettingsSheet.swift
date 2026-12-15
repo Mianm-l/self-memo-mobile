@@ -57,6 +57,7 @@ struct FoodVisionSettingsSheet: View {
                             if !newPreset.defaultModelName.isEmpty {
                                 draftSettings.modelName = newPreset.defaultModelName
                             } else if draftSettings.modelName == FoodVisionProviderPreset.qwen.defaultModelName
+                                || draftSettings.modelName == FoodVisionProviderPreset.anthropic.defaultModelName
                                 || draftSettings.modelName == FoodVisionProviderPreset.openai.defaultModelName
                                 || draftSettings.modelName == FoodVisionProviderPreset.zhipu.defaultModelName
                                 || draftSettings.modelName == FoodVisionProviderPreset.deepseek.defaultModelName {
@@ -69,10 +70,10 @@ struct FoodVisionSettingsSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("接口 Base URL（OpenAI 兼容格式）")
+                        Text(draftSettings.preset.usesClaudeMessagesAPI ? "接口 Base URL（Anthropic Messages API）" : "接口 Base URL（OpenAI 兼容格式）")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        TextField("https://dashscope.aliyuncs.com/compatible-mode/v1", text: $draftSettings.baseURL)
+                        TextField(draftSettings.preset.usesClaudeMessagesAPI ? ClaudeMessagesClient.defaultBaseURL : "https://dashscope.aliyuncs.com/compatible-mode/v1", text: $draftSettings.baseURL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -82,7 +83,7 @@ struct FoodVisionSettingsSheet: View {
                                 availableModels = []
                                 modelsFetchMessage = nil
                             }
-                        if let resolved = draftSettings.normalizedChatCompletionsURL() {
+                        if let resolved = draftSettings.normalizedInferenceURL() {
                             Text("实际请求：\(resolved.absoluteString)")
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
@@ -118,7 +119,7 @@ struct FoodVisionSettingsSheet: View {
                             .disabled(
                                 isFetchingModels
                                     || draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    || draftSettings.normalizedChatCompletionsURL() == nil
+                                    || draftSettings.normalizedInferenceURL() == nil
                             )
                             if !availableModels.isEmpty {
                                 Text("共 \(availableModels.count) 个")
@@ -196,7 +197,7 @@ struct FoodVisionSettingsSheet: View {
                 } header: {
                     Text("视觉大模型接口参数")
                 } footer: {
-                    Text("支持任意兼容 OpenAI `/chat/completions` 图像输入（`image_url`）的视觉模型，例如千问 VL、GPT-4o、GLM-4V 或本地部署的 Ollama/vLLM；列表接口返回的模型需自行确认支持图像输入。")
+                    Text("Claude 预设走 Anthropic 原生 Messages API（`/v1/messages`），API Key 在 platform.claude.com 创建；其余预设支持任意兼容 OpenAI `/chat/completions` 图像输入（`image_url`）的视觉模型，例如千问 VL、GPT-4o、GLM-4V 或本地部署的 Ollama/vLLM；列表接口返回的模型需自行确认支持图像输入。")
                 }
 
                 Section("隐私与存储说明") {
@@ -238,7 +239,7 @@ struct FoodVisionSettingsSheet: View {
     private var previewIsReady: Bool {
         draftSettings.isOnlineEnabled
             && !draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && draftSettings.normalizedChatCompletionsURL() != nil
+            && draftSettings.normalizedInferenceURL() != nil
             && !draftSettings.modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -249,7 +250,7 @@ struct FoodVisionSettingsSheet: View {
         if draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "未填 Key · 自动走本地识别"
         }
-        if draftSettings.normalizedChatCompletionsURL() == nil || draftSettings.modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if draftSettings.normalizedInferenceURL() == nil || draftSettings.modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "参数不完整 · 自动走本地识别"
         }
         return "在线大模型优先"
