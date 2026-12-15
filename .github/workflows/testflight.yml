@@ -1,7 +1,11 @@
 name: 上传 TestFlight
 
-# 手动触发:Actions 页 → 上传 TestFlight → Run workflow,选 testflight 分支
+# 推送 testflight-* 形式的 tag 触发上传,例如:
+#   git tag testflight-20261215 && git push origin testflight-20261215
+# (workflow_dispatch 要等这个文件进了默认分支 main 才会在 Actions 页出现按钮)
 on:
+  push:
+    tags: ['testflight-*']
   workflow_dispatch:
 
 concurrency:
