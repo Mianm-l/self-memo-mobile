@@ -57,7 +57,8 @@ private final class SenseVoiceRecognizerCache: @unchecked Sendable {
             senseVoice: svConfig
         )
         let featConfig = sherpaOnnxFeatureConfig(sampleRate: 16000, featureDim: 80)
-        var config = SherpaOnnxOfflineRecognizerConfig(
+        // 配置对象是包通过桥接头文件导入的 C 结构体，客户端要用包提供的工厂函数来构造
+        var config = sherpaOnnxOfflineRecognizerConfig(
             featConfig: featConfig,
             modelConfig: modelConfig
         )

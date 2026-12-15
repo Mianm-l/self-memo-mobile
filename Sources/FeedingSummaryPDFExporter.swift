@@ -1931,6 +1931,8 @@ struct FeedingReportExportSheet: View {
     @State private var singleOutput: FeedingPDFGenerationOutput?
     @State private var singleShareURL: URL?
     @State private var pdfRevision: Int = 0
+    /// 延迟触发的 PDF 重新生成；选项连续变化时取消上一次
+    @State private var renderTask: Task<Void, Never>?
     @State private var showingSingleFileExporter = false
     @State private var showingSingleFullPreview = false
 
@@ -1985,23 +1987,23 @@ struct FeedingReportExportSheet: View {
             .onAppear {
                 initializeIfNeeded()
             }
+            .onDisappear {
+                renderTask?.cancel()
+            }
             .onChange(of: scope) { _, _ in
                 if !hasEditedCustomDates {
                     syncDefaultCustomDatesForCurrentScope()
                 }
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: selectedPetID) { _, _ in
                 if !hasEditedCustomDates {
                     syncDefaultCustomDatesForCurrentScope()
                 }
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: options.timeRangeMode) { _, _ in
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: options.startDate) { _, newStart in
                 let normalizedStart = Calendar.current.startOfDay(for: newStart)
@@ -2010,8 +2012,7 @@ struct FeedingReportExportSheet: View {
                     options.endDate = normalizedStart
                 }
                 guard options.timeRangeMode == .custom else { return }
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: options.endDate) { _, newEnd in
                 let normalizedStart = Calendar.current.startOfDay(for: options.startDate)
@@ -2020,20 +2021,17 @@ struct FeedingReportExportSheet: View {
                     options.startDate = normalizedEnd
                 }
                 guard options.timeRangeMode == .custom else { return }
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: options.sortDescending) { _, _ in
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: options.skipEmptyPetsInBatch) { _, _ in
-                statusMessage = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .onChange(of: store.logs.count) { _, _ in
                 lastRenderSignature = nil
-                regeneratePDFs()
+                scheduleRegeneration()
             }
             .sheet(isPresented: $showingSingleFullPreview) {
                 if let singleShareURL, let pet = selectedPet {
@@ -2376,6 +2374,18 @@ struct FeedingReportExportSheet: View {
         let range = preset.dateRange()
         options.startDate = range.start
         options.endDate = range.end
+    }
+
+    /// 选项一变就整篇重画两遍，拖动日期时会每一下都重画并卡住界面。
+    /// 改为延迟 250 毫秒再生成，期间选项再变就取消上一次
+    private func scheduleRegeneration() {
+        statusMessage = nil
+        renderTask?.cancel()
+        renderTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            regeneratePDFs()
+        }
     }
 
     private func regeneratePDFs() {

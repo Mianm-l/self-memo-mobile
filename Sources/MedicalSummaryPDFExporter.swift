@@ -2185,6 +2185,8 @@ struct MedicalSummaryExportSheet: View {
     @State private var shareURL: URL? = nil
     @State private var pdfPageCount: Int = 1
     @State private var pdfRevision: Int = 0
+    /// 延迟触发的 PDF 重新生成；选项连续变化时取消上一次
+    @State private var renderTask: Task<Void, Never>?
     @State private var showingFileExporter = false
     @State private var showingFullPreview = false
     @State private var statusMessage: String? = nil
@@ -2283,8 +2285,11 @@ struct MedicalSummaryExportSheet: View {
             .onAppear {
                 regeneratePDF()
             }
+            .onDisappear {
+                renderTask?.cancel()
+            }
             .onChange(of: options) { _, _ in
-                regeneratePDF()
+                scheduleRegeneration()
             }
             .sheet(isPresented: $showingFullPreview) {
                 if let shareURL {
@@ -2305,6 +2310,17 @@ struct MedicalSummaryExportSheet: View {
                     statusMessage = "已保存 PDF 病历摘要到「文件」"
                 }
             }
+        }
+    }
+
+    /// 同喂食报告导出页：选项一变就整篇重画两遍会卡住界面。
+    /// 改为延迟 250 毫秒再生成，期间选项再变就取消上一次
+    private func scheduleRegeneration() {
+        renderTask?.cancel()
+        renderTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            regeneratePDF()
         }
     }
 
