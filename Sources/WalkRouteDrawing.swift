@@ -61,12 +61,6 @@ struct WalkRouteProjection {
 
     private static let metersPerDegreeLat = 111_320.0
 
-    /// 单条路线：原点取它的第一个点
-    init?(route: WalkRoute) {
-        guard let shared = WalkRouteProjection.project(routes: [route]).first else { return nil }
-        self = shared
-    }
-
     /// 多条路线按同一个原点投影，才能叠在一张图上（统计页）。原点取第一条路线的第一个点
     static func project(routes: [WalkRoute]) -> [WalkRouteProjection] {
         let usable = routes.filter { $0.pointCount >= 2 }
@@ -123,6 +117,14 @@ struct WalkRouteProjection {
     func screenPoints(into rect: CGRect, inset: CGFloat = 6) -> [CGPoint] {
         let transform = Self.transform(bounds: bounds, into: rect, inset: inset)
         return points.map { $0.applying(transform) }
+    }
+}
+
+extension WalkRouteProjection {
+    /// 单条路线：原点取它的第一个点。放在扩展里写，类型自己的成员初始化器就不会被顶掉
+    init?(route: WalkRoute) {
+        guard let shared = WalkRouteProjection.project(routes: [route]).first else { return nil }
+        self = shared
     }
 }
 
@@ -202,7 +204,7 @@ struct WalkRouteEndpoints: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let points = projection.screenPoints(into: proxy.size, inset: inset)
+            let points = projection.screenPoints(into: CGRect(origin: .zero, size: proxy.size), inset: inset)
             if let first = points.first {
                 Circle().fill(Color(hex: "#10B981")).frame(width: diameter, height: diameter).position(first)
             }
