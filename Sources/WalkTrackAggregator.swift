@@ -68,6 +68,10 @@ enum WalkTrackConstants {
     static let histogramBinMps = 0.25
     /// 中速区的第一格（下标 = 速度 ÷ histogramBinMps），低速区是下标 1 到它的前一格
     static let moderateZoneFirstBin = 6
+    /// 展示层的嗅闻/散步分界（§0.6 D，只动展示不动数据）：0.75 m/s，嗅闻取下标 1–2，散步取下标 3–5
+    static let sniffZoneLastBin = 2
+    /// 展示层的小跑/冲刺分界（§0.6 D）：3.5 m/s。原高速界 3.0 上调：狗的正常小跑就能过 3.0，按狗的体型定
+    static let sprintZoneFirstBin = 14
     static let maxRoutePoints = 60
     static let routeToleranceM = 8.0
 }

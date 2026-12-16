@@ -42,6 +42,7 @@ struct WalkHomeView: View {
         }
         parts.append("cand-\(importer.candidates.map(\.id.uuidString).joined(separator: ","))")
         parts.append("notice-\(importer.notice?.startedAts.count ?? 0)")
+        parts.append("undo-\(store.deletedWalksPendingUndo?.id.uuidString ?? "none")")
         parts.append("denied-\(tracking.authorizationDenied)")
         return parts.joined(separator: "|")
     }
@@ -66,11 +67,18 @@ struct WalkHomeView: View {
                 }
             }
             .navigationDestination(item: $detailTarget) { target in
+                let pet = store.walkSessions.first { $0.id == target.id }.flatMap { session in
+                    store.pets.first { $0.id == session.petID }
+                }
+                let factors = pet.map { calorieFactors(for: $0) }
+                    ?? (coefficient: WalkEnergyBalance.priorWalkCoefficient, coefficientStd: WalkEnergyBalance.priorCStd)
+                let weightKg = pet.map { store.weightAnalysis(for: $0).effective.value } ?? 0
                 WalkSessionDetailView(
                     store: store,
                     sessionID: target.id,
-                    weightKg: effectiveWeightKg,
-                    walkCoefficient: WalkEnergyBalance.priorWalkCoefficient
+                    weightKg: weightKg,
+                    walkCoefficient: factors.coefficient,
+                    walkCoefficientStd: factors.coefficientStd
                 )
             }
         }
@@ -99,6 +107,19 @@ struct WalkHomeView: View {
                 if let notice = importer.notice {
                     importNoticeBanner(notice)
                         .transition(topReveal)
+                }
+                if let batch = store.deletedWalksPendingUndo {
+                    WalkUndoDeleteBanner(
+                        count: batch.drafts.count,
+                        onUndo: {
+                            store.undoWalkDelete()
+                            if let pet = store.activePet {
+                                loadRoutes(for: pet)
+                            }
+                        },
+                        onDismiss: { store.dismissWalkUndo() }
+                    )
+                    .transition(topReveal)
                 }
 
                 // 日常浏览区
@@ -637,7 +658,7 @@ struct WalkHomeView: View {
                 liveMetric(
                     title: "速度",
                     value: String(format: "%.1f", tracking.liveSpeedMps),
-                    unit: zone == .stationary ? "m/s · 静止" : "m/s · \(zone.paceLabel)"
+                    unit: "m/s · \(zone.label)"
                 )
             }
             liveRoutePreview(isLocating: isLocating)
@@ -819,6 +840,9 @@ struct WalkHomeView: View {
         let totalDuration = sessions.reduce(0) { $0 + $1.durationSeconds() }
         let totalIntensity = sessions.reduce(0.0) { $0 + $1.moderatePlusSeconds }
         let mark = restDayMark
+        // 粗估消耗的口径（§7.1 v3.4）：这只狗的体重 + 遛狗系数区间
+        let weightKg = store.weightAnalysis(for: pet).effective.value
+        let factors = calorieFactors(for: pet)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("当日记录")
@@ -869,7 +893,7 @@ struct WalkHomeView: View {
                         onTap: { detailTarget = DetailTarget(id: session.id) },
                         onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
                     ) {
-                        sessionRow(session)
+                        sessionRow(session, weightKg: weightKg, factors: factors, subject: pet.species.shortLabel)
                     }
                     if session.id != sessions.last?.id {
                         Divider()
@@ -880,7 +904,7 @@ struct WalkHomeView: View {
         .appCard()
     }
 
-    private func sessionRow(_ session: WalkSession) -> some View {
+    private func sessionRow(_ session: WalkSession, weightKg: Double, factors: (coefficient: Double, coefficientStd: Double), subject: String) -> some View {
         HStack(spacing: 10) {
             routeThumbnail(for: session)
             VStack(alignment: .leading, spacing: 3) {
@@ -910,9 +934,21 @@ struct WalkHomeView: View {
                     moderatePlusSeconds: session.moderatePlusSeconds,
                     durationSeconds: session.durationSeconds()
                 )
-                Text("≈ \(Int(walkKcal(session).rounded())) kcal")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                // 粗估带主语和区间（§7.1 v3.4）；体重拿不到就不出数字
+                if let range = WalkEnergyBalance.walkKcalRange(
+                    distanceM: session.effectiveDistanceM,
+                    weightKg: weightKg,
+                    coefficient: factors.coefficient,
+                    coefficientStd: factors.coefficientStd
+                ) {
+                    Text("\(subject) ≈ \(WalkEnergyBalance.walkKcalText(range: range))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("补上体重后可估算")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
     }
@@ -929,9 +965,7 @@ struct WalkHomeView: View {
         let targets: [WalkSession] = (applyToGroup && session.groupID != nil)
             ? store.walkSessions.filter { $0.groupID == session.groupID }
             : [session]
-        for target in targets {
-            store.deleteWalkSession(id: target.id)
-        }
+        store.deleteWalkSessionsPendingUndo(ids: targets.map(\.id))
         swipedRowID = nil
         if let pet = store.activePet {
             loadRoutes(for: pet)
@@ -958,14 +992,26 @@ struct WalkHomeView: View {
         .frame(width: 44, height: 44)
     }
 
-    /// 单条记录的粗估消耗：距离 × 遛狗系数 × 体重（§7.1），不计入热量环
-    private func walkKcal(_ session: WalkSession) -> Double {
-        session.effectiveDistanceM / 1000 * WalkEnergyBalance.priorWalkCoefficient * effectiveWeightKg
-    }
-
-    private var effectiveWeightKg: Double {
-        guard let pet = store.activePet else { return 0 }
-        return store.weightAnalysis(for: pet).effective.value
+    /// 粗估消耗用的遛狗系数区间（§7.1 v3.4）：狗且已校准用后验，其余用先验 1.1 ± 0.2
+    private func calorieFactors(for pet: PetProfile) -> (coefficient: Double, coefficientStd: Double) {
+        guard pet.species == .dog else {
+            return (WalkEnergyBalance.priorWalkCoefficient, WalkEnergyBalance.priorCStd)
+        }
+        let weightAnalysis = store.weightAnalysis(for: pet)
+        let factors = Dictionary(
+            weightAnalysis.readings.map { ($0.entry.id, $0.factor) },
+            uniquingKeysWith: { current, _ in current }
+        )
+        let analysis = WalkEnergyBalanceAnalyzer.analyze(
+            sessions: store.walkSessions(for: pet.id),
+            restDayMarks: store.restDayMarks.filter { $0.petID == pet.id },
+            feedingLogs: store.logs.filter { $0.petID == pet.id },
+            weightEntries: weightAnalysis.readings.map(\.entry),
+            weightFactors: factors,
+            pet: pet,
+            now: clockNow
+        )
+        return WalkEnergyBalance.displayFactors(analysis)
     }
 
     private var restDayMark: RestDayMark? {

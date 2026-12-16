@@ -117,3 +117,52 @@ struct WalkSwipeableRow<Content: View>: View {
         withAnimation(.easeOut(duration: 0.18)) { revealedWidth = 0 }
     }
 }
+
+/// 「已删除 · 撤销」轻提示（§11.2）：仿自动导入提示条的样式。5 秒由 store 自动收掉，
+/// 点撤销立刻放回，点 × 提前结束；主页和统计页共用
+struct WalkUndoDeleteBanner: View {
+    let count: Int
+    let onUndo: () -> Void
+    let onDismiss: () -> Void
+
+    private var label: String {
+        count == 1 ? "已删除 1 条记录 · 5 秒内可撤销" : "已删除 \(count) 条记录 · 5 秒内可撤销"
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "trash.circle.fill")
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.danger)
+            Text(label)
+                .font(.footnote.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button("撤销") {
+                onUndo()
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(AppTheme.danger)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(AppTheme.soft(AppTheme.danger, opacity: 0.16), in: Capsule())
+            .buttonStyle(.plain)
+            Button {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            AppTheme.soft(AppTheme.danger, opacity: 0.10),
+            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+        )
+    }
+}

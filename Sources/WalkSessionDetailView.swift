@@ -5,14 +5,18 @@ import Charts
 struct WalkSessionDetailView: View {
     @ObservedObject var store: PetFeedingStore
     let sessionID: UUID
-    /// 粗估消耗用的体重和遛狗系数
+    /// 粗估消耗用的体重和遛狗系数区间（§7.1 v3.4：已校准用后验，没校准用先验）
     var weightKg: Double
     var walkCoefficient: Double
+    var walkCoefficientStd: Double
 
     @Environment(\.dismiss) private var dismiss
     @State private var showEdit = false
     @State private var confirmDelete = false
     @State private var groupDeletePrompt = false
+    /// 起终点隐私模糊（§11.3）：默认关，开了把起终点画成模糊圆斑
+    @AppStorage("walk.route.privacyBlur") private var blurEndpoints = false
+    @State private var explanation: WalkFlagExplanation?
 
     private static let amberOrange = AppTheme.warning
     private static let coralRed = AppTheme.danger
@@ -23,6 +27,15 @@ struct WalkSessionDetailView: View {
 
     private var route: WalkRoute? {
         store.route(for: sessionID)
+    }
+
+    /// 粗估文案里的主语（「狗 ≈ 6–8 kcal」）：按这条记录属于谁
+    private var subjectLabel: String {
+        guard let session,
+              let pet = store.pets.first(where: { $0.id == session.petID }) else {
+            return "狗"
+        }
+        return pet.species.shortLabel
     }
 
     var body: some View {
@@ -95,6 +108,10 @@ struct WalkSessionDetailView: View {
         .sheet(isPresented: $showEdit) {
             WalkEntrySheet(store: store, mode: .edit(session))
         }
+        .sheet(item: $explanation) { item in
+            WalkFlagExplanationSheet(explanation: item)
+                .presentationDetents([.medium])
+        }
     }
 
     // MARK: 卡片
@@ -115,10 +132,10 @@ struct WalkSessionDetailView: View {
             HStack(spacing: 12) {
                 Label(WalkFormat.duration(session.durationSeconds()), systemImage: "clock")
                 Label(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM), systemImage: "figure.walk")
-                Text("≈ \(Int((session.effectiveDistanceM / 1000 * walkCoefficient * weightKg).rounded())) kcal · 粗估")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            kcalLine(session)
             if !session.note.isEmpty {
                 Text(session.note)
                     .font(.subheadline)
@@ -129,14 +146,49 @@ struct WalkSessionDetailView: View {
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
+    /// 粗估消耗独立一行（§11.2/§7.1）：「狗 ≈ 6–8 kcal · 粗估，不计入热量环」；
+    /// 体重拿不到时不显示数字，只留「补上体重后可估算」。点按弹解释
+    @ViewBuilder
+    private func kcalLine(_ session: WalkSession) -> some View {
+        if let range = WalkEnergyBalance.walkKcalRange(
+            distanceM: session.effectiveDistanceM,
+            weightKg: weightKg,
+            coefficient: walkCoefficient,
+            coefficientStd: walkCoefficientStd
+        ) {
+            Button {
+                explanation = .kcalEstimate(
+                    subject: subjectLabel,
+                    range: range,
+                    weightKg: weightKg,
+                    coefficient: walkCoefficient,
+                    coefficientStd: walkCoefficientStd
+                )
+            } label: {
+                Text("\(subjectLabel) ≈ \(WalkEnergyBalance.walkKcalText(range: range)) · 粗估，不计入热量环")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text("补上体重后可估算消耗")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
     private func routeCard(_ session: WalkSession, route: WalkRoute, projection: WalkRouteProjection) -> some View {
         // 全程没有确认到位移（或定位没更新）时路线缩成一个点，画不出线，直接说明原因
         let hasExtent = max(projection.bounds.width, projection.bounds.height) >= WalkTrackConstants.tailMinMeters
         return VStack(alignment: .leading, spacing: 10) {
             ZStack {
                 if hasExtent {
-                    WalkRouteSpeedCanvas(route: route, speedByMinute: session.speedByMinute)
-                    WalkRouteEndpoints(projection: projection, inset: 6, diameter: 8)
+                    WalkRouteSpeedCanvas(
+                        route: route,
+                        speedByMinute: session.speedByMinute,
+                        vehicleMinutes: Set(session.vehicleMinutes)
+                    )
+                    WalkRouteEndpoints(projection: projection, inset: 6, diameter: 8, blursEndpoints: blurEndpoints)
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "location.slash")
@@ -154,14 +206,20 @@ struct WalkSessionDetailView: View {
                 : "路线范围 0 米")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            HStack(spacing: 14) {
-                legendDot(WalkSpeedZone.low.color, "低速")
-                legendDot(WalkSpeedZone.moderate.color, "中速")
-                legendDot(WalkSpeedZone.high.color, "高速")
+            // 图例补全（§0.6 F）：灰色同时画了停留和乘车，两个都要列出，乘车用虚线样
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), alignment: .leading)], alignment: .leading, spacing: 6) {
+                legendDot(WalkSpeedZone.stay.color, "停留")
+                legendDot(WalkSpeedZone.sniff.color, "嗅闻")
+                legendDot(WalkSpeedZone.stroll.color, "散步")
+                legendDot(WalkSpeedZone.trot.color, "小跑")
+                legendDot(WalkSpeedZone.sprint.color, "冲刺")
+                legendDash(Color(uiColor: .systemGray), "乘车")
                 legendDot(AppTheme.success, "起点")
                 legendDot(AppTheme.danger, "终点")
             }
             .font(.caption2)
+            Toggle("起终点画成模糊圆斑（隐藏精确位置）", isOn: $blurEndpoints)
+                .font(.caption2)
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
@@ -174,12 +232,38 @@ struct WalkSessionDetailView: View {
         }
     }
 
+    /// 乘车段的图例样：短虚线段，和停留的实线圆点区分
+    private func legendDash(_ color: Color, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Rectangle()
+                .fill(color)
+                .frame(width: 14, height: 3)
+                .mask(
+                    HStack(spacing: 2) {
+                        Rectangle().frame(width: 3)
+                        Rectangle().frame(width: 3)
+                        Rectangle().frame(width: 3)
+                    }
+                )
+            Text(label)
+        }
+    }
+
     private func numbersCard(_ session: WalkSession) -> some View {
-        card(title: "数据") {
+        // 时间账本六段（§6.3 v3.4）：加起来必须等于会话时长，替换原来的「移动/停留」两格
+        let duration = session.durationSeconds()
+        let zones = WalkZoneBreakdown(duration: duration, histogram: session.speedHistogram)
+        let ledger = zones.ledger(stopSeconds: session.stopSeconds, vehicleMinutes: session.vehicleMinutes)
+        return card(title: "数据") {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
                 numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
-                numberTile("时长", WalkFormat.duration(session.durationSeconds()))
-                numberTile("移动 / 停留", "\(WalkFormat.clock(session.movingSeconds)) / \(WalkFormat.clock(session.stopSeconds))")
+                numberTile("时长", WalkFormat.duration(duration))
+                numberTile("有效步行", WalkFormat.clock(ledger.brisk))
+                numberTile("散步", WalkFormat.clock(ledger.stroll))
+                numberTile("嗅闻", WalkFormat.clock(ledger.sniff))
+                numberTile("停留", WalkFormat.clock(ledger.stay))
+                numberTile("其中乘车", WalkFormat.clock(ledger.ride))
+                numberTile("定位丢失", WalkFormat.clock(ledger.lost))
                 numberTile("停留次数", "\(session.stopCount) 次")
                 numberTile("平均移动速度", session.movingSeconds > 0
                     ? String(format: "%.2f m/s", session.effectiveDistanceM / session.movingSeconds)
@@ -201,25 +285,28 @@ struct WalkSessionDetailView: View {
     }
 
     private func zonesCard(_ session: WalkSession) -> some View {
-        let low = session.lowSpeedSeconds
-        let moderatePlus = session.moderatePlusSeconds
-        let moderate = session.speedHistogram.prefix(12).reduce(0) { $0 + Double($1) } - session.speedHistogram.prefix(6).reduce(0) { $0 + Double($1) }
-        let high = moderatePlus - moderate
-        let stationary = session.durationSeconds() - session.movingSeconds
+        let duration = session.durationSeconds()
+        let zones = WalkZoneBreakdown(duration: duration, histogram: session.speedHistogram)
         return card(title: "速度分区") {
             WalkZoneBar(
-                stationarySeconds: stationary,
-                lowSeconds: low,
-                moderateSeconds: moderate,
-                highSeconds: high
+                staySeconds: zones.stay,
+                sniffSeconds: zones.sniff,
+                strollSeconds: zones.stroll,
+                trotSeconds: zones.trot,
+                sprintSeconds: zones.sprint
             )
             VStack(alignment: .leading, spacing: 6) {
-                zoneRow(.stationary, stationary, total: session.durationSeconds())
-                zoneRow(.low, low, total: session.durationSeconds())
-                zoneRow(.moderate, moderate, total: session.durationSeconds())
-                zoneRow(.high, high, total: session.durationSeconds())
+                zoneRow(.stay, zones.stay, total: duration)
+                zoneRow(.sniff, zones.sniff, total: duration)
+                zoneRow(.stroll, zones.stroll, total: duration)
+                zoneRow(.trot, zones.trot, total: duration)
+                zoneRow(.sprint, zones.sprint, total: duration)
             }
-            Text("中高强度 = 中速 + 高速")
+            // 分界值上界面（§0.6 D）；冲刺界 3.0 上调到 3.5
+            Text("嗅闻 <0.75 · 散步 0.75–1.5 · 小跑 1.5–3.5 · 冲刺 ≥3.5 m/s")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text("中高强度 = 小跑 + 冲刺")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -243,11 +330,19 @@ struct WalkSessionDetailView: View {
     private func speedCurveCard(_ session: WalkSession) -> some View {
         card(title: "逐分钟速度") {
             Chart {
+                // 乘车段的分钟加浅灰底纹（§0.6 F），分钟区间取前后各半格；不给 y 就铺满整个绘图区
+                ForEach(session.vehicleMinutes, id: \.self) { minute in
+                    RectangleMark(
+                        xStart: .value("乘车段起点", Double(minute) - 0.5),
+                        xEnd: .value("乘车段终点", Double(minute) + 0.5)
+                    )
+                    .foregroundStyle(Color(uiColor: .systemGray5).opacity(0.7))
+                }
                 RuleMark(y: .value("阈值", 1.5))
-                    .foregroundStyle(WalkSpeedZone.moderate.color.opacity(0.55))
+                    .foregroundStyle(WalkSpeedZone.trot.color.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                RuleMark(y: .value("阈值", 3.0))
-                    .foregroundStyle(WalkSpeedZone.high.color.opacity(0.55))
+                RuleMark(y: .value("阈值", 3.5))
+                    .foregroundStyle(WalkSpeedZone.sprint.color.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 ForEach(Array(session.speedByMinute.enumerated()), id: \.offset) { minute, speed in
                     LineMark(
@@ -263,7 +358,7 @@ struct WalkSessionDetailView: View {
             .chartYAxisLabel("m/s")
             .frame(height: 160)
             .padding(.vertical, 4)
-            Text("停留和乘车路段的分钟贴着底；两条虚线是 1.5 和 3.0 m/s。")
+            Text("停留和乘车路段的分钟贴着底，浅灰底纹是乘车段；两条虚线是 1.5 和 3.5 m/s。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -293,14 +388,19 @@ struct WalkSessionDetailView: View {
 
     private func flagsCard(_ session: WalkSession) -> some View {
         card(title: "数据标记") {
+            // 标记都可点按，弹出解释（§0.6 F/G）：判定依据、影响哪些数字、怎么修正
             if slowedLater(speedByMinute: session.speedByMinute, vehicleMinutes: session.vehicleMinutes) {
-                flagBadge("后半程变慢", Self.amberOrange)
+                flagBadge("后半程变慢", Self.amberOrange) {
+                    explanation = .slowedLater
+                }
             }
             ForEach(session.flags, id: \.self) { flag in
-                flagBadge(flag.label, Color.primary.opacity(0.6))
+                flagBadge(flag.label, Color.primary.opacity(0.6)) {
+                    explanation = WalkFlagExplanation(flag: flag)
+                }
             }
-            if session.flags.isEmpty && session.source == .manual {
-                Text("没有标记")
+            if session.flags.isEmpty && session.source == .manual && !slowedLater(speedByMinute: session.speedByMinute, vehicleMinutes: session.vehicleMinutes) {
+                Text("没有标记。点任何一个标记可以看它是什么意思、怎么修正。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -320,12 +420,15 @@ struct WalkSessionDetailView: View {
         }
     }
 
-    private func flagBadge(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.14), in: Capsule())
+    private func flagBadge(_ text: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(color.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -343,10 +446,137 @@ struct WalkSessionDetailView: View {
         let targets: [WalkSession] = (applyToGroup && session?.groupID != nil)
             ? store.walkSessions.filter { $0.groupID == session?.groupID }
             : [session].compactMap { $0 }
-        for target in targets {
-            store.deleteWalkSession(id: target.id)
-        }
+        // 走带撤销窗口的删除：记录先留底 5 秒，撤销提示在遛狗页签顶部（§11.2）
+        store.deleteWalkSessionsPendingUndo(ids: targets.map(\.id))
         dismiss()
+    }
+}
+
+/// 标记和粗估消耗的解释（§0.6 F/G）：判定依据、影响哪些数字、怎么修正
+struct WalkFlagExplanation: Identifiable {
+    var title: String
+    var basis: String
+    var impact: String
+    var fix: String
+
+    var id: String { title }
+
+    /// 逐分钟曲线判出来的「后半程变慢」，不是会话上的标记
+    static let slowedLater = WalkFlagExplanation(
+        title: "后半程变慢",
+        basis: "去掉乘车段的分钟后，后 1/3 时间的均速 ÷ 前 1/3 ≤ 0.7。",
+        impact: "只是观察，不改任何数字。",
+        fix: "不用修正；可以结合狗的状态和路线（比如后半程更热、更吵）判断。"
+    )
+
+    /// 粗估消耗：距离 × c × 体重，c 用先验或后验区间
+    static func kcalEstimate(subject: String, range: ClosedRange<Double>, weightKg: Double, coefficient: Double, coefficientStd: Double) -> WalkFlagExplanation {
+        WalkFlagExplanation(
+            title: "\(subject) ≈ \(WalkEnergyBalance.walkKcalText(range: range)) · 粗估",
+            basis: "距离 × 遛狗系数 × 体重。遛狗系数 c 未校准时用先验 1.1（±0.2），这只狗校准后用后验区间。",
+            impact: "是狗的额外消耗，量级本来就小（2 km 对 3 kg 的狗约 5–9 kcal）。不计入热量环，也不会生成补缺口建议。",
+            fix: weightKg > 0
+                ? "觉得距离不准，就在编辑里改距离；体重变化后估计会跟着变。"
+                : "先在档案里补上体重，才能给出估算。"
+        )
+    }
+}
+
+extension WalkFlagExplanation {
+    /// 按标记给解释。放在扩展里写：定义在类型主体里的初始化器会把逐成员初始化器顶掉，
+    /// 上面的 static 值还得用 `init(title:basis:impact:fix:)`
+    init(flag: WalkSessionFlag) {
+        switch flag {
+        case .suspectedVehicle:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "短窗速度连续 3 秒超过 6 m/s（约 21 km/h）判为乘车；车停着的部分算停留。",
+                impact: "这段不计距离、速度记 0、时间留在时长里。距离、平均移动速度、速度分区都不包含它，定位丢失之外的时长能对上。",
+                fix: "觉得距离不对就在编辑里改距离；偏差大就删除后重录。"
+            )
+        case .poorAccuracy:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "精度超过 40 米的定位时段占比达到 30%。",
+                impact: "路线可能失真，距离可能偏小或偏大。",
+                fix: "开阔路线重录一次更准；也可以删除后手动补录距离。"
+            )
+        case .autoStopped:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "结尾连续静止 20 分钟以上被裁掉，或全程无位移、超过 3 小时自动结束。",
+                impact: "结束时间取最后一次确认位移的时间，时长按这个算。",
+                fix: "时长不对就删除后重新补录。"
+            )
+        case .recovered:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "上次记录没有正常结束（比如 App 被杀或没电），这次打开时恢复出来的。",
+                impact: "结尾时间可能不准。",
+                fix: "时长不对就删除后重新补录。"
+            )
+        case .estimatedDistance:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "补录时没填距离，按时长 × 这只狗其他记录的中位速度估出（没有记录时按 1.2 m/s）。",
+                impact: "距离是估的，粗估消耗跟着偏。",
+                fix: "在编辑里填上实际距离。"
+            )
+        case .manuallyEdited:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "开始时间、备注或距离被手动改过。",
+                impact: "距离和分析都用改后的值，原始距离保留；时长锁住不能改，分区和路线才对得上。",
+                fix: "要改其他字段，删除后重新记录。"
+            )
+        case .mergedDuplicate:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "导入时发现同时段还有手机定位或补录记录，重叠达到 60% 的并进了这条。",
+                impact: "两条记录并成一条；被并那条的来源和距离记在这条记录的备注行。",
+                fix: "刚导入的可以点自动导入提示条上的「撤销」拆回；更早的只能删除后重录。"
+            )
+        case .noRoute:
+            self = WalkFlagExplanation(
+                title: flag.label,
+                basis: "健康里没有同步到这条训练的路线，多半是手表开练前没定位上。",
+                impact: "没有路线图形和速度分区，距离直接用手表记的值。",
+                fix: "下次开练前在表上等 GPS 定位成功再开始；这条可以删除后手动补录。"
+            )
+        }
+    }
+}
+
+/// 标记解释弹层（§11.2）
+struct WalkFlagExplanationSheet: View {
+    let explanation: WalkFlagExplanation
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(explanation.title)
+                    .font(.headline)
+                explanationRow("判定依据", explanation.basis)
+                explanationRow("影响哪些数字", explanation.impact)
+                explanationRow("怎么修正", explanation.fix)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(AppTheme.pageBackground)
+    }
+
+    private func explanationRow(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.subheadline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 }
 

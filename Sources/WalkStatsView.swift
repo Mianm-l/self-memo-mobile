@@ -85,6 +85,17 @@ struct WalkStatsView: View {
                 }
                 .pickerStyle(.segmented)
 
+                if let batch = store.deletedWalksPendingUndo {
+                    WalkUndoDeleteBanner(
+                        count: batch.drafts.count,
+                        onUndo: {
+                            store.undoWalkDelete()
+                            loadRoutes()
+                        },
+                        onDismiss: { store.dismissWalkUndo() }
+                    )
+                }
+
                 if period == .day {
                     daySummaryCard
                     dayRecordsCard
@@ -108,7 +119,8 @@ struct WalkStatsView: View {
                 store: store,
                 sessionID: target.id,
                 weightKg: effectiveWeightKg,
-                walkCoefficient: WalkEnergyBalance.priorWalkCoefficient
+                walkCoefficient: calorieFactors.coefficient,
+                walkCoefficientStd: calorieFactors.coefficientStd
             )
         }
         .onReceive(WalkHomeClock.timer) { now in
@@ -173,6 +185,33 @@ struct WalkStatsView: View {
     private var effectiveWeightKg: Double {
         guard let pet = store.activePet else { return 0 }
         return store.weightAnalysis(for: pet).effective.value
+    }
+
+    /// 粗估消耗用的遛狗系数区间（§7.1 v3.4）：狗且已校准用后验，其余用先验
+    private var calorieFactors: (coefficient: Double, coefficientStd: Double) {
+        guard let pet = store.activePet, pet.species == .dog else {
+            return (WalkEnergyBalance.priorWalkCoefficient, WalkEnergyBalance.priorCStd)
+        }
+        let weightAnalysis = store.weightAnalysis(for: pet)
+        let factors = Dictionary(
+            weightAnalysis.readings.map { ($0.entry.id, $0.factor) },
+            uniquingKeysWith: { current, _ in current }
+        )
+        let analysis = WalkEnergyBalanceAnalyzer.analyze(
+            sessions: store.walkSessions(for: pet.id),
+            restDayMarks: store.restDayMarks.filter { $0.petID == pet.id },
+            feedingLogs: store.logs.filter { $0.petID == pet.id },
+            weightEntries: weightAnalysis.readings.map(\.entry),
+            weightFactors: factors,
+            pet: pet,
+            now: clockNow
+        )
+        return WalkEnergyBalance.displayFactors(analysis)
+    }
+
+    /// 粗估文案里的主语：「狗 ≈ 6–8 kcal」
+    private var subjectLabel: String {
+        store.activePet?.species.shortLabel ?? "狗"
     }
 
     /// 环比文本：上期有数据才显示
@@ -257,11 +296,23 @@ struct WalkStatsView: View {
                 gridTile("中高强度", WalkFormat.duration(intensity))
                 gridTile("峰值速度", peak > 0 ? String(format: "%.2f m/s", peak) : "—")
             }
-            let kcal = sessions.reduce(0) { $0 + $1.effectiveDistanceM / 1000 * WalkEnergyBalance.priorWalkCoefficient * effectiveWeightKg }
-            if kcal > 0 {
-                Text("粗估消耗 ≈ \(Int(kcal.rounded())) kcal（距离 × 遛狗系数 × 体重，误差可能在 10% 以上）")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            // 粗估消耗带主语和区间（§7.1 v3.4），当日距离求和后套同一套系数
+            let dayDistance = sessions.reduce(0) { $0 + $1.effectiveDistanceM }
+            if dayDistance > 0 {
+                if let range = WalkEnergyBalance.walkKcalRange(
+                    distanceM: dayDistance,
+                    weightKg: effectiveWeightKg,
+                    coefficient: calorieFactors.coefficient,
+                    coefficientStd: calorieFactors.coefficientStd
+                ) {
+                    Text("\(subjectLabel) ≈ \(WalkEnergyBalance.walkKcalText(range: range)) · 粗估，不计入热量环")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("补上体重后可估算消耗")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
             if today?.status == .restDay {
                 Text("已标记这天没遛")
@@ -593,9 +644,7 @@ struct WalkStatsView: View {
         let targets: [WalkSession] = (applyToGroup && session.groupID != nil)
             ? store.walkSessions.filter { $0.groupID == session.groupID }
             : [session]
-        for target in targets {
-            store.deleteWalkSession(id: target.id)
-        }
+        store.deleteWalkSessionsPendingUndo(ids: targets.map(\.id))
         swipedRowID = nil
         loadRoutes()
     }

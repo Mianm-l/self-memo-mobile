@@ -279,6 +279,13 @@ struct WalkSessionDraft {
     var route: WalkRoute?
 }
 
+/// 一批已删除、5 秒内可撤销的遛狗记录（§11.2）。记录和路线留底，忽略掉的健康训练编号也记下，撤销时一并还原
+struct WalkDeletedBatch: Identifiable {
+    let id = UUID()
+    var drafts: [WalkSessionDraft]
+    var dismissedWorkoutUUIDs: [UUID]
+}
+
 /// 「这天没遛」标记：把一个没有记录的日子确认为 0
 struct RestDayMark: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
