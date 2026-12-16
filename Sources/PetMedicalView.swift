@@ -377,7 +377,7 @@ struct PetMedicalView: View {
     /// 3) 扫描/导入报告为唯一主按钮，其余录入与导出收拢为次按钮和菜单。
     private func healthHeroCard(for pet: PetProfile) -> some View {
         let trackedSnapshots = medicalStore.trackedIndicatorSnapshots(for: pet)
-        let abnormalHighlights = medicalStore.recentHighlightedIndicators(for: pet.id, limit: 6)
+        let abnormalHighlights = medicalStore.recentHighlightedIndicators(for: pet, limit: 6)
         let activeMeds = medicalStore.activeMedications(for: pet.id)
         let upcomingReminders = medicalStore.upcomingRemindersSummary(for: pet.id)
 
@@ -631,7 +631,7 @@ struct PetMedicalView: View {
                         Image(systemName: "plus.circle.fill")
                             .font(.caption)
                             .foregroundStyle(Self.cobaltBlue)
-                        Text("添加常驻关注指标（如 TT4、CREA、ALT 等）")
+                        Text("添加本宠常驻关注指标（如 TT4、CREA、ALT 等）")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

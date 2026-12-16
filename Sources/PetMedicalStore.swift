@@ -1244,15 +1244,41 @@ final class PetMedicalStore: ObservableObject {
         }
     }
 
-    /// 最近一次带异常指标或关键结果的检测摘要（供宠物健康摘要卡展示）
-    func recentHighlightedIndicators(for petID: UUID, limit: Int = 6) -> [(report: MedicalReport, item: LabIndicatorItem)] {
+    /// 最近一次异常且「该宠物已关注」的指标摘要（供宠物健康摘要卡展示）。
+    /// 关注关系按宠物隔离，绝不读取其他宠物的关注列表；未关注任何指标时返回空。
+    func recentHighlightedIndicators(for pet: PetProfile, limit: Int = 6) -> [(report: MedicalReport, item: LabIndicatorItem)] {
+        let trackedEntries: [(key: String, specimenKey: String?)] = pet.trackedIndicatorCodes.compactMap { raw -> (key: String, specimenKey: String?)? in
+            let parsed = Self.parseTrackedIndicatorEntry(raw)
+            let key = parsed.canonicalKey
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            guard !key.isEmpty else { return nil }
+            let specKey = parsed.specimenLabel.map { Self.normalizedSpecimen(sampleType: $0).key }
+            return (key, specKey)
+        }
+        guard !trackedEntries.isEmpty else { return [] }
+
         var collected: [(report: MedicalReport, item: LabIndicatorItem)] = []
         var seenCodes = Set<String>()
-        for report in reports(for: petID) {
+        for report in reports(for: pet.id) {
             let spec = Self.normalizedSpecimen(for: report)
             for item in report.abnormalLabItems {
                 let key = Self.resolvedIndicatorCanonicalKey(for: item)
-                let dedupKey = "\(key.lowercased())::\(spec.key)"
+                let lowerKey = key.lowercased()
+                let lowerCode = item.code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let lowerName = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let isTrackedByThisPet = trackedEntries.contains { entry in
+                    let keyMatches = entry.key == lowerKey
+                        || (!lowerCode.isEmpty && entry.key == lowerCode)
+                        || (!lowerName.isEmpty && entry.key == lowerName)
+                    guard keyMatches else { return false }
+                    if let trackedSpec = entry.specimenKey {
+                        return trackedSpec == spec.key
+                    }
+                    return true
+                }
+                guard isTrackedByThisPet else { continue }
+                let dedupKey = "\(lowerKey)::\(spec.key)"
                 if seenCodes.insert(dedupKey).inserted {
                     collected.append((report, item))
                     if collected.count >= limit {
