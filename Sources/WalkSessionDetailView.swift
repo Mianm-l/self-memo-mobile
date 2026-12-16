@@ -276,8 +276,9 @@ struct WalkSessionDetailView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
-            numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
-            numberTile("时长", WalkFormat.duration(session.durationSeconds()))
+                numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
+                numberTile("时长", WalkFormat.duration(session.durationSeconds()))
+            }
         }
     }
 
@@ -288,7 +289,6 @@ struct WalkSessionDetailView: View {
         case .appleWatch: return "这条手表训练没同步到路线（多半没定位上），距离用手表记的值。"
         case .tracked: return "这条记录没有速度分区和路线。"
         }
-    }
     }
 
     private func flagsCard(_ session: WalkSession) -> some View {
