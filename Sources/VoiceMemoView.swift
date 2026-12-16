@@ -54,7 +54,12 @@ struct VoiceMemoView: View {
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("语音备忘")
-            .searchable(text: $searchText, prompt: "搜索标题、说话人、要点或原文")
+            // 固定放在导航栏下方：iOS 26 的 .searchable 默认会把搜索框画成贴底的悬浮气泡，和自绘标签栏叠成两层
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索标题、说话人、要点或原文"
+            )
             .navigationDestination(for: UUID.self) { memoID in
                 VoiceMemoDetailView(store: store, memoID: memoID)
             }

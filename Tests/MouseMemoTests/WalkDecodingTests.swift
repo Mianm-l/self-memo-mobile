@@ -1,0 +1,181 @@
+import XCTest
+@testable import MouseMemo
+
+/// 遛狗相关的备份解码：当前格式、旧版没有这些字段的格式、里面混着坏记录的格式都要能读。
+/// 样例是冻结在用例里的虚构数据
+final class WalkDecodingTests: XCTestCase {
+
+    private var isoDecoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    private func decode(_ json: String) throws -> PetFeedingBackupPayload {
+        try isoDecoder.decode(PetFeedingBackupPayload.self, from: Data(json.utf8))
+    }
+
+    private func iso(_ text: String) -> Date? {
+        ISO8601DateFormatter().date(from: text)
+    }
+
+    /// 当前格式：一条完好的手表记录、一条缺编号的坏记录、一条来源和标记里有不认识值的记录
+    private static let currentBackup = """
+    {
+      "formatVersion": 1,
+      "exportedAt": "2026-06-10T08:00:00Z",
+      "pets": [],
+      "foods": [],
+      "logs": [],
+      "walkSessions": [
+        {
+          "id": "10000000-0000-4000-8000-000000000011",
+          "petID": "10000000-0000-4000-8000-000000000001",
+          "startedAt": "2026-06-09T08:10:00Z",
+          "dayKey": "2026-06-09",
+          "endedAt": "2026-06-09T08:42:00Z",
+          "distanceM": 1620,
+          "movingSeconds": 1680,
+          "stopSeconds": 240,
+          "stopCount": 2,
+          "speedHistogram": [0, 120, 300, 0, 0, 0, 60],
+          "speedByMinute": [1.2, 1.3, 0],
+          "vehicleMinutes": [],
+          "excludedDistanceM": 0,
+          "source": "appleWatch",
+          "healthWorkoutUUID": "20000000-0000-4000-8000-000000000001",
+          "flags": ["suspectedVehicle", "someFutureFlag"],
+          "note": "去了公园",
+          "createdAt": "2026-06-09T08:42:10Z"
+        },
+        {
+          "petID": "10000000-0000-4000-8000-000000000001",
+          "startedAt": "2026-06-09T09:00:00Z"
+        },
+        "不是一条记录",
+        {
+          "id": "10000000-0000-4000-8000-000000000013",
+          "petID": "10000000-0000-4000-8000-000000000001",
+          "startedAt": "2026-06-09T20:00:00Z",
+          "distanceM": "abc",
+          "stopCount": 1e300,
+          "source": "gpsCollar",
+          "flags": ["poorAccuracy", "anotherFutureFlag"],
+          "speedHistogram": [2, 3]
+        }
+      ],
+      "restDayMarks": [
+        {"id": "10000000-0000-4000-8000-000000000019", "petID": "10000000-0000-4000-8000-000000000001", "dayKey": "2026-06-08", "note": "下雨"},
+        {"dayKey": "2026-06-07"}
+      ],
+      "dismissedHealthWorkoutIDs": ["not-a-uuid", "20000000-0000-4000-8000-000000000002"],
+      "walkRoutes": [
+        {"sessionID": "10000000-0000-4000-8000-000000000011", "route": {"latitude": [31.2, 31.2001], "longitude": [121.4, 121.4001], "secondOffsets": [0, 60], "breaks": [1]}}
+      ]
+    }
+    """
+
+    /// 坏的那一条被跳过，其余照常；不认识的值按约定处理，不拖垮整份备份
+    func testCurrentBackupSkipsBrokenSessionsAndToleratesUnknownValues() throws {
+        let payload = try decode(Self.currentBackup)
+
+        let sessions = try XCTUnwrap(payload.walkSessions)
+        XCTAssertEqual(sessions.count, 2)
+
+        let watch = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000011" })
+        XCTAssertEqual(watch.source, .appleWatch)
+        XCTAssertEqual(watch.dayKey, "2026-06-09")
+        XCTAssertEqual(watch.distanceM, 1620, accuracy: 0.001)
+        XCTAssertEqual(watch.stopCount, 2)
+        XCTAssertEqual(watch.speedHistogram, [0, 120, 300, 0, 0, 0, 60])
+        XCTAssertEqual(watch.lowSpeedSeconds, 420, accuracy: 0.001)
+        XCTAssertEqual(watch.moderatePlusSeconds, 60, accuracy: 0.001)
+        // 标记里不认识的值丢掉
+        XCTAssertEqual(watch.flags, [.suspectedVehicle])
+        XCTAssertNil(watch.manualDistanceM)
+        XCTAssertEqual(watch.healthWorkoutUUID, UUID(uuidString: "20000000-0000-4000-8000-000000000001"))
+        let expectedStart = try XCTUnwrap(iso("2026-06-09T08:10:00Z"))
+        XCTAssertEqual(watch.startedAt.timeIntervalSince(expectedStart), 0, accuracy: 1)
+
+        let odd = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000013" })
+        // 不认识的来源按补录
+        XCTAssertEqual(odd.source, .manual)
+        XCTAssertEqual(odd.flags, [.poorAccuracy])
+        // 类型不对或超出范围的数值给 0，缺的字符串给空
+        XCTAssertEqual(odd.distanceM, 0)
+        XCTAssertEqual(odd.stopCount, 0)
+        XCTAssertEqual(odd.speedHistogram, [2, 3])
+        XCTAssertEqual(odd.dayKey, "")
+        XCTAssertNil(odd.endedAt)
+
+        let marks = try XCTUnwrap(payload.restDayMarks)
+        XCTAssertEqual(marks.count, 1)
+        XCTAssertEqual(marks.first?.note, "下雨")
+        XCTAssertEqual(payload.dismissedHealthWorkoutIDs?.count, 1)
+        XCTAssertEqual(payload.dismissedHealthWorkoutIDs?.first, UUID(uuidString: "20000000-0000-4000-8000-000000000002"))
+        let routes = try XCTUnwrap(payload.walkRoutes)
+        XCTAssertEqual(routes.count, 1)
+        XCTAssertEqual(routes.first?.route.latitude, [31.2, 31.2001])
+        XCTAssertEqual(routes.first?.route.secondOffsets, [0, 60])
+        XCTAssertEqual(routes.first?.route.breaks, [1])
+    }
+
+    /// 没有断点字段的旧路线照常能读
+    func testRouteWithoutBreaksField() throws {
+        let route = try JSONDecoder().decode(WalkRoute.self, from: Data(#"{"latitude":[31.2,31.3],"longitude":[121.4,121.5],"secondOffsets":[0,30]}"#.utf8))
+        XCTAssertEqual(route.pointCount, 2)
+        XCTAssertEqual(route.breaks, [])
+    }
+
+    /// 旧版备份没有遛狗相关的字段：解出来都是 nil，别的照常
+    func testLegacyBackupWithoutWalkFields() throws {
+        let payload = try decode("""
+        {"formatVersion":1,"exportedAt":"2026-06-10T08:00:00Z","pets":[],"foods":[],"logs":[]}
+        """)
+        XCTAssertNil(payload.walkSessions)
+        XCTAssertNil(payload.restDayMarks)
+        XCTAssertNil(payload.dismissedHealthWorkoutIDs)
+        XCTAssertNil(payload.walkRoutes)
+        XCTAssertNil(payload.weightLogs)
+    }
+
+    /// 原有字段仍然是严格解码：缺了关键字段的文件照样判为无法识别
+    func testMalformedBackupStillFails() {
+        XCTAssertThrowsError(try decode("{\"formatVersion\":1}"))
+        XCTAssertThrowsError(try decode("{\"formatVersion\":\"x\",\"exportedAt\":\"2026-06-10T08:00:00Z\",\"pets\":[],\"foods\":[],\"logs\":[]}"))
+    }
+
+    /// 编码后再解码，记录、标记和路线不变
+    func testRoundTrip() throws {
+        let first = try decode(Self.currentBackup)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let second = try isoDecoder.decode(PetFeedingBackupPayload.self, from: encoder.encode(first))
+        XCTAssertEqual(first.walkSessions, second.walkSessions)
+        XCTAssertEqual(first.restDayMarks, second.restDayMarks)
+        XCTAssertEqual(first.dismissedHealthWorkoutIDs, second.dismissedHealthWorkoutIDs)
+        XCTAssertEqual(first.walkRoutes, second.walkRoutes)
+    }
+
+    /// 派生值：手动改过的距离优先，中高强度只数 1.5 m/s 以上的格子
+    func testDerivedValues() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var session = WalkSession(
+            petID: UUID(),
+            startedAt: now,
+            dayKey: "2026-06-09",
+            endedAt: nil,
+            distanceM: 1000,
+            speedHistogram: [0, 100, 100, 100, 100, 100, 60, 0, 0, 0, 0, 0, 30],
+            source: .tracked
+        )
+        XCTAssertEqual(session.effectiveDistanceM, 1000, accuracy: 0.001)
+        XCTAssertEqual(session.moderatePlusSeconds, 90, accuracy: 0.001)
+        XCTAssertEqual(session.lowSpeedSeconds, 500, accuracy: 0.001)
+        XCTAssertEqual(session.durationSeconds(now: now.addingTimeInterval(600)), 600, accuracy: 0.001)
+        XCTAssertTrue(session.hasSpeedZones)
+
+        session.manualDistanceM = 1200
+        XCTAssertEqual(session.effectiveDistanceM, 1200, accuracy: 0.001)
+    }
+}

@@ -5,6 +5,8 @@ struct SettingsView: View {
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
     @ObservedObject var voiceMemoStore: VoiceMemoStore
+    @ObservedObject var walkImporter: HealthWorkoutImporter
+    @ObservedObject var walkTracking: WalkTrackingManager
 
     @State private var showingGlobalExport = false
     @State private var showingGlobalImport = false
@@ -13,6 +15,8 @@ struct SettingsView: View {
     @State private var showingFeedingPDFExport = false
     @State private var showingSlicePicker = false
     @State private var showingModelSettings = false
+    @State private var showingWalkProbe = false
+    @State private var showingWatchSettings = false
     @State private var dismissedUnreadableNotices = false
 
     var body: some View {
@@ -80,6 +84,24 @@ struct SettingsView: View {
                     }
                 }
 
+                // 遛狗方案阶段 0：只验证侧载后能不能读 Apple 健康里的训练和路线
+                Section("遛狗") {
+                    entryRow("设置手表", icon: "applewatch") {
+                        showingWatchSettings = true
+                    }
+                    // 手机定位诊断：正在记没有、有没有报错，排查定位不准时看
+                    HStack {
+                        Text("手机定位")
+                        Spacer()
+                        Text(walkTrackingDiagnostic)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    entryRow("手表读取验证（阶段 0）", icon: "figure.walk") {
+                        showingWalkProbe = true
+                    }
+                }
+
                 Section("模型与云端") {
                     entryRow("云端模型设置（识图 / 语音共用）", icon: "sparkles") {
                         showingModelSettings = true
@@ -117,11 +139,30 @@ struct SettingsView: View {
         .sheet(isPresented: $showingModelSettings) {
             FoodVisionSettingsSheet()
         }
+        .sheet(isPresented: $showingWatchSettings) {
+            WatchSettingsSheet(store: feedingStore, importer: walkImporter)
+        }
+        .sheet(isPresented: $showingWalkProbe) {
+            WalkHealthKitProbeView()
+        }
+    }
+
+    /// 手机定位的诊断文本
+    private var walkTrackingDiagnostic: String {
+        var text: String
+        switch walkTracking.state {
+        case .idle: text = "未在记录"
+        case .locating: text = "等定位中"
+        case .tracking: text = "记录中"
+        }
+        if let error = walkTracking.lastError {
+            text += " · \(error)"
+        }
+        return text
     }
 
     private func entryRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
+        Button(action: action) {            HStack {
                 Label(title, systemImage: icon)
                     .foregroundStyle(.primary)
                 Spacer()

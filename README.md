@@ -1,15 +1,16 @@
 # self-memo-mobile(随手备忘)
 
-只装在自己 iPhone 上的原生工具 App。App 有 5 个页签:**今日待办**、**宠物进食**、**宠物病史**、**语音备忘**和**设置**,另带桌面小组件、锁屏小组件和锁屏实时活动。
+只装在自己 iPhone 上的原生工具 App。App 有 6 个页签:**今日待办**、**宠物进食**、**遛狗**、**宠物病史**、**语音备忘**和**设置**,另带桌面小组件、锁屏小组件和锁屏实时活动。
 
 数据全部存在本机。默认不联网,只有在设置里主动配置并启用大模型接口后,才会把照片或音频发给所配的云端服务。
 
 | 项 | 内容 |
 |---|---|
-| 技术栈 | Swift + SwiftUI;WidgetKit、ActivityKit、AppIntents、EventKit、Vision、Speech |
+| 技术栈 | Swift + SwiftUI;WidgetKit、ActivityKit、AppIntents、EventKit、Vision、Speech、CoreLocation、HealthKit |
 | 工程 | XcodeGen(`project.yml`),生成的 `MouseMemo.xcodeproj` 不入库。共三个 target:主 App `MouseMemo`、小组件扩展 `MemoWidget`、单元测试 `MouseMemoTests` |
 | 三方依赖 | 只有 `sherpa-onnx`(SPM,端侧语音识别)。模型在 App 里按需下载,不占安装包 |
 | 最低系统 | iOS 17.0(可配置小组件依赖 iOS 17 的 AppIntents) |
+| 数据 | 进食、病史、语音备忘、遛狗都存本机(App 共享容器里的 JSON + 路线/附件/音频文件),可在设置页全量导出/导入;待办来自系统提醒事项,App 不落盘 |
 | 发布 | 在 `testflight` 分支开发;推 `testflight-*` tag,由 GitHub Actions 签名并上传 TestFlight |
 
 ---
@@ -54,7 +55,7 @@
   - 导出进食报告 PDF。
 - **小组件**:展示当日进度,支持快捷记一笔。
 
-### 宠物病史(第 3 页签)
+### 宠物病史(第 4 页签)
 
 - 就诊记录:体检、用药、疫苗驱虫等,附检测报告。
 - 报告可以拍照或导入 PDF。用本地文字识别解析化验指标,再逐项校对。
@@ -62,7 +63,25 @@
 - 药品包装识别。
 - 导出病史报告 PDF。
 
-### 语音备忘(第 4 页签)
+### 遛狗(第 3 页签)
+
+三种来源一视同仁:
+
+- **Apple Watch 自动导入(主)**:给狗戴的表录「户外步行」,回家连上手机后 App 从 Apple 健康读训练和路线
+  (HealthKit 只读,只申请「体能训练」和「锻炼路线」),满足条件的自动导入并可撤销;和手机或补录记录
+  时间重叠达 60% 自动合并,不满足条件的进候选行等人点。**手表导入依赖 TestFlight 包**——AltStore 免费签名
+  带不上 HealthKit entitlement,读健康必报错(装在 testflight 分支发的包没有这个问题)。
+- **手机定位(次)**:点「开始遛狗」记录,只申请「使用期间」权限,后台持续定位靠 `location` 后台模式;
+  20 分钟无位移自动结束,每 30 秒存检查点崩溃可恢复。
+- **手动补录(兜底)**。
+
+定位样本经聚合器算成距离、停留、速度分区(静止/低速/中速/高速)和抽稀路线,车速段(>21 km/h)不计距离
+但留在时长里,路线画虚线。按天看记录与逐分钟速度曲线,统计页看日/周/月、轨迹重叠单图;「没遛」标记区分
+没记录和确实没遛;和这只狗自己的基线比,给出活动下降、强度下降、活动和进食同减等非诊断性提示;
+能量结余卡以 MER 为锚估算,带个体校准;用药上下文只并列陈述近期开始/停用的药。
+设置页可绑定手表(哪块表、戴在哪只狗身上)、测试读取、管理忽略过的训练。
+
+### 语音备忘(第 5 页签)
 
 默认纯本地离线,也可以选择复用云端模型。
 
@@ -83,7 +102,7 @@
   - 提取要点和行动项。
 - **导入与分享**:可以导入外部音频,结果可以复制为 Markdown 分享。
 
-### 设置(第 5 页签)
+### 设置(第 6 页签)
 
 - **全量导出 / 导入**:在「设置 → 数据与备份」里。
   - 导出:把进食、病史、语音 3 个模块打成一个 `.zip`,按模块分目录。
@@ -166,12 +185,13 @@ self-memo-mobile/
 ├── project.yml                        # XcodeGen:主 App、MemoWidget 扩展(含两个 target 共用的文件清单)、单元测试;Test 配置是测试版
 ├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
-│   ├── MouseMemoApp.swift             # 入口:5 个页签,外部文件和 URL 的分发
+│   ├── MouseMemoApp.swift             # 入口:6 个页签、自绘 6 项底部标签栏(绕开系统 5 页签上限)与外部文件/URL 分发
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView / ToggleLiveActivityIntent   # 今日待办、实时活动、快捷指令
 │   ├── PetFeeding* / Feeding* / Food* / NutritionLabelOCR / PetWeight*   # 宠物进食:档案、记录、识图、体重、建议、报告 PDF
 │   ├── PetMedical* / Medical* / LabTrend* / ReportScanner* / MedicineBoxOCR   # 宠物病史:病历、报告扫描识别、趋势、PDF
+│   ├── Walk* / HealthWorkoutImporter  # 遛狗:手表导入、手机定位、聚合器、分析器、页签界面、阶段 0 验证页
 │   ├── Voice*                         # 语音备忘:录音、增强、端侧/云端转写、说话人、纪要
-│   ├── FoodVisionSettings*            # 云端模型配置(识图与语音共用)
+│   ├── FoodVisionSettings* / ClaudeMessagesClient   # 云端模型配置(识图与语音共用)与 Claude Messages API
 │   ├── GlobalDataExport / GlobalDataImport / SettingsView     # 全量导出导入,设置页
 │   ├── TransparentBackgroundStore / SlicePickerView           # 小组件透明背景
 │   └── DataFileRecovery.swift         # 数据文件保护:损坏留档、保存失败记录、导入快照(两个 target 共用)
@@ -181,6 +201,7 @@ self-memo-mobile/
 │   ├── MemoLiveActivity.swift         # 实时活动与灵动岛
 │   └── PetFeedingWidget* / FeedingWidgetIntents   # 进食小组件与快捷记录
 ├── Tests/MouseMemoTests/              # 单元测试,在 iPhone 模拟器上的 App 里运行
+├── tools/walk-harness/                # 遛狗聚合器的 Node 测试台与验收用例(不编进 App)
 ├── Resources/Assets.xcassets/         # 图标:正式版 AppIcon,测试版 AppIcon-Test
 └── .github/workflows/
     ├── testflight.yml                 # 签名并上传 TestFlight:推 testflight-* tag 触发

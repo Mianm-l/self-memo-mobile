@@ -711,6 +711,8 @@ struct MedicationEntry: Identifiable, Codable, Equatable, Hashable {
     var startDate: Date
     var durationDays: Int?
     var isOngoing: Bool
+    /// 关掉「用药中」时记下的停药日期；重新打开则清空（遛狗页签的用药时间线用它）
+    var stoppedAt: Date?
     var note: String
     var rawOCRText: String
 
@@ -725,6 +727,7 @@ struct MedicationEntry: Identifiable, Codable, Equatable, Hashable {
         startDate: Date = Date(),
         durationDays: Int? = nil,
         isOngoing: Bool = true,
+        stoppedAt: Date? = nil,
         note: String = "",
         rawOCRText: String = ""
     ) {
@@ -738,6 +741,7 @@ struct MedicationEntry: Identifiable, Codable, Equatable, Hashable {
         self.startDate = startDate
         self.durationDays = durationDays
         self.isOngoing = isOngoing
+        self.stoppedAt = stoppedAt
         self.note = note
         self.rawOCRText = rawOCRText
     }
@@ -754,6 +758,7 @@ struct MedicationEntry: Identifiable, Codable, Equatable, Hashable {
         startDate = try container.decodeIfPresent(Date.self, forKey: .startDate) ?? Date()
         durationDays = try container.decodeIfPresent(Int.self, forKey: .durationDays)
         isOngoing = try container.decodeIfPresent(Bool.self, forKey: .isOngoing) ?? true
+        stoppedAt = try container.decodeIfPresent(Date.self, forKey: .stoppedAt)
         note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
         rawOCRText = try container.decodeIfPresent(String.self, forKey: .rawOCRText) ?? ""
     }

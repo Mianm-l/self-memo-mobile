@@ -1,0 +1,304 @@
+import Foundation
+
+// MARK: - 记录方式与标记
+
+/// 一次遛狗记录是怎么来的
+enum WalkSource: String, Codable {
+    case appleWatch   // 从健康 App 导入的手表训练
+    case tracked      // 手机定位记录
+    case manual       // 手动补录
+
+    /// 不认识的值按补录处理：以后新增了来源，旧版 App 读到也不至于把整份文件解不开
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = WalkSource(rawValue: raw) ?? .manual
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// 会话上的标记
+enum WalkSessionFlag: String, Codable {
+    case suspectedVehicle   // 有乘车路段，这段不加距离、速度记 0，时间留在时长里
+    case poorAccuracy       // 定位信号差的时段占比高，距离可能偏小
+    case autoStopped        // 无位移或超时自动结束，或导入时裁掉了结尾的静止
+    case recovered          // 上次没有正常结束，恢复出来的
+    case estimatedDistance  // 手动补录未填距离，按时长估算
+    case manuallyEdited     // 手表或手机记的记录被手动改过开始时间、备注或距离
+    case mergedDuplicate    // 导入时合并了同时段的手机或补录记录
+
+    /// 界面和导出里用的名字
+    var label: String {
+        switch self {
+        case .suspectedVehicle: return "含乘车路段"
+        case .poorAccuracy: return "信号差"
+        case .autoStopped: return "自动结束"
+        case .recovered: return "恢复的记录"
+        case .estimatedDistance: return "距离为估算"
+        case .manuallyEdited: return "已手动修改"
+        case .mergedDuplicate: return "已合并重复记录"
+        }
+    }
+}
+
+extension WalkSource {
+    /// 界面和导出里用的名字
+    var label: String {
+        switch self {
+        case .appleWatch: return "手表"
+        case .tracked: return "手机"
+        case .manual: return "补录"
+        }
+    }
+}
+
+/// 一次遛狗的聚合记录。只存汇总值，路线另存文件
+struct WalkSession: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var petID: UUID
+    var startedAt: Date
+    /// 会话所属的自然日，创建时就记下，和进食记录同口径；不事后按 startedAt 推算
+    var dayKey: String
+    /// 进行中为 nil
+    var endedAt: Date?
+    var distanceM: Double
+    var movingSeconds: TimeInterval
+    var stopSeconds: TimeInterval
+    var stopCount: Int
+    /// 速度直方图：0.25 m/s 一格，下标是速度 ÷ 0.25 m/s，值是落在这格的秒数。只有移动时段计入
+    var speedHistogram: [Int]
+    /// 逐分钟的平均移动速度（m/s），停留和乘车路段的分钟为 0；保留一位小数
+    var speedByMinute: [Double]
+    /// speedByMinute 里属于乘车路段的下标
+    var vehicleMinutes: [Int]
+    var excludedDistanceM: Double
+    var source: WalkSource
+    /// 来自 Apple Watch 时记下健康里的训练编号，用来去重
+    var healthWorkoutUUID: UUID?
+    var flags: [WalkSessionFlag]
+    /// 「同时遛了另一只狗」复制出来的一组记录共用同一个 id，独立记录为 nil
+    var groupID: UUID?
+    var note: String
+    /// 手动修正过的距离；为 nil 时用 distanceM。显示和分析都用它
+    var manualDistanceM: Double?
+    /// 导入时合并掉的那条记录的来源和距离
+    var mergedSource: WalkSource?
+    var mergedDistanceM: Double?
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        petID: UUID,
+        startedAt: Date,
+        dayKey: String,
+        endedAt: Date? = nil,
+        distanceM: Double = 0,
+        movingSeconds: TimeInterval = 0,
+        stopSeconds: TimeInterval = 0,
+        stopCount: Int = 0,
+        speedHistogram: [Int] = [],
+        speedByMinute: [Double] = [],
+        vehicleMinutes: [Int] = [],
+        excludedDistanceM: Double = 0,
+        source: WalkSource,
+        healthWorkoutUUID: UUID? = nil,
+        flags: [WalkSessionFlag] = [],
+        groupID: UUID? = nil,
+        note: String = "",
+        manualDistanceM: Double? = nil,
+        mergedSource: WalkSource? = nil,
+        mergedDistanceM: Double? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.petID = petID
+        self.startedAt = startedAt
+        self.dayKey = dayKey
+        self.endedAt = endedAt
+        self.distanceM = distanceM
+        self.movingSeconds = movingSeconds
+        self.stopSeconds = stopSeconds
+        self.stopCount = stopCount
+        self.speedHistogram = speedHistogram
+        self.speedByMinute = speedByMinute
+        self.vehicleMinutes = vehicleMinutes
+        self.excludedDistanceM = excludedDistanceM
+        self.source = source
+        self.healthWorkoutUUID = healthWorkoutUUID
+        self.flags = flags
+        self.groupID = groupID
+        self.note = note
+        self.manualDistanceM = manualDistanceM
+        self.mergedSource = mergedSource
+        self.mergedDistanceM = mergedDistanceM
+        self.createdAt = createdAt
+    }
+
+    /// 显式写出来：合成的那份只能在 init(from:) 里引用，辅助函数的参数类型里要用就得自己声明
+    private enum CodingKeys: String, CodingKey {
+        case id, petID, startedAt, dayKey, endedAt
+        case distanceM, movingSeconds, stopSeconds, stopCount
+        case speedHistogram, speedByMinute, vehicleMinutes, excludedDistanceM
+        case source, healthWorkoutUUID, flags, groupID, note
+        case manualDistanceM, mergedSource, mergedDistanceM, createdAt
+    }
+
+    /// 有损解码：编号、宠物、开始时间缺了就算坏记录（由外面的数组跳过），其余字段缺了或类型不对都给默认值。
+    /// 标记里不认识的值丢掉，来源不认识按补录
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        petID = try container.decode(UUID.self, forKey: .petID)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        dayKey = Self.text(container, .dayKey)
+        endedAt = (try? container.decodeIfPresent(Date.self, forKey: .endedAt)) ?? nil
+        distanceM = Self.number(container, .distanceM)
+        movingSeconds = Self.number(container, .movingSeconds)
+        stopSeconds = Self.number(container, .stopSeconds)
+        stopCount = Self.wholeNumber(container, .stopCount)
+        speedHistogram = Self.numbers(container, .speedHistogram).map(Self.whole)
+        speedByMinute = Self.numbers(container, .speedByMinute)
+        vehicleMinutes = Self.numbers(container, .vehicleMinutes).map(Self.whole)
+        excludedDistanceM = Self.number(container, .excludedDistanceM)
+        source = (try? container.decodeIfPresent(WalkSource.self, forKey: .source)) ?? .manual
+        healthWorkoutUUID = (try? container.decodeIfPresent(UUID.self, forKey: .healthWorkoutUUID)) ?? nil
+        flags = Self.strings(container, .flags).compactMap { WalkSessionFlag(rawValue: $0) }
+        groupID = (try? container.decodeIfPresent(UUID.self, forKey: .groupID)) ?? nil
+        note = Self.text(container, .note)
+        manualDistanceM = (try? container.decodeIfPresent(Double.self, forKey: .manualDistanceM)) ?? nil
+        mergedSource = (try? container.decodeIfPresent(WalkSource.self, forKey: .mergedSource)) ?? nil
+        mergedDistanceM = (try? container.decodeIfPresent(Double.self, forKey: .mergedDistanceM)) ?? nil
+        createdAt = (try? container.decodeIfPresent(Date.self, forKey: .createdAt)) ?? startedAt
+    }
+
+    private static func text(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String {
+        (try? container.decodeIfPresent(String.self, forKey: key)) ?? ""
+    }
+
+    private static func number(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double {
+        let value = (try? container.decodeIfPresent(Double.self, forKey: key)) ?? 0
+        return value.isFinite ? value : 0
+    }
+
+    private static func wholeNumber(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Int {
+        whole(number(container, key))
+    }
+
+    /// 超出 Int 范围或不是有限值的记 0；直接 Int(1e300) 会崩
+    private static func whole(_ value: Double) -> Int {
+        guard value.isFinite else { return 0 }
+        return Int(exactly: value.rounded()) ?? 0
+    }
+
+    private static func numbers(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [Double] {
+        (try? container.decodeIfPresent([Double].self, forKey: key)) ?? []
+    }
+
+    private static func strings(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [String] {
+        (try? container.decodeIfPresent([String].self, forKey: key)) ?? []
+    }
+
+    // MARK: 派生值
+
+    /// 手动改过距离时用改过的值；日合计、基线、能量结余和统计页都用它
+    var effectiveDistanceM: Double {
+        manualDistanceM ?? distanceM
+    }
+
+    /// 会话时长：从开始到结束，停留和乘车路段的时间都在里面；进行中按现在算
+    func durationSeconds(now: Date = Date()) -> TimeInterval {
+        max(0, (endedAt ?? now).timeIntervalSince(startedAt))
+    }
+
+    /// 低速（0.3–1.5 m/s）的秒数：直方图下标 1 到 5
+    var lowSpeedSeconds: TimeInterval {
+        speedHistogram.prefix(6).dropFirst().reduce(0) { $0 + Double($1) }
+    }
+
+    /// 中高强度（中速加高速）的秒数：直方图下标 6 起
+    var moderatePlusSeconds: TimeInterval {
+        speedHistogram.dropFirst(6).reduce(0) { $0 + Double($1) }
+    }
+
+    /// 人工补录的记录没有速度分区和路线
+    var hasSpeedZones: Bool {
+        source != .manual
+    }
+}
+
+/// 抽稀后的路线，最多 60 个点，单独存成文件
+struct WalkRoute: Codable, Equatable {
+    var latitude: [Double]      // 保留 5 位小数，约 1 米
+    var longitude: [Double]
+    /// 相对会话开始时间的秒数
+    var secondOffsets: [Int]
+    /// 断点：这些下标的点不和前一个点连线（中间没有合格定位，或是乘车路段）。
+    /// 抽稀后长直线路段只留两端，时间差可以很大，所以断点要显式记，不能按时间间隔推
+    var breaks: [Int]
+
+    init(latitude: [Double], longitude: [Double], secondOffsets: [Int], breaks: [Int] = []) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.secondOffsets = secondOffsets
+        self.breaks = breaks
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        latitude = (try? container.decodeIfPresent([Double].self, forKey: .latitude)) ?? []
+        longitude = (try? container.decodeIfPresent([Double].self, forKey: .longitude)) ?? []
+        secondOffsets = (try? container.decodeIfPresent([Int].self, forKey: .secondOffsets)) ?? []
+        breaks = (try? container.decodeIfPresent([Int].self, forKey: .breaks)) ?? []
+    }
+
+    var pointCount: Int {
+        min(latitude.count, longitude.count)
+    }
+}
+
+/// 备份 JSON 里内联的一条路线；平时路线另存小文件，不进共享的数据文件
+struct WalkRouteRecord: Codable, Equatable {
+    var sessionID: UUID
+    var route: WalkRoute
+}
+
+/// 一条会话加上它的路线：导入器和跟踪器成批写入、撤销时放回都用它
+struct WalkSessionDraft {
+    var session: WalkSession
+    var route: WalkRoute?
+}
+
+/// 「这天没遛」标记：把一个没有记录的日子确认为 0
+struct RestDayMark: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var petID: UUID
+    /// 与进食记录同口径，由 PetFeedingStore.dayKey(for:) 生成
+    var dayKey: String
+    var note: String
+}
+
+// MARK: - 有损解码
+
+/// 逐个元素解码的数组：解不出来的那一个跳过，其余照常。
+/// 一条坏记录不能拖垮整份文件，否则进食数据会被整份留档后清空
+struct WalkLossyArray<Element: Decodable>: Decodable {
+    var elements: [Element]
+
+    /// 每个元素先包一层不会抛错的壳再解：直接 try? 解单个元素的话，失败后下标不一定前进，
+    /// 第二个元素一坏后面的就全丢了
+    init(from decoder: Decoder) throws {
+        elements = (try? decoder.singleValueContainer().decode([LossyElement<Element>].self))?
+            .compactMap(\.value) ?? []
+    }
+
+    private struct LossyElement<Value: Decodable>: Decodable {
+        var value: Value?
+
+        init(from decoder: Decoder) throws {
+            value = try? Value(from: decoder)
+        }
+    }
+}
