@@ -67,6 +67,8 @@ targets:
         MouseMemoURLScheme: $(MOUSEMEMO_URL_SCHEME)
         # 只读健康里的体能训练和路线,用来导入狗戴手表记的遛狗;不写入
         NSHealthShareUsageDescription: 读取 Apple 健康里的体能训练和运动路线，用来把狗戴手表记录的遛狗距离和路线导入本 App；只读，不写入
+        # 带 HealthKit entitlement 的 App 上架校验强制要求写权限的用途说明也必须存在（App 实际不写入）
+        NSHealthUpdateUsageDescription: 本 App 只读取 Apple 健康里的体能训练和运动路线，不写入、不修改任何健康数据；这一条是系统对带健康权限的 App 的固定要求
         # 只申请「使用期间」；后台持续定位靠下面的 location 后台模式，不需要「始终」
         NSLocationWhenInUseUsageDescription: 遛狗时用手机记录时长、距离和路线。只在你点了「开始遛狗」后使用定位，数据不离开手机
         LSSupportsOpeningDocumentsInPlace: false
