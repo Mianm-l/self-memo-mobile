@@ -176,7 +176,7 @@ xcodebuild test -project MouseMemo.xcodeproj -scheme MouseMemo \
   - entitlements 在根目录的 `MouseMemo-Test.entitlements` 和 `MemoWidget-Test.entitlements`。
   - App Group 和 scheme 由构建变量 `MOUSEMEMO_APP_GROUP` / `MOUSEMEMO_URL_SCHEME` 写进 Info.plist,代码再从 Info.plist 读(见 `TransparentBackgroundStore`)。
   - 要改测试版的标识,构建变量和 entitlements 两处一起改。
-- **分支**:日常开发直接在 `testflight` 分支上做。`main` 停在切换 bundle ID 之前的旧版本(`com.mouse.memo.*`),不再合入。
+- **分支**:日常开发直接在 `testflight` 分支上做。`main` 原停在切换 bundle ID 之前的旧版本(`com.mouse.memo.*`),界面重设计与关注指标修复已合入 `testflight`(2026-12-16);后续 `main` 的新改动继续按需合入,冲突时以 `testflight` 的 bundle ID / 签名口径为准。
 
 ### 目录结构
 
