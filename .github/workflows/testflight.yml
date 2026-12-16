@@ -1,0 +1,116 @@
+name: 上传 TestFlight
+
+# 方案 §0.6 A / §14 阶段 7：付费开发者账号下的 TestFlight 分发。
+# Apple 重签会把 entitlements（HealthKit、App Group）完整带上，AltServer 那条「注册 App ID 只开 App Group」
+# 的限制不适用，手表导入（HealthWorkoutImporter）原样可用。
+#
+# 手动触发；跑之前要在仓库 Settings → Secrets and variables → Actions 里配好 4 个值：
+#   ASC_KEY_P8     App Store Connect API 密钥的 .p8 整份文件内容
+#                  （ASC → 用户和访问 → 集成 → App Store Connect API → 生成密钥，角色「App 管理员」，下载 .p8 原样粘贴）
+#   ASC_KEY_ID     该密钥的 Key ID
+#   ASC_ISSUER_ID  该页顶部的 Issuer ID
+#   ASC_TEAM_ID    团队 Team ID（ASC → 会员资格详情）
+#
+# ASC 侧一次性配置（见 README/方案 §14）：
+#   给 com.mouse.memo.MouseMemo.test 建 App 记录（名字随意，bundle ID 对上就行）；
+#   内测员 = 把自己的 Apple ID 加进「用户和访问」，TestFlight 内测组里勾上；
+#   每个构建上架后 90 天过期，过期前重跑一次这个工作流即可。
+#
+# 构建号默认用工作流运行序号（和 build.yml 的测试版独立计数）；重传同一号会被 ASC 拒，
+# 在触发页的「构建号」输入框里换个新号。
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 构建号（留空用运行序号）
+        required: false
+        type: string
+
+jobs:
+  upload:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 查看 Xcode 版本
+        run: xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      # 测试版 App 与正式版并存的显示名（InfoPlist.strings 不认构建变量，只能打包前改写；runner 一次性，不用还原）
+      - name: 测试版改写本地化显示名
+        run: |
+          sed -i '' 's/"随手备忘"/"随手备忘 测试"/' Sources/zh-Hans.lproj/InfoPlist.strings
+          sed -i '' 's/"今日待办"/"今日待办 测试"/' WidgetSources/zh-Hans.lproj/InfoPlist.strings
+          grep -H CFBundleDisplayName Sources/zh-Hans.lproj/InfoPlist.strings WidgetSources/zh-Hans.lproj/InfoPlist.strings
+
+      - name: 写入 App Store Connect API 密钥
+        run: printf '%s' "${{ secrets.ASC_KEY_P8 }}" > "$RUNNER_TEMP/AuthKey.p8"
+
+      # 归档用云签名：证书和 profile 都由 ASC 现场签发（-allowProvisioningUpdates），
+      # 本地不用保管 .p12。HealthKit / App Group 能力由 ASC 按 App ID 的能力自动带进 profile
+      - name: 归档（Test 配置，云签名）
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MouseMemo.xcodeproj \
+            -scheme MouseMemo \
+            -configuration Test \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/TFArchive.xcarchive \
+            DEVELOPMENT_TEAM=${{ secrets.ASC_TEAM_ID }} \
+            CURRENT_PROJECT_VERSION=${{ github.event.inputs.build_number || github.run_number }} \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} \
+            -quiet 2>&1 | tee /tmp/xcodebuild-tf.log || {
+              grep -E "error:|fatal error:" /tmp/xcodebuild-tf.log | head -n 20 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              exit 65
+            }
+
+      - name: 导出并上传 TestFlight
+        run: |
+          cat > build/exportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>teamID</key>
+            <string>${{ secrets.ASC_TEAM_ID }}</string>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          set -o pipefail
+          xcodebuild \
+            -exportArchive \
+            -archivePath build/TFArchive.xcarchive \
+            -exportPath build/tf-export \
+            -exportOptionsPlist build/exportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} \
+            -quiet 2>&1 | tee /tmp/tf-upload.log || {
+              grep -E "error:|fatal error:" /tmp/tf-upload.log | head -n 20 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+              exit 65
+            }
+
+      # 上传成功后 ASC 还要几分钟处理，处理完自动出现在 TestFlight 内测组里，不用再来点
+      - name: 完成提示
+        run: echo "已提交上传。到 App Store Connect → TestFlight 等处理完成（一般 5–15 分钟），构建 90 天后过期。"

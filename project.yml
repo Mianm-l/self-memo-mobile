@@ -47,6 +47,8 @@ targets:
         NSHealthShareUsageDescription: 读取 Apple 健康里的体能训练和运动路线，用来把狗戴手表记录的遛狗距离和路线导入本 App；只读，不写入
         # 只申请「使用期间」；后台持续定位靠下面的 location 后台模式，不需要「始终」
         NSLocationWhenInUseUsageDescription: 遛狗时用手机记录时长、距离和路线。只在你点了「开始遛狗」后使用定位，数据不离开手机
+        # 只用系统自带的加密（HTTPS 等），TestFlight 上传后免掉每次的出口合规问答
+        ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

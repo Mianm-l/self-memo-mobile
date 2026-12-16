@@ -55,6 +55,22 @@ iOS 原生 App 的编译签名工具 Xcode 只在 macOS 上有。本项目代码
    并开启开发者模式(设置 → 隐私与安全性 → 开发者模式 → 重启后 60 秒内点"启用")。
 5. 覆盖安装更新版本:同 bundle id 直接侧载新 ipa 即可,数据不丢(本机数据在 App 共享容器里,覆盖安装不受影响)。
 
+## 步骤二备选:TestFlight 分发(2026-12-16 起,测试版走这条)
+
+AltStore 免费签名的结构性限制:**重签时 entitlements 完全来自 provisioning profile,而 AltServer 注册 App ID
+只开 App Group**(源码 `UpdateAppIDFeatures` 的 TODO),所以 HealthKit 永远带不上——遛狗的手表导入
+读健康必报 `Missing com.apple.developer.healthkit entitlement`。付费开发者账号(¥688/年)下的 TestFlight
+由 Apple 重签,entitlements 完整保留,还顺带免掉 7 天掉签。
+
+1. 注册 Apple Developer Program;ASC → 用户和访问 → 集成 → App Store Connect API,生成密钥(角色「App 管理员」),
+   下载 .p8。
+2. ASC 给 `com.mouse.memo.MouseMemo.test` 建 App 记录(bundle ID 对上即可,名字可自取)。
+3. 仓库 Settings → Secrets 配 4 个值:`ASC_KEY_P8`(.p8 整份内容)、`ASC_KEY_ID`、`ASC_ISSUER_ID`、`ASC_TEAM_ID`。
+4. 手动触发 Actions →「上传 TestFlight」:云签名归档 + 直传,构建号用运行序号(重传可手动输入新号)。
+5. 自己的 Apple ID 加进 ASC「用户和访问」,TestFlight 内测组勾上;手机装 TestFlight 接邀请装包。
+6. 构建上架后 90 天过期,过期前重跑一次工作流;ASC 处理约 5–15 分钟,装前先全量导出一次数据
+   (装 TestFlight 版会顶掉 AltStore 装的同 bundle ID 测试版)。
+
 ## 免费账号的三条规则(重要)
 
 | 规则 | 说明 |
@@ -92,5 +108,6 @@ self-memo-mobile/
 ├── Tests/MouseMemoTests/              # 单元测试:跑在 iPhone 模拟器上的 App 里,样例为虚构数据
 ├── Resources/Assets.xcassets/         # App 图标(正式版 AppIcon,测试版 AppIcon-Test)
 ├── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发;功能分支另出测试版 ipa)
+├── .github/workflows/testflight.yml   # TestFlight 上传(手动触发;云签名直传 ASC,见步骤二备选)
 └── .github/workflows/test.yml         # 单元测试流水线(任意分支 push 触发,与出包互不影响)
 ```
