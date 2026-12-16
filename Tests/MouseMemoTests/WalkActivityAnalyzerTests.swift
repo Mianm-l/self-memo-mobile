@@ -23,6 +23,9 @@ final class WalkActivityAnalyzerTests: XCTestCase {
             endedAt: startedAt.addingTimeInterval(1800),
             distanceM: distanceM,
             speedHistogram: histogram,
+            // 无路线导入起口径改为「有逐分钟速度数据才算手表/手机记录」：夹具补 30 分钟低速逐分钟值，
+            // 不然这类会话被判成非 tracked，trackedSessionCount/中高强度/强度下降全都断不上了
+            speedByMinute: Array(repeating: 1.2, count: 30),
             source: source
         )
     }
