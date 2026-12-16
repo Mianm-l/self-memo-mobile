@@ -87,7 +87,13 @@ struct WalkHealthKitProbeView: View {
         ) { _, error in
             DispatchQueue.main.async {
                 if let error = error {
-                    self.finish(errorText: "申请权限出错：\(error.localizedDescription)")
+                    let text = "申请权限出错：\(error.localizedDescription)"
+                    // 侧载签名缺 entitlement 是安装方式的限制，把解释一起给出来，别让人对着权限开关折腾
+                    if let diagnosis = HealthWorkoutImporter.missingEntitlementDiagnosis(for: error) {
+                        self.finish(errorText: text + "\n\n" + diagnosis)
+                    } else {
+                        self.finish(errorText: text)
+                    }
                     return
                 }
                 self.loadLatestWorkout()

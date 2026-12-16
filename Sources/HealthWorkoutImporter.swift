@@ -159,6 +159,8 @@ final class HealthWorkoutImporter: ObservableObject {
     @Published private(set) var notice: ImportNotice?
     /// 「测试读取」的结果：最近 7 天这块表的训练条数
     @Published private(set) var recentTestCount: Int?
+    /// 申请读取权限失败且是侧载签名缺 HealthKit entitlement 时的解释；设置了它，「还没有检测到手表」的常规提示就换成这句
+    @Published private(set) var missingEntitlementDiagnosis: String?
     @Published var binding: WatchBinding {
         didSet { binding.save() }
     }
@@ -195,11 +197,20 @@ final class HealthWorkoutImporter: ObservableObject {
         if !force, let last = lastRefreshAt, Date().timeIntervalSince(last) < Self.refreshInterval { return }
         lastRefreshAt = Date()
         isRefreshing = true
-        healthStore.requestAuthorization(toShare: nil, read: Self.readTypes) { [weak self] _, _ in
+        healthStore.requestAuthorization(toShare: nil, read: Self.readTypes) { [weak self] _, error in
             DispatchQueue.main.async {
+                self?.missingEntitlementDiagnosis = error.flatMap(Self.missingEntitlementDiagnosis)
                 self?.queryWorkouts()
             }
         }
+    }
+
+    /// 侧载重签没带上 HealthKit entitlement 时，requestAuthorization 的报错就长这样
+    /// （AltServer 这类免费重签按 profile 的权限覆盖，注册 App ID 时只开 App Group）。
+    /// 识别它，给一句用户能懂的解释，免得照着「权限开关没开」的旧提示瞎折腾
+    static func missingEntitlementDiagnosis(for error: Error) -> String? {
+        guard error.localizedDescription.localizedCaseInsensitiveContains("entitlement") else { return nil }
+        return "这是侧载签名的限制，不是权限开关没开：AltStore 这类免费重签只保留 App Group，不会带上 HealthKit，所以读不了 Apple 健康。要用手表数据得换安装方式（例如付费开发者账号直接签名）；现在先用手机定位记录遛狗。"
     }
 
     /// 「测试读取」：刷新之后看最近 7 天这块表的训练条数

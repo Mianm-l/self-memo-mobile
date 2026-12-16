@@ -100,19 +100,26 @@ struct WatchSettingsSheet: View {
                 }
 
                 if importer.devices.isEmpty {
-                    Section {
-                        Text("还没有检测到手表")
-                            .font(.subheadline)
-                        Button("重新检测") {
-                            importer.refresh(force: true)
+                    if let diagnosis = importer.missingEntitlementDiagnosis {
+                        Section {
+                            Text(diagnosis)
+                                .font(.subheadline)
                         }
-                        Button("去 Apple 健康") {
-                            if let url = URL(string: "x-apple-health://") {
-                                UIApplication.shared.open(url)
+                    } else {
+                        Section {
+                            Text("还没有检测到手表")
+                                .font(.subheadline)
+                            Button("重新检测") {
+                                importer.refresh(force: true)
                             }
+                            Button("去 Apple 健康") {
+                                if let url = URL(string: "x-apple-health://") {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                        } footer: {
+                            Text("健康 App 里明明有训练却查不到：到「设置 → 隐私 → 健康 → \(appDisplayName)」打开「体能训练」和「锻炼路线」的读取权限。")
                         }
-                    } footer: {
-                        Text("健康 App 里明明有训练却查不到：到「设置 → 隐私 → 健康 → \(appDisplayName)」打开「体能训练」和「锻炼路线」的读取权限。")
                     }
                 }
 
