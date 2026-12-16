@@ -5,7 +5,8 @@ import SwiftUI
 struct WalkEntrySheet: View {
     enum Mode {
         /// 补录。linkedHealthWorkoutUUID 用在候选行转补录：补录的记录带上训练编号，这条训练就不会再出现
-        case create(petID: UUID, date: Date, prefillDurationMinutes: Int? = nil, linkedHealthWorkoutUUID: UUID? = nil)
+        /// notice：从手机定位转补录时的原因说明，显示在表单顶部
+        case create(petID: UUID, date: Date, prefillDurationMinutes: Int? = nil, linkedHealthWorkoutUUID: UUID? = nil, notice: String? = nil)
         case recover(WalkSession)
         case edit(WalkSession)
     }
@@ -56,6 +57,12 @@ struct WalkEntrySheet: View {
         return false
     }
 
+    /// 从手机定位转补录时带过来的原因说明；其他入口为 nil
+    private var createNotice: String? {
+        if case .create(_, _, _, _, let notice) = mode { return notice }
+        return nil
+    }
+
     private var pet: PetProfile? {
         store.pets.first { $0.id == petID }
     }
@@ -72,6 +79,23 @@ struct WalkEntrySheet: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+                    if let createNotice {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "location.slash")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.warning)
+                            Text(createNotice)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .background(
+                            AppTheme.soft(AppTheme.warning, opacity: 0.12),
+                            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                        )
                     }
                     timeSection
                     if isRecovery {
@@ -259,9 +283,15 @@ struct WalkEntrySheet: View {
 
     private func loadInitialState() {
         switch mode {
-        case .create(let id, let date, let prefill, let linked):
+        case .create(let id, let date, let prefill, let linked, _):
             petID = id
-            self.date = Calendar.current.startOfDay(for: date).addingTimeInterval(8 * 3600)
+            // 传进来的是整天（选中日期的零点）时默认 08:00；带具体时刻的（定位转补录、候选训练）保留原时刻
+            let calendar = Calendar.current
+            if date.timeIntervalSince(calendar.startOfDay(for: date)) < 1 {
+                self.date = calendar.startOfDay(for: date).addingTimeInterval(8 * 3600)
+            } else {
+                self.date = date
+            }
             minutes = prefill ?? 30
             linkedWorkoutUUID = linked
         case .edit(let session):

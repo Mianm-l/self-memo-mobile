@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var showingModelSettings = false
     @State private var showingWalkProbe = false
     @State private var showingWatchSettings = false
+    @State private var locationDiagnosticsEnabled = WalkLocationDiagnostics.isEnabled
     @State private var dismissedUnreadableNotices = false
 
     var body: some View {
@@ -155,6 +156,54 @@ struct SettingsView: View {
                     }
                     .frame(minHeight: 44)
 
+                    // 定位诊断开关（方案 §6.6）：打开后把原始定位样本写进临时文件，用来排查读不到数据
+                    HStack(spacing: 12) {
+                        SettingsIconTile(icon: "waveform.path.ecg", tint: AppTheme.deviceBadge)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("遛狗定位诊断")
+                                .font(.body)
+                            Text("记录原始定位样本，排查定位不准")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle("", isOn: $locationDiagnosticsEnabled)
+                            .labelsHidden()
+                            .tint(AppTheme.brand)
+                    }
+                    .frame(minHeight: 44)
+                    .onChange(of: locationDiagnosticsEnabled) { _, enabled in
+                        WalkLocationDiagnostics.isEnabled = enabled
+                        if !enabled {
+                            WalkLocationDiagnostics.reset()
+                        }
+                    }
+
+                    if locationDiagnosticsEnabled {
+                        if let sampleURL = WalkLocationDiagnostics.exportFileURL() {
+                            ShareLink(item: sampleURL) {
+                                SettingsRow(
+                                    icon: "square.and.arrow.up",
+                                    tint: AppTheme.brand,
+                                    title: "导出定位样本",
+                                    subtitle: "原始定位与跟踪事件，JSONL",
+                                    status: "\(WalkLocationDiagnostics.sampleCount()) 条"
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            SettingsRow(
+                                icon: "square.and.arrow.up",
+                                tint: AppTheme.deviceBadge,
+                                title: "导出定位样本",
+                                subtitle: "开始并结束一次遛狗后生成",
+                                status: "暂无",
+                                showsChevron: false
+                            )
+                        }
+                    }
+
                     rowButton(
                         "figure.walk",
                         tint: AppTheme.deviceBadge,
@@ -235,7 +284,14 @@ struct SettingsView: View {
         switch walkTracking.state {
         case .idle: text = "未在记录"
         case .locating: text = "等定位中"
-        case .tracking: text = "记录中"
+        case .tracking:
+            if walkTracking.locationStale {
+                text = "记录中 · 位置未更新"
+            } else if let accuracy = walkTracking.liveAccuracyM {
+                text = String(format: "记录中 · ±%.0f m", accuracy)
+            } else {
+                text = "记录中"
+            }
         }
         if let error = walkTracking.lastError {
             text += " · \(error)"
@@ -244,7 +300,7 @@ struct SettingsView: View {
     }
 
     private var walkTrackingTint: Color {
-        walkTracking.lastError == nil ? .secondary : AppTheme.warning
+        (walkTracking.lastError != nil || walkTracking.locationStale) ? AppTheme.warning : .secondary
     }
 
     private func rowButton(
