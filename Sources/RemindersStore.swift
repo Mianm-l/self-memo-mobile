@@ -148,6 +148,7 @@ extension CGColor {
 }
 
 extension Color {
+    /// hex 字符串（如 "#2563EB"）→ Color；App 与小组件共用（定义在 RemindersStore.swift）
     init(hex: String) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var value: UInt64 = 0
@@ -863,7 +864,7 @@ enum RemindersStore {
         let mergedCompleted = groups.flatMap(\.completed)
         return TodaySummary(
             listName: "全部",
-            listColor: Color(hex: "#2563EB"),
+            listColor: AppTheme.brand,
             pending: mergedPending,
             completed: mergedCompleted,
             groups: groups)

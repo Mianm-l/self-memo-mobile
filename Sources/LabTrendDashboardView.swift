@@ -280,10 +280,10 @@ struct LabTrendDashboardView: View {
                         Text("扫描或录入带有数值的化验报告（如 cCRP、血常规、生化）后，同一指标跨时间的变化趋势将自动汇总到这里。")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(AppTheme.pageBackground)
                 } else {
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
+                        LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                             filterAndSearchHeader
 
                             if filteredSeries.isEmpty {
@@ -302,7 +302,7 @@ struct LabTrendDashboardView: View {
                         .padding(.horizontal)
                         .padding(.vertical, 10)
                     }
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(AppTheme.pageBackground)
                 }
             }
             .navigationTitle("\(pet?.name ?? "宠物") · 指标趋势")
@@ -347,10 +347,10 @@ struct LabTrendDashboardView: View {
     }
 
     private var filterAndSearchHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.caption)
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                 TextField("搜索指标名称或缩写，如 cCRP / WBC…", text: $searchText)
                     .font(.subheadline)
@@ -359,15 +359,18 @@ struct LabTrendDashboardView: View {
                         searchText = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(AppTheme.cardBackground, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 1)
+            )
 
             Picker("指标筛选", selection: $filter) {
                 ForEach(LabTrendFilter.allCases) { option in
@@ -378,12 +381,13 @@ struct LabTrendDashboardView: View {
 
             if availableSpecimens.count >= 2 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         specimenFilterCapsule(title: "全部标本 (\(allSeries.count))", specimenKey: nil)
                         ForEach(availableSpecimens, id: \.key) { spec in
                             specimenFilterCapsule(title: "\(spec.label) (\(spec.count))", specimenKey: spec.key)
                         }
                     }
+                    .padding(.vertical, 1)
                 }
             }
         }
@@ -395,18 +399,25 @@ struct LabTrendDashboardView: View {
             selectedSpecimenKey = specimenKey
         } label: {
             Text(title)
-                .font(.caption.weight(isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? .white : .primary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isSelected ? AppTheme.brand : .primary)
+                .padding(.horizontal, 13)
+                .frame(height: 32)
                 .background(
-                    isSelected ? Color(hex: "#2563EB") : Color(uiColor: .secondarySystemGroupedBackground),
+                    isSelected ? AppTheme.soft(AppTheme.brand, opacity: 0.16) : AppTheme.cardBackground,
                     in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        isSelected ? AppTheme.brand : Color(uiColor: .separator).opacity(0.28),
+                        lineWidth: isSelected ? 1.2 : 1
+                    )
                 )
         }
         .buttonStyle(.plain)
     }
 
+    /// 趋势概览卡：突出「最新值 + 变化量 + 迷你折线」，点卡片进单指标详情看完整图表与参考区间
     private func trendOverviewCard(_ series: LabTrendSeries) -> some View {
         let latest = series.latestPoint
         let isTracked = feedingStore.isTrackingIndicator(
@@ -414,94 +425,167 @@ struct LabTrendDashboardView: View {
             specimenLabel: series.specimenLabel,
             for: petID
         )
+        let isAbnormal = latest?.flag.isAbnormal ?? false
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                NavigationLink {
-                    LabTrendSeriesDetailView(
-                        feedingStore: feedingStore,
-                        medicalStore: medicalStore,
-                        petID: petID,
-                        series: series
-                    )
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(series.displayName)
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            if !series.specimenLabel.isEmpty {
-                                Text(series.specimenLabel)
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(Color(hex: "#0EA5E9"))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1.5)
-                                    .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
-                            }
-                        }
-                        HStack(spacing: 6) {
-                            Text("共 \(series.points.count) 次记录")
-                            if let latest {
-                                Text("· 最近 \(PetMedicalStore.formatShortDate(latest.date))")
-                            }
-                            if let delta = series.deltaText {
-                                Text("· \(delta)")
-                                    .foregroundStyle(Color(hex: "#2563EB"))
-                            }
-                        }
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if let latest {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(latest.unit.isEmpty ? latest.valueText : "\(latest.valueText) \(latest.unit)")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : .primary)
-                        Text(latest.flag.shortBadge)
+        return NavigationLink {
+            LabTrendSeriesDetailView(
+                feedingStore: feedingStore,
+                medicalStore: medicalStore,
+                petID: petID,
+                series: series
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Text(series.displayName)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if !series.specimenLabel.isEmpty {
+                        Text(series.specimenLabel)
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(latest.flag.color)
+                            .foregroundStyle(Color(hex: "#0EA5E9"))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(latest.flag.color.opacity(0.14), in: Capsule())
+                            .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
                     }
+                    Spacer(minLength: 36)
                 }
 
-                Button {
-                    feedingStore.toggleTrackedIndicator(
-                        series.canonicalCode,
-                        specimenLabel: series.specimenLabel,
-                        for: petID
-                    )
-                } label: {
-                    Image(systemName: isTracked ? "star.fill" : "star")
-                        .font(.subheadline)
-                        .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.6))
-                        .padding(4)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(latest?.valueText ?? "—")
+                                .font(.title2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(isAbnormal ? (latest?.flag.color ?? .primary) : .primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            if let latest, !latest.unit.isEmpty {
+                                Text(latest.unit)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            if let latest {
+                                AppBadge(text: latest.flag.shortBadge, color: latest.flag.color)
+                            }
+                        }
+
+                        if let delta = series.deltaText {
+                            Text(delta)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(AppTheme.brand)
+                                .lineLimit(1)
+                        }
+
+                        Text("共 \(series.points.count) 次记录" + (latest.map { " · 最近 \(PetMedicalStore.formatShortDate($0.date))" } ?? ""))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    LabMiniSparkline(series: series)
+                        .frame(width: 92, height: 44)
                 }
-                .buttonStyle(.plain)
             }
-
-            NavigationLink {
-                LabTrendSeriesDetailView(
-                    feedingStore: feedingStore,
-                    medicalStore: medicalStore,
-                    petID: petID,
-                    series: series
+            .appCard()
+            .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                feedingStore.toggleTrackedIndicator(
+                    series.canonicalCode,
+                    specimenLabel: series.specimenLabel,
+                    for: petID
                 )
             } label: {
-                LabTrendChartView(series: series, compact: true)
-                    .frame(height: 120)
+                Image(systemName: isTracked ? "star.fill" : "star")
+                    .font(.subheadline)
+                    .foregroundStyle(isTracked ? AppTheme.warning : Color.secondary.opacity(0.55))
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.top, 6)
+            .padding(.trailing, 6)
+            .accessibilityLabel(isTracked ? "取消关注该指标" : "关注该指标")
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// 趋势概览卡里的迷你折线：折线 + 淡色面积 + 末点圆点（最新值异常时跟随状态色）
+private struct LabMiniSparkline: View {
+    let series: LabTrendSeries
+    private let inset: CGFloat = 5
+
+    private var lineColor: Color {
+        if series.hasAbnormalLatest, let flag = series.latestPoint?.flag {
+            return flag.color
+        }
+        return AppTheme.brand
+    }
+
+    private var dotColor: Color {
+        series.latestPoint?.flag.color ?? AppTheme.brand
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let pts = points(in: geo.size)
+            ZStack {
+                if pts.count >= 2 {
+                    Path { path in
+                        path.move(to: CGPoint(x: pts[0].x, y: geo.size.height - 2))
+                        for p in pts {
+                            path.addLine(to: p)
+                        }
+                        path.addLine(to: CGPoint(x: pts[pts.count - 1].x, y: geo.size.height - 2))
+                        path.closeSubpath()
+                    }
+                    .fill(
+                        LinearGradient(
+                            colors: [lineColor.opacity(0.20), lineColor.opacity(0.0)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                    Path { path in
+                        path.move(to: pts[0])
+                        for p in pts.dropFirst() {
+                            path.addLine(to: p)
+                        }
+                    }
+                    .stroke(lineColor, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                }
+                if let last = pts.last {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 6, height: 6)
+                        .position(last)
+                }
+            }
+        }
+    }
+
+    private func points(in size: CGSize) -> [CGPoint] {
+        let values = series.points.map(\.value)
+        guard !values.isEmpty else { return [] }
+        if values.count == 1 {
+            return [CGPoint(x: size.width / 2, y: size.height / 2)]
+        }
+        guard let minV = values.min(), let maxV = values.max() else { return [] }
+        let span = max(maxV - minV, 1e-6)
+        let w = max(size.width - inset * 2, 1)
+        let h = max(size.height - inset * 2, 1)
+        return values.enumerated().map { idx, value in
+            let x = inset + w * CGFloat(idx) / CGFloat(values.count - 1)
+            let y = inset + h * CGFloat(1 - (value - minV) / span)
+            return CGPoint(x: x, y: y)
+        }
     }
 }
 
@@ -522,34 +606,57 @@ struct LabTrendSeriesDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(series.displayName)
-                                    .font(.headline)
-                                if !series.specimenLabel.isEmpty {
-                                    Text(series.specimenLabel)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Color(hex: "#0EA5E9"))
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
-                                }
-                            }
-                            if let latest = series.latestPoint, !latest.referenceText.isEmpty {
-                                Text("参考范围：\(latest.referenceText) \(series.unit)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
+            LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        Text(series.displayName)
+                            .font(.headline)
+                        if !series.specimenLabel.isEmpty {
+                            Text(series.specimenLabel)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color(hex: "#0EA5E9"))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
                         }
                         Spacer()
                         if let latest = series.latestPoint {
-                            Text(latest.unit.isEmpty ? latest.valueText : "\(latest.valueText) \(latest.unit)")
-                                .font(.title3.weight(.bold).monospacedDigit())
-                                .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : Color(hex: "#2563EB"))
+                            AppBadge(text: latest.flag.shortBadge, color: latest.flag.color)
                         }
+                    }
+
+                    // 最新值 + 变化量：本页第一视觉层
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let latest = series.latestPoint {
+                            Text(latest.valueText)
+                                .font(.system(size: 34, weight: .bold).monospacedDigit())
+                                .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : .primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            if !latest.unit.isEmpty {
+                                Text(latest.unit)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        if let delta = series.deltaText {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("较上次")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Text(delta)
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(AppTheme.brand)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                    if let latest = series.latestPoint, !latest.referenceText.isEmpty {
+                        Text("参考范围：\(latest.referenceText) \(series.unit)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
 
                     LabTrendChartView(series: series, compact: false)
@@ -561,12 +668,14 @@ struct LabTrendSeriesDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                .appCard()
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("历次检测明细（\(series.points.count) 次）")
-                        .font(.headline)
+                    HStack(spacing: 6) {
+                        Text("历次检测明细")
+                            .font(.headline)
+                        AppBadge(text: "\(series.points.count) 次", color: AppTheme.deviceBadge)
+                    }
 
                     ForEach(Array(series.points.reversed().enumerated()), id: \.element.id) { idx, point in
                         if idx > 0 { Divider() }
@@ -610,13 +719,13 @@ struct LabTrendSeriesDetailView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                .appCard()
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
+            .appTabBarBottomInset()
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .navigationTitle(series.specimenLabel.isEmpty ? series.canonicalCode : "\(series.canonicalCode) · \(series.specimenLabel)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -632,7 +741,7 @@ struct LabTrendSeriesDetailView: View {
                         isTracked ? "已关注" : "关注",
                         systemImage: isTracked ? "star.fill" : "star"
                     )
-                    .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.accentColor)
+                    .foregroundStyle(isTracked ? AppTheme.warning : Color.accentColor)
                 }
             }
         }
@@ -676,17 +785,17 @@ struct LabTrendChartView: View {
                     yStart: .value("正常下限", low),
                     yEnd: .value("正常上限", high)
                 )
-                .foregroundStyle(Color(hex: "#10B981").opacity(0.11))
+                .foregroundStyle(AppTheme.success.opacity(0.11))
             }
 
             if let low = bounds.low {
                 RuleMark(y: .value("下限", low))
-                    .foregroundStyle(Color(hex: "#10B981").opacity(0.55))
+                    .foregroundStyle(AppTheme.success.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
             if let high = bounds.high {
                 RuleMark(y: .value("上限", high))
-                    .foregroundStyle(Color(hex: "#10B981").opacity(0.55))
+                    .foregroundStyle(AppTheme.success.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
 
@@ -696,7 +805,7 @@ struct LabTrendChartView: View {
                         x: .value("日期", point.date),
                         y: .value("数值", point.value)
                     )
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.catmullRom)
                 }

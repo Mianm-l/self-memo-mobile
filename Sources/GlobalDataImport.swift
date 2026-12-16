@@ -249,6 +249,7 @@ struct GlobalDataImportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                // 第一步 · 选范围
                 Section {
                     Button {
                         showingImporter = true
@@ -261,21 +262,23 @@ struct GlobalDataImportSheet: View {
                     }
                     .disabled(isReading || isApplying)
                 } header: {
-                    Text("第一步 · 选择压缩包")
+                    SheetStepHeader(step: 1, title: "选择压缩包", subtitle: "仅在本机解压")
                 } footer: {
                     Text("只在本机解压与恢复，不会上传到任何服务器。旧版本导出的包同样可识别。")
                 }
 
+                // 第二步 · 预览（核对模块与数量）
                 if let candidate {
                     Section {
                         ForEach(moduleRows) { row in
                             HStack {
                                 Label(row.title, systemImage: row.available ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(row.available ? Color(hex: "#10B981") : .secondary)
+                                    .foregroundStyle(row.available ? AppTheme.success : Color.secondary)
                                 Spacer()
-                                Text(row.available ? "可恢复" : "未包含")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                AppBadge(
+                                    text: row.available ? "可恢复" : "未包含",
+                                    color: row.available ? AppTheme.success : .secondary
+                                )
                             }
                         }
                         if !candidate.medicalAttachmentRelativePaths.isEmpty {
@@ -297,9 +300,10 @@ struct GlobalDataImportSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     } header: {
-                        Text("识别到的模块")
+                        SheetStepHeader(step: 2, title: "核对内容", subtitle: candidate.manifest == nil ? "未找到 manifest，按识别到的模块列出" : "已读取压缩包")
                     }
 
+                    // 第三步 · 选择恢复方式并执行
                     Section {
                         Button {
                             showingApplyChoice = true
@@ -312,20 +316,22 @@ struct GlobalDataImportSheet: View {
                         }
                         .disabled(isApplying)
                     } header: {
-                        Text("第二步 · 选择恢复方式")
+                        SheetStepHeader(step: 3, title: "选择恢复方式并执行", subtitle: "覆盖或合并")
                     } footer: {
                         Text("全量覆盖会替换对应模块的现有数据；按 ID 合并只追加新条目。")
                     }
                 }
 
                 if let statusMessage {
-                    Section("恢复结果") {
-                        Text(statusMessage)
-                            .font(.footnote)
-                            .foregroundStyle(statusIsError ? Color.red : Color.green)
+                    Section {
+                        SheetResultBanner(message: statusMessage, isError: statusIsError)
+                            .sheetCardRow()
+                    } header: {
+                        Text("结果反馈")
                     }
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("全量数据导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -446,7 +452,7 @@ struct GlobalDataImportSheet: View {
             }.value
             candidate = parsed
             statusIsError = false
-            statusMessage = "已读取压缩包，请选择恢复方式"
+            statusMessage = nil
         } catch {
             statusMessage = "读取失败：\(error.localizedDescription)"
             statusIsError = true

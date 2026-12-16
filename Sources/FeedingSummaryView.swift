@@ -551,9 +551,9 @@ struct FeedingSummaryView: View {
     @State private var showingRecalcSheet = false
     @State private var didInitialize = false
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
 
     private static let shortDayFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -588,8 +588,9 @@ struct FeedingSummaryView: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 10)
+                    .appTabBarBottomInset()
                 }
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(AppTheme.pageBackground)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button {
@@ -634,7 +635,7 @@ struct FeedingSummaryView: View {
                     Text("请先添加宠物后再查看进食汇总。")
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(AppTheme.pageBackground)
             }
         }
         .navigationTitle("进食汇总")
@@ -680,7 +681,7 @@ struct FeedingSummaryView: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
                         .background(
-                            isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                            isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                             in: Capsule()
                         )
                         .overlay(
@@ -759,7 +760,7 @@ struct FeedingSummaryView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     // MARK: - Calorie & Intake Overview Card
@@ -864,7 +865,7 @@ struct FeedingSummaryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func macroCapsule(label: String, dotColor: Color?) -> some View {
@@ -917,7 +918,7 @@ struct FeedingSummaryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var chartCardTitle: String {
@@ -1138,7 +1139,7 @@ struct FeedingSummaryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func categoryFilterStrip(
@@ -1359,7 +1360,7 @@ struct FeedingSummaryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Detail Section Card
@@ -1445,7 +1446,7 @@ struct FeedingSummaryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func periodDaysListCard(pet: PetProfile, report: FeedingPeriodReport) -> some View {
@@ -1518,7 +1519,7 @@ struct FeedingSummaryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Date Jump Sheet

@@ -25,8 +25,8 @@
   - 待办:未完成、且截止日期是今天的提醒(往日逾期的不算)。
   - 已完成:今天完成的提醒;没有完成时间的按截止日算。
 - **行样式**
-  - 待办:分类色空心圆,带到期时间;逾期的用珊瑚橙标出。
-  - 已完成:薄荷绿底打勾,删除线置灰。
+  - 待办:分类色空心圆,带到期时间;逾期的用暖琥珀标出。
+  - 已完成:薄荷绿底打勾,删除线置灰;默认折叠在视图条右侧的「已完成 N」胶囊里,可展开查看。
 - **点击切换完成**:App、桌面小组件、锁屏矩形小组件和实时活动卡片都能点,改动实时写回提醒事项,各处同步刷新。
 - **桌面中号小组件有两种排法**
   - 选「全部」:三栏同屏,最多展示 3 个分类。
@@ -186,17 +186,19 @@ self-memo-mobile/
 ├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
 │   ├── MouseMemoApp.swift             # 入口:6 个页签、自绘 6 项底部标签栏(绕开系统 5 页签上限)与外部文件/URL 分发
+│   ├── AppTheme.swift                 # 全局 Design Token(语义色/圆角/间距/底部安全区)与 appCard、AppBadge 等通用样式(两个 target 共用)
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView / ToggleLiveActivityIntent   # 今日待办、实时活动、快捷指令
 │   ├── PetFeeding* / Feeding* / Food* / NutritionLabelOCR / PetWeight*   # 宠物进食:档案、记录、识图、体重、建议、报告 PDF
 │   ├── PetMedical* / Medical* / LabTrend* / ReportScanner* / MedicineBoxOCR   # 宠物病史:病历、报告扫描识别、趋势、PDF
 │   ├── Walk* / HealthWorkoutImporter  # 遛狗:手表导入、手机定位、聚合器、分析器、页签界面、阶段 0 验证页
 │   ├── Voice*                         # 语音备忘:录音、增强、端侧/云端转写、说话人、纪要
 │   ├── FoodVisionSettings* / ClaudeMessagesClient   # 云端模型配置(识图与语音共用)与 Claude Messages API
-│   ├── GlobalDataExport / GlobalDataImport / SettingsView     # 全量导出导入,设置页
+│   ├── GlobalDataExport / GlobalDataImport / SettingsView / SettingsComponents   # 全量导出导入,设置页(统一图标框/状态行/异常卡/三段式弹窗组件)
 │   ├── TransparentBackgroundStore / SlicePickerView           # 小组件透明背景
 │   └── DataFileRecovery.swift         # 数据文件保护:损坏留档、保存失败记录、导入快照(两个 target 共用)
 ├── WidgetSources/                     # 小组件扩展
 │   ├── MemoWidgets.swift              # 入口
+│   ├── WidgetTheme.swift              # 小组件共用 Token:进度环、进度条、徽标、透明背景下的可读底色
 │   ├── MemoListWidget / MemoWidgetViews / ReminderEntities / ToggleReminderIntent   # 待办小组件、选分类、勾选
 │   ├── MemoLiveActivity.swift         # 实时活动与灵动岛
 │   └── PetFeedingWidget* / FeedingWidgetIntents   # 进食小组件与快捷记录

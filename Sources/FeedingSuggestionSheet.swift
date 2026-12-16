@@ -14,10 +14,10 @@ struct FeedingSuggestionSheet: View {
     @State private var includeAllSpecies: Bool = false
     @State private var includeAllergyMatches: Bool = false
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     private var activePet: PetProfile {
         store.pets.first(where: { $0.id == pet.id }) ?? pet
@@ -88,7 +88,7 @@ struct FeedingSuggestionSheet: View {
                 .padding(.horizontal)
                 .padding(.vertical, 12)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .navigationTitle("缺口喂食建议")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -222,7 +222,7 @@ struct FeedingSuggestionSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Filters & Allergy Banner
@@ -245,7 +245,7 @@ struct FeedingSuggestionSheet: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(
-                        includeAllSpecies ? Color(uiColor: .secondarySystemGroupedBackground) : Self.cobaltBlue.opacity(0.14),
+                        includeAllSpecies ? AppTheme.cardBackground : Self.cobaltBlue.opacity(0.14),
                         in: Capsule()
                     )
                     .overlay(
@@ -295,7 +295,7 @@ struct FeedingSuggestionSheet: View {
         .padding(.vertical, 9)
         .background(
             (includeAllergyMatches ? Self.amberOrange : Self.mintGreen).opacity(0.10),
-            in: RoundedRectangle(cornerRadius: 12)
+            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
         )
     }
 
@@ -375,7 +375,7 @@ struct FeedingSuggestionSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func comboItemRow(_ allocation: ComboFoodAllocation) -> some View {
@@ -526,7 +526,7 @@ struct FeedingSuggestionSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Empty States

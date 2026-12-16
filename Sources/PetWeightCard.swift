@@ -112,29 +112,24 @@ struct PetWeightCard: View {
 
     @State private var logTarget: WeightLogTarget?
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
-
     /// 每日目标是否需要跟着体重更新的判定线（建议值与当前目标相差 ≥ 2%）
     private static let targetSyncThreshold = 0.02
 
     var body: some View {
         let analysis = store.weightAnalysis(for: pet)
 
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("体重", systemImage: "scalemass")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Self.cobaltBlue)
+                    .foregroundStyle(AppTheme.brand)
                 Spacer()
                 NavigationLink {
                     PetWeightTrendView(store: store, initialPetID: pet.id)
                 } label: {
                     Text("趋势详情 →")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Self.cobaltBlue)
+                        .foregroundStyle(AppTheme.brand)
                 }
             }
 
@@ -151,8 +146,7 @@ struct PetWeightCard: View {
                 emptyState
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .appCard()
         .sheet(item: $logTarget) { target in
             PetWeightEntrySheet(store: store, pet: pet, target: target)
         }
@@ -178,12 +172,10 @@ struct PetWeightCard: View {
                 logTarget = .create(petID: pet.id)
             } label: {
                 Text("＋ 记体重")
-                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .fixedSize()
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
         }
     }
 
@@ -217,9 +209,9 @@ struct PetWeightCard: View {
 
     private func trendColor(_ direction: WeightTrendDirection) -> Color {
         switch direction {
-        case .losing: return Self.coralRed
-        case .gaining: return Self.amberOrange
-        case .stable: return Self.mintGreen
+        case .losing: return AppTheme.danger
+        case .gaining: return AppTheme.warning
+        case .stable: return AppTheme.success
         case .insufficientData: return Color(uiColor: .secondaryLabel)
         }
     }
@@ -261,7 +253,7 @@ struct PetWeightCard: View {
                 ForEach(timeline) { point in
                     LineMark(x: .value("日期", point.date), y: .value("有效体重", point.kg))
                         .interpolationMethod(.stepStart)
-                        .foregroundStyle(Self.mintGreen)
+                        .foregroundStyle(AppTheme.success)
                         .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 }
             }
@@ -269,14 +261,14 @@ struct PetWeightCard: View {
             ForEach(points) { point in
                 PointMark(x: .value("日期", point.date), y: .value("体重", point.kg))
                     .symbolSize(point.isPostMeal ? 90 : 50)
-                    .foregroundStyle(point.isPostMeal ? Self.amberOrange : Self.cobaltBlue)
+                    .foregroundStyle(point.isPostMeal ? AppTheme.warning : AppTheme.brand)
             }
 
             // 餐后读数画成空心：在底色圆点上再盖一个卡片底色的小圆
             ForEach(postMealPoints) { point in
                 PointMark(x: .value("日期", point.date), y: .value("体重", point.kg))
                     .symbolSize(42)
-                    .foregroundStyle(Color(uiColor: .secondarySystemGroupedBackground))
+                    .foregroundStyle(AppTheme.cardBackground)
             }
         }
         .chartXScale(domain: WeightChartScale.xDomain(from: cutoff, to: now))
@@ -288,11 +280,11 @@ struct PetWeightCard: View {
 
     private func legendRow(recentCount: Int) -> some View {
         HStack(spacing: 10) {
-            WeightLegendItem(style: .dot, color: Self.cobaltBlue, label: "空腹称重")
+            WeightLegendItem(style: .dot, color: AppTheme.brand, label: "空腹称重")
                 .font(.caption2)
-            WeightLegendItem(style: .ring, color: Self.amberOrange, label: "餐后称重")
+            WeightLegendItem(style: .ring, color: AppTheme.warning, label: "餐后称重")
                 .font(.caption2)
-            WeightLegendItem(style: .dash, color: Self.mintGreen, label: "有效体重")
+            WeightLegendItem(style: .dash, color: AppTheme.success, label: "有效体重")
                 .font(.caption2)
             Spacer(minLength: 4)
             Text("近 14 天 · \(recentCount) 次")
@@ -328,7 +320,7 @@ struct PetWeightCard: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+        .background(AppTheme.soft(color, opacity: 0.10), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private func latestNoteText(_ reading: WeightReadingAnalysis, trend: WeightTrend) -> String {
@@ -390,12 +382,12 @@ struct PetWeightCard: View {
                 Button("更新目标") {
                     store.updateDailyTarget(petID: pet.id, kcal: suggested)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
+                .fixedSize()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Self.cobaltBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            .background(AppTheme.soft(AppTheme.brand, opacity: 0.10), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         }
     }
 
@@ -420,12 +412,10 @@ struct PetWeightCard: View {
                     logTarget = .create(petID: pet.id)
                 } label: {
                     Text("＋ 记体重")
-                        .font(.caption.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
             }
 
             Text("记一次体重后，开始按空腹 / 餐后判断真假变化，并用最新体重配每日所需。")

@@ -7,7 +7,7 @@ struct WatchSettingsSheet: View {
     @ObservedObject var importer: HealthWorkoutImporter
     @Environment(\.dismiss) private var dismiss
 
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let coralRed = AppTheme.danger
 
     private var boundDevice: HealthDevice? {
         guard let sourceID = importer.binding.sourceID else { return nil }
@@ -135,6 +135,7 @@ struct WatchSettingsSheet: View {
                     Text("保留已有记录，只停止后续自动导入。")
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("设置手表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -218,7 +219,7 @@ private struct WatchDevicePicker: View {
                             Spacer()
                             if device.id == importer.binding.sourceID {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(Color(hex: "#2563EB"))
+                                    .foregroundStyle(AppTheme.brand)
                             }
                         }
                     }

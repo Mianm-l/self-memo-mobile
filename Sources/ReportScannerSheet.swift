@@ -60,6 +60,13 @@ struct ReportScannerTarget: Identifiable {
     }
 }
 
+/// 扫描录入报告三步进度：采集 → 核对表头与指标 → 保存
+private enum ReportScanStepState {
+    case done
+    case current
+    case pending
+}
+
 /// 拍照 / 相册 / PDF 检测报告扫描识别与校对保存工作台
 struct ReportScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -189,6 +196,8 @@ struct ReportScannerSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                scanStepSection
+
                 if !isEditingExisting {
                     scanAcquisitionSection
                 }
@@ -213,6 +222,7 @@ struct ReportScannerSheet: View {
                 }
 
                 noteSection
+                saveSection
             }
             .navigationTitle(isEditingExisting ? "编辑检测报告" : "扫描录入检测报告")
             .navigationBarTitleDisplayMode(.inline)
@@ -221,7 +231,7 @@ struct ReportScannerSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(mergeIntoExistingReport && candidateMergeReport != nil ? "合并保存" : "保存") {
+                    Button(saveButtonTitle) {
                         saveReport()
                     }
                     .fontWeight(.semibold)
@@ -317,13 +327,110 @@ struct ReportScannerSheet: View {
 
     // MARK: - Sections
 
+    /// 采集 → 核对 → 保存 三步进度条：已采集内容后第 1 步打勾、第 2 步高亮
+    private var hasAcquiredContent: Bool {
+        !capturedImages.isEmpty
+            || importedPDFURL != nil
+            || !existingAttachments.isEmpty
+            || !rawOCRText.isEmpty
+            || !labItems.isEmpty
+            || !findings.isEmpty
+            || !impressions.isEmpty
+    }
+
+    private var saveButtonTitle: String {
+        mergeIntoExistingReport && candidateMergeReport != nil ? "合并保存" : "保存报告"
+    }
+
+    private var scanStepSection: some View {
+        Section {
+            HStack(spacing: 6) {
+                scanStepBadge(index: 1, title: "采集", state: hasAcquiredContent ? .done : .current)
+                scanStepConnector(active: hasAcquiredContent)
+                scanStepBadge(index: 2, title: "核对表头与指标", state: hasAcquiredContent ? .current : .pending)
+                scanStepConnector(active: false)
+                scanStepBadge(index: 3, title: "保存", state: .pending)
+            }
+            .padding(.vertical, 2)
+        } header: {
+            Text("录入进度")
+        } footer: {
+            Text(isEditingExisting ? "正在编辑已有报告：核对表头与指标后保存。" : "按「采集 → 核对 → 保存」三步完成录入，识别结果可逐项修改。")
+        }
+    }
+
+    private func scanStepBadge(index: Int, title: String, state: ReportScanStepState) -> some View {
+        let tint: Color
+        switch state {
+        case .done: tint = AppTheme.success
+        case .current: tint = AppTheme.brand
+        case .pending: tint = Color(uiColor: .tertiaryLabel)
+        }
+        return HStack(spacing: 5) {
+            ZStack {
+                Circle()
+                    .fill(state == .pending ? Color(uiColor: .tertiarySystemFill) : AppTheme.soft(tint, opacity: 0.16))
+                if state == .done {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(tint)
+                } else {
+                    Text("\(index)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(tint)
+                }
+            }
+            .frame(width: 20, height: 20)
+            Text(title)
+                .font(.caption2.weight(state == .current ? .bold : .semibold))
+                .foregroundStyle(state == .pending ? Color.secondary : Color.primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func scanStepConnector(active: Bool) -> some View {
+        Rectangle()
+            .fill(active ? AppTheme.success.opacity(0.5) : Color(uiColor: .separator).opacity(0.4))
+            .frame(height: 1.5)
+            .frame(maxWidth: .infinity)
+    }
+
+    private var saveSection: some View {
+        Section {
+            Button {
+                saveReport()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text(saveButtonTitle)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    (canSave && !isRecognizing) ? AppTheme.brand : AppTheme.neutralData,
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSave || isRecognizing)
+        } header: {
+            Text("③ 保存")
+        } footer: {
+            Text(isRecognizing ? "正在识别中，完成后即可保存。" : "保存后可在报告详情中继续编辑、校对或追加扫描页。")
+        }
+    }
+
     private var scanAcquisitionSection: some View {
         Section {
             HStack(spacing: 8) {
                 Button {
                     launchCameraScanner()
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         Image(systemName: "doc.viewfinder")
                             .font(.title3)
                         Text(capturedImages.isEmpty ? "拍照扫描" : "加拍一页")
@@ -331,43 +438,56 @@ struct ReportScannerSheet: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .frame(height: 66)
+                    .background(
+                        AppTheme.brand.opacity(isRecognizing ? 0.5 : 1),
+                        in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                    )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#2563EB"))
+                .buttonStyle(.plain)
                 .disabled(isRecognizing)
 
                 Button {
                     showingPhotoPicker = true
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         Image(systemName: "photo.on.rectangle.angled")
                             .font(.title3)
                         Text("相册多选")
                             .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .frame(height: 66)
+                    .background(
+                        AppTheme.soft(AppTheme.brand, opacity: 0.10),
+                        in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                    )
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(isRecognizing)
+                .opacity(isRecognizing ? 0.5 : 1)
 
                 Button {
                     showingPDFImporter = true
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         Image(systemName: "doc.richtext")
                             .font(.title3)
                         Text("导入 PDF")
                             .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .frame(height: 66)
+                    .background(
+                        AppTheme.soft(AppTheme.brand, opacity: 0.10),
+                        in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                    )
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(isRecognizing)
+                .opacity(isRecognizing ? 0.5 : 1)
             }
 
             if isRecognizing {
@@ -379,7 +499,7 @@ struct ReportScannerSheet: View {
                 }
             }
         } header: {
-            Text("采集检测报告")
+            Text("① 采集报告（拍照 / 相册 / PDF）")
         } footer: {
             Text("支持拍照、相册多图或导入 PDF 报告；在微信里打开 PDF 点右上角「用其他应用打开」→「随手备忘」也可直接转发导入识别。")
         }
@@ -451,7 +571,7 @@ struct ReportScannerSheet: View {
         Section {
             Label(message, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .font(.footnote)
-                .foregroundStyle(isError ? Color.red : Color(hex: "#10B981"))
+                .foregroundStyle(isError ? AppTheme.danger : AppTheme.success)
 
             if !rawOCRText.isEmpty && capturedImages.isEmpty {
                 Button("查看 OCR 原文") {
@@ -463,7 +583,7 @@ struct ReportScannerSheet: View {
     }
 
     private var petAndMergeSection: some View {
-        Section("归属宠物与就诊归并") {
+        Section("② 核对：归属宠物与就诊归并") {
             if feedingStore.pets.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("尚未建立宠物档案，请先按识别信息一键创建宠物。")
@@ -498,7 +618,7 @@ struct ReportScannerSheet: View {
                                     systemImage: "doc.on.doc.fill"
                                 )
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(Color(hex: "#2563EB"))
+                                .foregroundStyle(AppTheme.brand)
 
                                 Text("命中规则：\(mergeCandidate.matchReason) · \(Self.mergePreviewDetailText(mergeCandidate.stats))")
                                     .font(.caption2)
@@ -515,7 +635,7 @@ struct ReportScannerSheet: View {
                                 systemImage: "arrow.triangle.merge"
                             )
                             .font(.caption)
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                         }
                     }
                 }
@@ -524,7 +644,7 @@ struct ReportScannerSheet: View {
     }
 
     private var headerMetadataSection: some View {
-        Section("报告表头信息（可核对修改）") {
+        Section("② 核对：报告表头信息（可点开修改）") {
             HStack {
                 Text("检查名称")
                 Spacer()
@@ -638,17 +758,17 @@ struct ReportScannerSheet: View {
                 Label("手动补充一条指标", systemImage: "plus.circle")
             }
         } header: {
-            Text("检验指标核对（点击行可修改数值）")
+            Text("② 核对：检验指标（点击行可修改数值）")
         }
     }
 
     private var narrativeReviewSection: some View {
-        Section("检查印象、所见与临床提示") {
+        Section("② 核对：检查印象、所见与临床提示") {
             ForEach(Array(impressions.enumerated()), id: \.offset) { idx, _ in
                 HStack(alignment: .top, spacing: 8) {
                     Text("印象 \(idx + 1)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color(hex: "#F59E0B"))
+                        .foregroundStyle(AppTheme.warning)
                         .padding(.top, 4)
                     TextField("诊断印象", text: Binding(
                         get: { impressions[idx] },
@@ -731,7 +851,7 @@ struct ReportScannerSheet: View {
     }
 
     private var noteSection: some View {
-        Section("补充备注（可选）") {
+        Section("② 补充备注（可选）") {
             TextField("例如：医生口头交代、复查安排等", text: $note, axis: .vertical)
                 .lineLimit(2...5)
         }
@@ -1282,7 +1402,7 @@ struct AttachmentPreviewGallerySheet: View {
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                                 .environment(\.colorScheme, .dark)
                                 .padding(.horizontal, 14)
                                 .padding(.bottom, 16)

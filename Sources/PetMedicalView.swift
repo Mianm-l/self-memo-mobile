@@ -56,10 +56,10 @@ struct PetMedicalView: View {
         let dueDate: Date
     }
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     var body: some View {
         NavigationStack {
@@ -287,7 +287,7 @@ struct PetMedicalView: View {
             .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
     }
 
     // MARK: - Main Content
@@ -296,7 +296,7 @@ struct PetMedicalView: View {
         let visits = filteredVisits(for: pet.id)
 
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 petSwitcherStrip(activePet: pet)
                 healthHeroCard(for: pet)
                 searchAndFilterSection
@@ -311,8 +311,9 @@ struct PetMedicalView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 8)
+            .appTabBarBottomInset()
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
     }
 
     // MARK: - Pet Switcher
@@ -340,7 +341,7 @@ struct PetMedicalView: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
                         .background(
-                            isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                            isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                             in: Capsule()
                         )
                         .overlay(
@@ -358,7 +359,7 @@ struct PetMedicalView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                        .background(AppTheme.cardBackground, in: Capsule())
                         .overlay(
                             Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         )
@@ -370,258 +371,404 @@ struct PetMedicalView: View {
 
     // MARK: - Health Hero Card
 
+    /// 健康摘要卡按「状态与风险 → 核心指标 → 操作入口」三层排布：
+    /// 1) 基础档案 + 过敏/慢性病风险标签 + 此刻最需要处理的用药与到期提醒；
+    /// 2) 我的关注指标（横向卡片）与近期异常关注指标分开呈现；
+    /// 3) 扫描/导入报告为唯一主按钮，其余录入与导出收拢为次按钮和菜单。
     private func healthHeroCard(for pet: PetProfile) -> some View {
         let trackedSnapshots = medicalStore.trackedIndicatorSnapshots(for: pet)
         let abnormalHighlights = medicalStore.recentHighlightedIndicators(for: pet.id, limit: 6)
         let activeMeds = medicalStore.activeMedications(for: pet.id)
         let upcomingReminders = medicalStore.upcomingRemindersSummary(for: pet.id)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text("\(pet.species.emoji) \(pet.name)")
-                            .font(.headline)
-                        Text(petProfileMetaText(pet))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if !pet.breed.isEmpty {
-                        Text(pet.breed)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer()
-
-                Button("健康标签") {
-                    editingHealthTagsPetID = pet.id
-                }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Button("档案") {
-                    directPetEditorTarget = .edit(pet)
-                }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                heroIdentityRow(pet: pet)
+                riskTagsRow(pet: pet)
+                attentionBlock(activeMeds: activeMeds, reminders: upcomingReminders)
             }
 
-            if !pet.chronicConditions.isEmpty || !pet.allergies.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(pet.allergies, id: \.self) { allergy in
-                            tagCapsule(text: "过敏：\(allergy)", color: Self.coralRed)
-                        }
-                        ForEach(pet.chronicConditions, id: \.self) { condition in
-                            tagCapsule(text: condition, color: Self.amberOrange)
-                        }
-                    }
+            Divider().opacity(0.5)
+
+            VStack(alignment: .leading, spacing: 10) {
+                trackedIndicatorsSection(pet: pet, snapshots: trackedSnapshots)
+                if !abnormalHighlights.isEmpty {
+                    abnormalIndicatorsBlock(abnormalHighlights)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
+            Divider().opacity(0.5)
+
+            heroActionsRow(pet: pet)
+        }
+        .appCard()
+    }
+
+    private func heroIdentityRow(pet: PetProfile) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "star.fill")
-                            .font(.caption2)
-                            .foregroundStyle(Self.amberOrange)
-                        Text("我的关注指标")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        managingTrackedIndicatorsPetID = pet.id
-                    } label: {
-                        Text(trackedSnapshots.isEmpty ? "+ 添加关注" : "管理 (\(trackedSnapshots.count))")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Self.cobaltBlue)
-                    }
-                    .buttonStyle(.plain)
+                    Text("\(pet.species.emoji) \(pet.name)")
+                        .font(.headline)
+                    Text(petProfileMetaText(pet))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-
-                if trackedSnapshots.isEmpty {
-                    Button {
-                        managingTrackedIndicatorsPetID = pet.id
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(Self.cobaltBlue)
-                            Text("添加常驻关注指标（如 TT4、CREA、ALT 等，正常或异常都持续追踪）")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(trackedSnapshots) { snapshot in
-                                if let series = snapshot.series {
-                                    NavigationLink {
-                                        LabTrendSeriesDetailView(
-                                            feedingStore: feedingStore,
-                                            medicalStore: medicalStore,
-                                            petID: pet.id,
-                                            series: series
-                                        )
-                                    } label: {
-                                        trackedIndicatorCard(snapshot)
-                                    }
-                                    .buttonStyle(.plain)
-                                } else if let reportID = snapshot.latestReportID {
-                                    NavigationLink {
-                                        MedicalReportDetailView(
-                                            feedingStore: feedingStore,
-                                            medicalStore: medicalStore,
-                                            reportID: reportID
-                                        )
-                                    } label: {
-                                        trackedIndicatorCard(snapshot)
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    Button {
-                                        managingTrackedIndicatorsPetID = pet.id
-                                    } label: {
-                                        trackedIndicatorCard(snapshot)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
+                if !pet.breed.isEmpty {
+                    Text(pet.breed)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            if !abnormalHighlights.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("近期异常关注指标")
+            Spacer(minLength: 6)
+
+            Button("健康标签") {
+                editingHealthTagsPetID = pet.id
+            }
+            .buttonStyle(AppTintedCapsuleButtonStyle(tint: Self.cobaltBlue))
+
+            Button("档案") {
+                directPetEditorTarget = .edit(pet)
+            }
+            .buttonStyle(AppTintedCapsuleButtonStyle(tint: Color(uiColor: .secondaryLabel)))
+        }
+    }
+
+    @ViewBuilder
+    private func riskTagsRow(pet: PetProfile) -> some View {
+        if pet.allergies.isEmpty && pet.chronicConditions.isEmpty {
+            Button {
+                editingHealthTagsPetID = pet.id
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus.circle")
+                        .font(.caption2)
+                    Text("未记录过敏史 / 慢性病，点此补充")
+                        .font(.caption2)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(AppTheme.innerFill, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(pet.allergies, id: \.self) { allergy in
+                        riskTagCapsule(text: "过敏：\(allergy)", icon: "exclamationmark.triangle.fill", color: Self.coralRed)
+                    }
+                    ForEach(pet.chronicConditions, id: \.self) { condition in
+                        riskTagCapsule(text: condition, icon: "heart.text.square.fill", color: Self.amberOrange)
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+        }
+    }
+
+    private func riskTagCapsule(text: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .bold))
+            Text(text)
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(AppTheme.soft(color, opacity: 0.12), in: Capsule())
+    }
+
+    /// 顶层提醒块：正在用药 + 即将到期的疫苗/驱虫/复诊（7 天内用琥珀标出「临近」）
+    @ViewBuilder
+    private func attentionBlock(
+        activeMeds: [MedicationEntry],
+        reminders: [(visitID: UUID, title: String, date: Date, linkedReminderID: String?)]
+    ) -> some View {
+        if !activeMeds.isEmpty || !reminders.isEmpty {
+            let soonCount = reminders.filter { reminderDaysUntil($0.date) <= 7 }.count
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 5) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.caption2)
+                        .foregroundStyle(soonCount > 0 ? Self.amberOrange : .secondary)
+                    Text("此刻需要关注")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(abnormalHighlights, id: \.item.id) { entry in
-                                let spec = PetMedicalStore.normalizedSpecimen(for: entry.report)
+                    Spacer()
+                    if soonCount > 0 {
+                        AppBadge(text: "\(soonCount) 项临近", color: Self.amberOrange)
+                    }
+                }
+
+                if !activeMeds.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "pills.fill")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.medical)
+                            .frame(width: 26, height: 26)
+                            .background(
+                                AppTheme.soft(AppTheme.medical, opacity: 0.12),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("正在用药 · \(activeMeds.count) 种")
+                                .font(.caption.weight(.semibold))
+                            Text(activeMeds.map(\.displayNameWithBrand).joined(separator: "、"))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 4)
+                        AppBadge(text: "用药中", color: AppTheme.medical)
+                    }
+                }
+
+                if !reminders.isEmpty {
+                    if !activeMeds.isEmpty {
+                        Divider().opacity(0.5)
+                    }
+                    ForEach(Array(reminders.prefix(3).enumerated()), id: \.offset) { _, item in
+                        reminderSummaryRow(item)
+                    }
+                }
+            }
+            .appInnerCard(padding: 12, fill: AppTheme.innerFill)
+        }
+    }
+
+    private func reminderSummaryRow(
+        _ item: (visitID: UUID, title: String, date: Date, linkedReminderID: String?)
+    ) -> some View {
+        let days = reminderDaysUntil(item.date)
+        let isSoon = days <= 7
+        let hasReminder = item.linkedReminderID != nil
+        let tint: Color = hasReminder ? Self.mintGreen : (isSoon ? Self.amberOrange : AppTheme.medical)
+
+        return HStack(spacing: 8) {
+            Image(systemName: hasReminder ? "checkmark.circle.fill" : (isSoon ? "bell.badge.fill" : "calendar.badge.clock"))
+                .font(.caption)
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(
+                    AppTheme.soft(tint, opacity: 0.12),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Text("\(PetMedicalStore.formatShortDate(item.date)) · \(reminderRelativeDayText(days))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(isSoon ? Self.amberOrange : .secondary)
+            }
+            Spacer(minLength: 4)
+            if hasReminder {
+                Text("已同步提醒")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Self.mintGreen)
+            } else if isSoon {
+                AppBadge(text: "待写入提醒", color: Self.amberOrange)
+            }
+        }
+    }
+
+    private func reminderDaysUntil(_ date: Date) -> Int {
+        let calendar = Calendar.current
+        return calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: Date()),
+            to: calendar.startOfDay(for: date)
+        ).day ?? 0
+    }
+
+    private func reminderRelativeDayText(_ days: Int) -> String {
+        switch days {
+        case ..<0: return "已过 \(-days) 天"
+        case 0: return "今天"
+        case 1: return "明天"
+        default: return "还有 \(days) 天"
+        }
+    }
+
+    private func trackedIndicatorsSection(
+        pet: PetProfile,
+        snapshots: [PetMedicalStore.TrackedIndicatorSnapshot]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "star.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Self.amberOrange)
+                Text("我的关注指标")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                if !snapshots.isEmpty {
+                    Text("\(snapshots.count)")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    managingTrackedIndicatorsPetID = pet.id
+                } label: {
+                    Text(snapshots.isEmpty ? "＋ 添加关注" : "管理")
+                }
+                .buttonStyle(AppTintedCapsuleButtonStyle(tint: Self.cobaltBlue))
+            }
+
+            if snapshots.isEmpty {
+                Button {
+                    managingTrackedIndicatorsPetID = pet.id
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(Self.cobaltBlue)
+                        Text("添加常驻关注指标（如 TT4、CREA、ALT 等）")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(
+                        AppTheme.innerFill,
+                        in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(snapshots) { snapshot in
+                            if let series = snapshot.series {
+                                NavigationLink {
+                                    LabTrendSeriesDetailView(
+                                        feedingStore: feedingStore,
+                                        medicalStore: medicalStore,
+                                        petID: pet.id,
+                                        series: series
+                                    )
+                                } label: {
+                                    trackedIndicatorCard(snapshot)
+                                }
+                                .buttonStyle(.plain)
+                            } else if let reportID = snapshot.latestReportID {
                                 NavigationLink {
                                     MedicalReportDetailView(
                                         feedingStore: feedingStore,
                                         medicalStore: medicalStore,
-                                        reportID: entry.report.id
+                                        reportID: reportID
                                     )
                                 } label: {
-                                    HStack(spacing: 4) {
-                                        Text(entry.item.shortKey)
-                                            .font(.caption2.weight(.bold))
-                                        if spec.key != "unspecified" {
-                                            Text(spec.label)
-                                                .font(.system(size: 9, weight: .medium))
-                                                .opacity(0.8)
-                                        }
-                                        Text(entry.item.valueText)
-                                            .font(.caption2.weight(.semibold).monospacedDigit())
-                                        Text(entry.item.flag == .low ? "↓" : "↑")
-                                            .font(.caption2.weight(.bold))
-                                    }
-                                    .foregroundStyle(entry.item.flag.color)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(entry.item.flag.color.opacity(0.13), in: Capsule())
+                                    trackedIndicatorCard(snapshot)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                Button {
+                                    managingTrackedIndicatorsPetID = pet.id
+                                } label: {
+                                    trackedIndicatorCard(snapshot)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
+                    .padding(.vertical, 1)
                 }
             }
+        }
+    }
 
-            if !activeMeds.isEmpty || !upcomingReminders.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    if !activeMeds.isEmpty {
-                        HStack(spacing: 6) {
-                            Image(systemName: "pills.fill")
-                                .font(.caption)
-                                .foregroundStyle(Color(hex: "#8B5CF6"))
-                            Text("当前用药：\(activeMeds.map(\.displayNameWithBrand).joined(separator: "、"))")
-                                .font(.caption)
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
-                        }
-                    }
-
-                    ForEach(Array(upcomingReminders.prefix(2).enumerated()), id: \.offset) { _, item in
-                        HStack(spacing: 6) {
-                            Image(systemName: item.linkedReminderID == nil ? "bell.badge" : "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(item.linkedReminderID == nil ? Self.amberOrange : Self.mintGreen)
-                            Text("\(PetMedicalStore.formatShortDate(item.date)) · \(item.title)")
-                                .font(.caption)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Spacer()
-                            if item.linkedReminderID != nil {
-                                Text("已同步提醒")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(Self.mintGreen)
-                            }
-                        }
-                    }
-                }
+    private func abnormalIndicatorsBlock(
+        _ entries: [(report: MedicalReport, item: LabIndicatorItem)]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Self.coralRed)
+                Text("近期异常关注指标")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(entries.count) 项")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
 
-            Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(entries, id: \.item.id) { entry in
+                        NavigationLink {
+                            MedicalReportDetailView(
+                                feedingStore: feedingStore,
+                                medicalStore: medicalStore,
+                                reportID: entry.report.id
+                            )
+                        } label: {
+                            abnormalIndicatorChip(entry)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+        }
+        .padding(10)
+        .background(
+            AppTheme.soft(Self.coralRed, opacity: 0.06),
+            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+        )
+    }
+
+    private func abnormalIndicatorChip(
+        _ entry: (report: MedicalReport, item: LabIndicatorItem)
+    ) -> some View {
+        let spec = PetMedicalStore.normalizedSpecimen(for: entry.report)
+        let color = entry.item.flag.color
+        return HStack(spacing: 4) {
+            Text(entry.item.shortKey)
+                .font(.caption2.weight(.bold))
+            if spec.key != "unspecified" {
+                Text(spec.label)
+                    .font(.system(size: 9, weight: .medium))
+                    .opacity(0.75)
+            }
+            Text(entry.item.valueText)
+                .font(.caption2.weight(.semibold).monospacedDigit())
+            Text(entry.item.flag == .low ? "↓" : "↑")
+                .font(.caption2.weight(.bold))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(AppTheme.cardBackground, in: Capsule())
+        .overlay(
+            Capsule().strokeBorder(AppTheme.soft(color, opacity: 0.28), lineWidth: 1)
+        )
+    }
+
+    /// 高频动作：扫报告/导入为唯一主按钮；记病历/驱虫、指标趋势为次按钮；PDF 导出等收进 ⋯ 菜单
+    private func heroActionsRow(pet: PetProfile) -> some View {
+        VStack(spacing: 8) {
+            Button {
+                scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+            } label: {
+                Label("扫描 / 导入报告", systemImage: "doc.viewfinder")
+            }
+            .buttonStyle(MedicalPrimaryPillButtonStyle(tint: Self.cobaltBlue))
 
             HStack(spacing: 8) {
-                if filter == .care {
-                    Button {
-                        visitEditorTarget = MedicalVisitEditorTarget(
-                            petID: pet.id,
-                            defaultEventType: .medication,
-                            autoScanBox: .camera
-                        )
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "camera.fill")
-                            Text("扫药盒 / 驱虫")
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.cobaltBlue)
-                    .font(.caption.weight(.semibold))
-                    .controlSize(.small)
-                } else {
-                    Button {
-                        scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "doc.viewfinder")
-                            Text("扫描 / 导入报告")
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.cobaltBlue)
-                    .font(.caption.weight(.semibold))
-                    .controlSize(.small)
-                }
-
                 Menu {
                     Button {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, defaultEventType: .medication, autoScanBox: .camera)
@@ -655,56 +802,47 @@ struct PetMedicalView: View {
                         Label("症状观察", systemImage: "waveform.path.ecg")
                     }
                 } label: {
-                    Label(filter == .care ? "扫驱虫/手记" : "记病历/驱虫", systemImage: "square.and.pencil")
-                        .frame(maxWidth: .infinity)
+                    MedicalActionPillLabel(title: "记病历 / 驱虫", systemImage: "square.and.pencil", trailingChevron: true)
                 }
-                .buttonStyle(.bordered)
-                .font(.caption.weight(.semibold))
-                .controlSize(.small)
-            }
 
-            HStack(spacing: 8) {
                 Button {
                     trendDashboardPetID = pet.id
                 } label: {
-                    Label("指标变化趋势", systemImage: "chart.line.uptrend.xyaxis")
-                        .frame(maxWidth: .infinity)
+                    MedicalActionPillLabel(title: "指标趋势", systemImage: "chart.line.uptrend.xyaxis")
                 }
-                .buttonStyle(.bordered)
-                .font(.caption.weight(.medium))
-                .controlSize(.small)
+                .buttonStyle(.plain)
 
-                Button {
-                    pdfExportPetID = pet.id
+                Menu {
+                    Button {
+                        pdfExportPetID = pet.id
+                    } label: {
+                        Label("生成 PDF 病历摘要", systemImage: "doc.text.fill")
+                    }
+                    Button {
+                        editingHealthTagsPetID = pet.id
+                    } label: {
+                        Label("编辑健康标签", systemImage: "tag.fill")
+                    }
+                    Button {
+                        directPetEditorTarget = .edit(pet)
+                    } label: {
+                        Label("编辑宠物档案", systemImage: "pawprint.fill")
+                    }
                 } label: {
-                    Label("生成 PDF 病历摘要", systemImage: "doc.text")
-                        .frame(maxWidth: .infinity)
+                    MedicalIconPillLabel(systemImage: "ellipsis")
                 }
-                .buttonStyle(.bordered)
-                .font(.caption.weight(.medium))
-                .controlSize(.small)
+                .accessibilityLabel("更多操作")
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func tagCapsule(text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.13), in: Capsule())
     }
 
     // MARK: - Search & Filter
 
     private var searchAndFilterSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.caption)
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                 TextField("搜索医院、诊断、指标(如 cCRP)、药物…", text: $searchText)
                     .font(.subheadline)
@@ -713,15 +851,18 @@ struct PetMedicalView: View {
                         searchText = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 14)
+            .frame(height: medicalSearchControlHeight)
+            .background(AppTheme.cardBackground, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 1)
+            )
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -731,20 +872,25 @@ struct PetMedicalView: View {
                             filter = option
                         } label: {
                             Text(option.label)
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(isSelected ? Self.cobaltBlue : .primary)
+                                .padding(.horizontal, 13)
+                                .frame(height: medicalSearchControlHeight)
                                 .background(
-                                    isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                    isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                                     in: Capsule()
                                 )
                                 .overlay(
-                                    Capsule().strokeBorder(isSelected ? Self.cobaltBlue : Color(uiColor: .separator).opacity(0.3), lineWidth: 1)
+                                    Capsule().strokeBorder(
+                                        isSelected ? Self.cobaltBlue : Color(uiColor: .separator).opacity(0.28),
+                                        lineWidth: isSelected ? 1.2 : 1
+                                    )
                                 )
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 1)
             }
         }
     }
@@ -753,18 +899,19 @@ struct PetMedicalView: View {
 
     private func visitCard(_ visit: MedicalVisit, pet: PetProfile) -> some View {
         let attachedReports = medicalStore.reports(forVisit: visit.id)
+        let cleanDoctor = PetMedicalStore.sanitizedDoctorName(visit.doctorName)
 
         return VStack(alignment: .leading, spacing: 10) {
-            // 卡片头部：日期 + 类型 + 医院 + 操作
+            // 头部：类型徽标 + 日期 / 标题 / 医院·医生 + 轻量操作
             HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Label(visit.eventType.label, systemImage: visit.eventType.systemImage)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(visit.eventType.color)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(visit.eventType.color.opacity(0.14), in: Capsule())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(AppTheme.soft(visit.eventType.color), in: Capsule())
 
                         Text(PetMedicalStore.formatDate(visit.visitDate))
                             .font(.caption.weight(.medium).monospacedDigit())
@@ -772,78 +919,71 @@ struct PetMedicalView: View {
                     }
 
                     Text(visit.title)
-                        .font(.subheadline.weight(.bold))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    let cleanDoctor = PetMedicalStore.sanitizedDoctorName(visit.doctorName)
                     if !visit.hospitalName.isEmpty || !cleanDoctor.isEmpty {
-                        Text([visit.hospitalName, cleanDoctor.isEmpty ? "" : "医生：\(cleanDoctor)"].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Label(
+                            [visit.hospitalName, cleanDoctor.isEmpty ? "" : "医生：\(cleanDoctor)"]
+                                .filter { !$0.isEmpty }
+                                .joined(separator: " · "),
+                            systemImage: "building.2"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     Button {
                         scannerTarget = ReportScannerTarget(petID: pet.id, visitID: visit.id, autoStart: nil)
                     } label: {
                         Image(systemName: "doc.badge.plus")
-                            .font(.subheadline)
-                            .padding(6)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                            .background(AppTheme.innerFill, in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("为该次记录添加报告")
 
                     Button {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, editingVisit: visit)
                     } label: {
                         Image(systemName: "pencil")
-                            .font(.subheadline)
-                            .padding(6)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                            .background(AppTheme.innerFill, in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("编辑该次记录")
                 }
             }
 
-            // 症状 / 诊断 / 处置摘要
-            if !visit.symptoms.isEmpty {
-                detailSnippet(label: "症状", text: visit.symptoms)
-            }
-            if !visit.diagnosis.isEmpty {
-                detailSnippet(label: "诊断", text: visit.diagnosis)
-            }
-            if !visit.treatmentPlan.isEmpty {
-                detailSnippet(label: "处置", text: visit.treatmentPlan)
+            // 摘要：症状 / 诊断 / 处置（长内容留给编辑页与详情）
+            if !visit.symptoms.isEmpty || !visit.diagnosis.isEmpty || !visit.treatmentPlan.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !visit.symptoms.isEmpty {
+                        detailSnippet(label: "症状", text: visit.symptoms)
+                    }
+                    if !visit.diagnosis.isEmpty {
+                        detailSnippet(label: "诊断", text: visit.diagnosis)
+                    }
+                    if !visit.treatmentPlan.isEmpty {
+                        detailSnippet(label: "处置", text: visit.treatmentPlan)
+                    }
+                }
             }
 
-            // 用药胶囊
+            // 用药块（柔和紫语义）
             if !visit.medications.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(visit.medications) { med in
-                        HStack(spacing: 6) {
-                            Image(systemName: "pills")
-                                .font(.caption2)
-                                .foregroundStyle(Color(hex: "#8B5CF6"))
-                            Text(med.displayNameWithBrand)
-                                .font(.caption.weight(.semibold))
-                            if !med.summaryLine.isEmpty {
-                                Text("· \(med.summaryLine)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if med.isOngoing {
-                                Text("用药中")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(Color(hex: "#8B5CF6"))
-                            }
-                        }
-                    }
-                }
-                .padding(8)
-                .background(Color(hex: "#8B5CF6").opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                medicationBlock(visit.medications)
             }
 
             // 疫苗 / 驱虫下次提醒联动条
@@ -872,19 +1012,26 @@ struct PetMedicalView: View {
                     )
                 } label: {
                     Label("查看药盒 / 扫描原图（\(otherAttachments.count) 张）", systemImage: "photo.on.rectangle")
-                        .font(.caption.weight(.medium))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .background(AppTheme.innerFill, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(.plain)
             }
 
             // 归并在此就诊下的所有检测报告（如 血常规 + cCRP + 腹超）
             if !attachedReports.isEmpty {
-                Divider()
+                Divider().opacity(0.5)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("关联检测报告（\(attachedReports.count) 份）")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text("关联检测报告")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        AppBadge(text: "\(attachedReports.count) 份", color: AppTheme.deviceBadge)
+                    }
 
                     ForEach(attachedReports) { report in
                         NavigationLink {
@@ -901,8 +1048,45 @@ struct PetMedicalView: View {
                 }
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .appCard()
+    }
+
+    private func medicationBlock(_ medications: [MedicationEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(medications.enumerated()), id: \.element.id) { idx, med in
+                if idx > 0 {
+                    Divider().opacity(0.45)
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "pills.fill")
+                        .font(.caption2)
+                        .foregroundStyle(AppTheme.medical)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            AppTheme.soft(AppTheme.medical, opacity: 0.14),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(med.displayNameWithBrand)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        if !med.summaryLine.isEmpty {
+                            Text(med.summaryLine)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    if med.isOngoing {
+                        AppBadge(text: "用药中", color: AppTheme.medical)
+                    } else {
+                        AppBadge(text: "已停药", color: AppTheme.deviceBadge)
+                    }
+                }
+            }
+        }
+        .appInnerCard(padding: 10, fill: AppTheme.soft(AppTheme.medical, opacity: 0.08))
     }
 
     @ViewBuilder
@@ -949,9 +1133,9 @@ struct PetMedicalView: View {
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 78, height: 78)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 10)
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                                 .strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 0.5)
                                         )
 
@@ -975,45 +1159,70 @@ struct PetMedicalView: View {
     }
 
     private func detailSnippet(label: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .top, spacing: 8) {
             Text(label)
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .frame(width: 34)
+                .padding(.vertical, 3)
                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
             Text(text)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.primary)
-                .lineLimit(3)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
     }
 
-    private func preventiveBanner(_ prev: PreventiveDetail, visit: MedicalVisit, pet: PetProfile) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "syringe.fill")
+    /// 疫苗/驱虫与复诊提示条的统一容器：14pt 内嵌圆角 + 左侧语义图标块 + 右侧动作/状态对齐
+    private func visitInfoStrip<Content: View, Trailing: View>(
+        tint: Color,
+        icon: String,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: icon)
                 .font(.caption)
-                .foregroundStyle(Self.mintGreen)
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(
+                    AppTheme.soft(tint, opacity: 0.16),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+            content()
+            Spacer(minLength: 4)
+            trailing()
+        }
+        .appInnerCard(padding: 10, fill: AppTheme.soft(tint, opacity: 0.09))
+    }
+
+    private func preventiveBanner(_ prev: PreventiveDetail, visit: MedicalVisit, pet: PetProfile) -> some View {
+        visitInfoStrip(tint: Self.mintGreen, icon: "syringe.fill") {
             VStack(alignment: .leading, spacing: 2) {
                 Text(prev.displayHeadline)
                     .font(.caption.weight(.semibold))
+                    .lineLimit(2)
                 if !prev.detailMetaSummary.isEmpty {
                     Text(prev.detailMetaSummary)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 if let next = prev.nextDueDate {
                     Text("下次计划：\(PetMedicalStore.formatDate(next))")
-                        .font(.caption2.monospacedDigit())
+                        .font(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
-            if let next = prev.nextDueDate {
+        } trailing: {
+            if prev.nextDueDate != nil {
                 if let listName = prev.linkedReminderListName {
                     Label("已提醒·\(listName)", systemImage: "checkmark.circle.fill")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Self.mintGreen)
+                        .lineLimit(1)
                 } else {
                     Button("写入提醒") {
                         let namePart = [prev.brand, prev.productName].filter { !$0.isEmpty }.joined(separator: " ")
@@ -1026,38 +1235,33 @@ struct PetMedicalView: View {
                             kind: .preventive,
                             title: title,
                             notes: "来自宠物病史 · 上次记录 \(PetMedicalStore.formatDate(visit.visitDate))",
-                            dueDate: next
+                            dueDate: prev.nextDueDate ?? visit.visitDate
                         )
                     }
-                    .font(.caption2.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    .buttonStyle(AppTintedCapsuleButtonStyle(tint: Self.mintGreen))
                 }
             }
         }
-        .padding(8)
-        .background(Self.mintGreen.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func followUpBanner(_ followUpDate: Date, visit: MedicalVisit, pet: PetProfile) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "calendar.badge.clock")
-                .font(.caption)
-                .foregroundStyle(Self.amberOrange)
-            VStack(alignment: .leading, spacing: 1) {
+        visitInfoStrip(tint: Self.amberOrange, icon: "calendar.badge.clock") {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("复诊预约：\(PetMedicalStore.formatDate(followUpDate))")
                     .font(.caption.weight(.semibold).monospacedDigit())
                 if !visit.followUpNote.isEmpty {
                     Text(visit.followUpNote)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
-            Spacer()
+        } trailing: {
             if let listName = visit.followUpReminderListName {
                 Label("已提醒·\(listName)", systemImage: "checkmark.circle.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Self.mintGreen)
+                    .lineLimit(1)
             } else {
                 Button("写入提醒") {
                     let detail = visit.followUpNote.isEmpty ? "\(visit.title)复诊" : visit.followUpNote
@@ -1072,16 +1276,15 @@ struct PetMedicalView: View {
                         dueDate: followUpDate
                     )
                 }
-                .font(.caption2.weight(.semibold))
-                .buttonStyle(.borderedProminent)
-                .controlSize(.mini)
+                .buttonStyle(AppTintedCapsuleButtonStyle(tint: Self.amberOrange))
             }
         }
-        .padding(8)
-        .background(Self.amberOrange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
+    /// 关联报告行：左侧类别图标，中间标题 + 摘要，右侧突出「正常 / 异常」状态徽标，点进详情看参考范围条
     private func reportRowCard(_ report: MedicalReport) -> some View {
+        let isAbnormal = report.hasAnyAbnormality
+        let statusColor = isAbnormal ? Self.coralRed : Self.mintGreen
         let previewTags: [String] = {
             if !report.abnormalLabItems.isEmpty {
                 return report.abnormalLabItems.prefix(3).map { item in
@@ -1093,47 +1296,46 @@ struct PetMedicalView: View {
             }
             return []
         }()
+        let previewText = previewTags.isEmpty ? report.summaryBadgeText : previewTags.joined(separator: " · ")
 
-        return HStack(alignment: .top, spacing: 10) {
+        return HStack(alignment: .center, spacing: 10) {
             Image(systemName: report.category.systemImage)
-                .font(.subheadline)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(report.category.color)
-                .frame(width: 28, height: 28)
-                .background(report.category.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 32, height: 32)
+                .background(
+                    AppTheme.soft(report.category.color),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(report.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(report.summaryBadgeText)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(report.hasAnyAbnormality ? Self.coralRed : Self.mintGreen)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            (report.hasAnyAbnormality ? Self.coralRed : Self.mintGreen).opacity(0.12),
-                            in: Capsule()
-                        )
-                }
-
-                if !previewTags.isEmpty {
-                    Text(previewTags.joined(separator: " · "))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(report.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(previewText)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
+            Spacer(minLength: 4)
+
+            AppBadge(text: isAbnormal ? "异常" : "正常", color: statusColor)
+
             Image(systemName: "chevron.right")
-                .font(.caption2)
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
-                .padding(.top, 6)
         }
         .padding(10)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(
+            isAbnormal ? AppTheme.soft(statusColor, opacity: 0.06) : AppTheme.innerFill,
+            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                .strokeBorder(isAbnormal ? AppTheme.soft(statusColor, opacity: 0.22) : Color.clear, lineWidth: 1)
+        )
     }
 
     private func emptyRecordsCard(for pet: PetProfile) -> some View {
@@ -1170,82 +1372,103 @@ struct PetMedicalView: View {
             }
         }
 
+        let iconTint: Color = {
+            if !searchText.isEmpty { return AppTheme.deviceBadge }
+            switch filter {
+            case .care: return AppTheme.medical
+            case .abnormal: return Self.mintGreen
+            default: return Self.cobaltBlue
+            }
+        }()
+
         return VStack(spacing: 12) {
             Image(systemName: iconName)
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            Text(titleText)
-                .font(.subheadline.weight(.semibold))
-            Text(descText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(iconTint)
+                .frame(width: 60, height: 60)
+                .background(AppTheme.soft(iconTint, opacity: 0.12), in: Circle())
+
+            VStack(spacing: 5) {
+                Text(titleText)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                Text(descText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if searchText.isEmpty {
-                if filter == .care {
-                    HStack(spacing: 8) {
-                        Button {
-                            visitEditorTarget = MedicalVisitEditorTarget(
-                                petID: pet.id,
-                                defaultEventType: .medication,
-                                autoScanBox: .camera
-                            )
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "camera.fill")
-                                Text("拍照扫药盒")
-                            }
-                            .foregroundStyle(.white)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Self.cobaltBlue)
-
-                        Button {
-                            visitEditorTarget = MedicalVisitEditorTarget(
-                                petID: pet.id,
-                                defaultEventType: .vaccineDeworm,
-                                autoScanBox: .camera
-                            )
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "viewfinder")
-                                Text("扫驱虫盒")
-                            }
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button {
-                            visitEditorTarget = MedicalVisitEditorTarget(
-                                petID: pet.id,
-                                defaultEventType: .medication
-                            )
-                        } label: {
-                            Text("手动录入")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .font(.caption.weight(.semibold))
-                    .controlSize(.small)
-                } else if filter != .abnormal {
-                    Button {
-                        scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "doc.viewfinder")
-                            Text(filter == .imaging ? "立即扫描影像报告" : "立即扫描首份检测报告")
-                        }
-                        .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.cobaltBlue)
-                    .font(.caption.weight(.semibold))
-                    .controlSize(.small)
-                }
+                emptyRecordsActions(for: pet)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
+        .background(
+            AppTheme.cardBackground,
+            in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+        )
+    }
+
+    @ViewBuilder
+    private func emptyRecordsActions(for pet: PetProfile) -> some View {
+        switch filter {
+        case .care:
+            VStack(spacing: 8) {
+                Button {
+                    visitEditorTarget = MedicalVisitEditorTarget(
+                        petID: pet.id,
+                        defaultEventType: .medication,
+                        autoScanBox: .camera
+                    )
+                } label: {
+                    Label("拍照扫药盒", systemImage: "camera.fill")
+                }
+                .buttonStyle(MedicalPrimaryPillButtonStyle(tint: Self.cobaltBlue, expand: false, height: 40))
+
+                Menu {
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(
+                            petID: pet.id,
+                            defaultEventType: .vaccineDeworm,
+                            autoScanBox: .camera
+                        )
+                    } label: {
+                        Label("扫驱虫 / 疫苗盒", systemImage: "viewfinder")
+                    }
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(
+                            petID: pet.id,
+                            defaultEventType: .medication
+                        )
+                    } label: {
+                        Label("手动记用药", systemImage: "pills")
+                    }
+                    Button {
+                        visitEditorTarget = MedicalVisitEditorTarget(
+                            petID: pet.id,
+                            defaultEventType: .vaccineDeworm
+                        )
+                    } label: {
+                        Label("手动记疫苗 / 驱虫", systemImage: "syringe")
+                    }
+                } label: {
+                    MedicalActionPillLabel(title: "其他录入方式", systemImage: "ellipsis.circle", trailingChevron: true)
+                        .frame(width: 176)
+                }
+            }
+        case .abnormal:
+            EmptyView()
+        case .all, .lab, .imaging:
+            Button {
+                scannerTarget = ReportScannerTarget(petID: pet.id, autoStart: nil)
+            } label: {
+                Label(filter == .imaging ? "立即扫描影像报告" : "立即扫描检测报告", systemImage: "doc.viewfinder")
+            }
+            .buttonStyle(MedicalPrimaryPillButtonStyle(tint: Self.cobaltBlue, expand: false, height: 40))
+        }
     }
 
     // MARK: - Helpers
@@ -1330,8 +1553,9 @@ extension PetMedicalView {
         let accent = snapshot.flag?.color ?? Self.cobaltBlue
         let valText = snapshot.latestValueText ?? "待录入"
         let hasValue = snapshot.latestValueText != nil
+        let isAbnormal = snapshot.flag?.isAbnormal == true
 
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Text(snapshot.shortCode)
                     .font(.caption.weight(.bold))
@@ -1351,16 +1575,16 @@ extension PetMedicalView {
                     Text(flag.shortBadge)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(flag.color)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(flag.color.opacity(0.14), in: Capsule())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(AppTheme.soft(flag.color, opacity: 0.14), in: Capsule())
                 }
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(valText)
-                    .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(hasValue ? (snapshot.flag?.isAbnormal == true ? accent : .primary) : .secondary)
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(hasValue ? (isAbnormal ? accent : .primary) : .secondary)
                     .lineLimit(1)
                 if hasValue && !snapshot.unit.isEmpty {
                     Text(snapshot.unit)
@@ -1368,6 +1592,11 @@ extension PetMedicalView {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+            }
+
+            if let series = snapshot.series, series.points.count >= 2 {
+                MedicalSparkline(values: series.points.map(\.value), tint: accent)
+                    .frame(width: 84, height: 22)
             }
 
             HStack(spacing: 4) {
@@ -1378,21 +1607,133 @@ extension PetMedicalView {
                 }
                 if let delta = snapshot.deltaText {
                     Text("· \(delta)")
-                        .foregroundStyle(Self.cobaltBlue)
+                        .foregroundStyle(isAbnormal ? accent : Self.cobaltBlue)
                         .lineLimit(1)
                 }
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(minWidth: 112, alignment: .leading)
-        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(accent.opacity(0.22), lineWidth: 1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minWidth: 128, alignment: .leading)
+        .background(
+            isAbnormal ? AppTheme.soft(accent, opacity: 0.08) : AppTheme.innerFill,
+            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                .strokeBorder(AppTheme.soft(accent, opacity: isAbnormal ? 0.30 : 0.16), lineWidth: 1)
+        )
+    }
+}
+
+/// 搜索框与筛选胶囊共用的高度
+private let medicalSearchControlHeight: CGFloat = 36
+
+/// 摘要卡主操作：通栏胶囊填充按钮
+private struct MedicalPrimaryPillButtonStyle: ButtonStyle {
+    var tint: Color = AppTheme.brand
+    var expand: Bool = true
+    var height: CGFloat = 46
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, expand ? 0 : 18)
+            .frame(maxWidth: expand ? CGFloat.infinity : nil)
+            .frame(height: height)
+            .background(tint.opacity(configuration.isPressed ? 0.82 : 1), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+/// 摘要卡次操作胶囊：中性浅灰底；仅作视觉呈现，点击由外层 Button / Menu 处理
+private struct MedicalActionPillLabel: View {
+    let title: String
+    let systemImage: String
+    var trailingChevron: Bool = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: systemImage)
+                .font(.caption)
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+            if trailingChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .opacity(0.55)
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: medicalSearchControlHeight)
+        .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// 摘要卡 ⋯ 菜单的紧凑图标胶囊
+private struct MedicalIconPillLabel: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .frame(width: 48, height: medicalSearchControlHeight)
+            .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+/// 关注指标卡片里的迷你趋势线：折线 + 末点圆点
+private struct MedicalSparkline: View {
+    let values: [Double]
+    var tint: Color = AppTheme.brand
+
+    var body: some View {
+        GeometryReader { geo in
+            let pts = normalizedPoints(in: geo.size)
+            ZStack {
+                if pts.count >= 2 {
+                    Path { path in
+                        path.move(to: pts[0])
+                        for p in pts.dropFirst() {
+                            path.addLine(to: p)
+                        }
+                    }
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                }
+                if let last = pts.last {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 5, height: 5)
+                        .position(last)
+                }
+            }
+        }
+    }
+
+    private func normalizedPoints(in size: CGSize) -> [CGPoint] {
+        guard !values.isEmpty else { return [] }
+        if values.count == 1 {
+            return [CGPoint(x: size.width / 2, y: size.height / 2)]
+        }
+        guard let minV = values.min(), let maxV = values.max() else { return [] }
+        let span = max(maxV - minV, 1e-6)
+        let inset: CGFloat = 3
+        let w = max(size.width - inset * 2, 1)
+        let h = max(size.height - inset * 2, 1)
+        return values.enumerated().map { idx, value in
+            let x = inset + w * CGFloat(idx) / CGFloat(values.count - 1)
+            let y = inset + h * CGFloat(1 - (value - minV) / span)
+            return CGPoint(x: x, y: y)
+        }
     }
 }
 
@@ -1482,7 +1823,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                     : "添加关注「\(candidateInfo.title)」",
                                 systemImage: alreadyTracked ? "checkmark.circle.fill" : "plus.circle.fill"
                             )
-                            .foregroundStyle(alreadyTracked ? Color.secondary : Color(hex: "#2563EB"))
+                            .foregroundStyle(alreadyTracked ? Color.secondary : AppTheme.brand)
                         }
                         .disabled(alreadyTracked)
                     }
@@ -1535,7 +1876,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                     )
                                 } label: {
                                     Image(systemName: "star.fill")
-                                        .foregroundStyle(Color(hex: "#F59E0B"))
+                                        .foregroundStyle(AppTheme.warning)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -1593,7 +1934,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                     }
                                     Spacer()
                                     Image(systemName: tracked ? "star.fill" : "star")
-                                        .foregroundStyle(tracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.55))
+                                        .foregroundStyle(tracked ? AppTheme.warning : Color.secondary.opacity(0.55))
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -1619,7 +1960,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                 }
                                 Spacer()
                                 Image(systemName: tracked ? "star.fill" : "star")
-                                    .foregroundStyle(tracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.55))
+                                    .foregroundStyle(tracked ? AppTheme.warning : Color.secondary.opacity(0.55))
                             }
                             .contentShape(Rectangle())
                         }

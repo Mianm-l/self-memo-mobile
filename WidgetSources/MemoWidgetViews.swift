@@ -5,25 +5,25 @@ struct MemoWidgetView: View {
     let entry: MemoEntry
     @Environment(\.widgetFamily) private var family
 
-    private static let mintGreen = Color(hex: "#10B981")
-
     var body: some View {
         widgetContent
             .containerBackground(for: .widget) {
                 if family == .accessoryRectangular {
                     Color.clear
                 } else if entry.style == .transparent {
-                    if let slice = entry.transparentSlice {
-                        Color.clear
-                            .overlay {
+                    // 壁纸切片上垫一层半透明系统底色：透明 / Liquid Glass 外观下仍保证文字与勾选态可读
+                    Color.clear
+                        .overlay {
+                            if let slice = entry.transparentSlice {
                                 Image(uiImage: slice)
                                     .resizable()
                                     .scaledToFill()
                             }
-                            .clipped()
-                    } else {
-                        Color.clear
-                    }
+                        }
+                        .overlay {
+                            WidgetTheme.containerFill(isTransparent: true)
+                        }
+                        .clipped()
                 } else {
                     Color(uiColor: .systemBackground)
                 }
@@ -36,8 +36,16 @@ struct MemoWidgetView: View {
         !entry.needsAuth && !(entry.pending.isEmpty && entry.completed.isEmpty)
     }
 
+    private var isTransparent: Bool {
+        entry.style == .transparent
+    }
+
     private var innerCardColor: Color {
-        entry.style == .transparent ? Color.primary.opacity(0.06) : Color(uiColor: .secondarySystemBackground)
+        WidgetTheme.innerFill(isTransparent: isTransparent)
+    }
+
+    private var trackColor: Color {
+        WidgetTheme.track(isTransparent: isTransparent)
     }
 
     @ViewBuilder
@@ -66,9 +74,14 @@ struct MemoWidgetView: View {
         return intent
     }
 
+    private func completionProgress(pending: Int, completed: Int) -> Double {
+        let total = pending + completed
+        return total == 0 ? 1.0 : Double(completed) / Double(total)
+    }
+
     @ViewBuilder
     private var headerView: some View {
-        let accent = entry.pending.isEmpty ? Self.mintGreen : entry.listColor
+        let accent = WidgetTheme.todoAccent(pendingCount: entry.pending.count, listColor: entry.listColor)
         HStack(spacing: 6) {
             Circle()
                 .fill(entry.listColor)
@@ -77,12 +90,7 @@ struct MemoWidgetView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)
             Spacer()
-            Text("\(entry.pending.count)")
-                .font(.system(size: 12, weight: .bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1.5)
-                .background(accent, in: Capsule())
+            WidgetCountBadge(text: "\(entry.pending.count)", color: accent)
         }
     }
 
@@ -111,7 +119,7 @@ struct MemoWidgetView: View {
             VStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 22))
-                    .foregroundStyle(Self.mintGreen)
+                    .foregroundStyle(WidgetTheme.success)
                 Text("今天没有待办")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -124,16 +132,16 @@ struct MemoWidgetView: View {
         }
     }
 
-    /// 规格 ①：小号桌面小组件（4行+进度条）
+    /// 规格 ①：小号桌面小组件（4 行 + 胶囊进度条）
     private var smallContent: some View {
         let total = entry.pending.count + entry.completed.count
-        let progress = total == 0 ? 1.0 : Double(entry.completed.count) / Double(total)
-        let accent = entry.pending.isEmpty ? Self.mintGreen : entry.listColor
+        let progress = completionProgress(pending: entry.pending.count, completed: entry.completed.count)
+        let accent = WidgetTheme.todoAccent(pendingCount: entry.pending.count, listColor: entry.listColor)
         let maxRows = 4
         let shownPending = Array(entry.pending.prefix(maxRows))
         let remainingSlots = maxRows - shownPending.count
 
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Circle()
                     .fill(entry.listColor)
@@ -142,12 +150,7 @@ struct MemoWidgetView: View {
                     .font(.system(size: 12, weight: .bold))
                     .lineLimit(1)
                 Spacer()
-                Text("\(entry.pending.count)")
-                    .font(.system(size: 12, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(accent, in: Capsule())
+                WidgetCountBadge(text: "\(entry.pending.count)", color: accent)
             }
 
             ForEach(shownPending, id: \.itemID) { item in
@@ -172,8 +175,13 @@ struct MemoWidgetView: View {
 
             Spacer(minLength: 0)
 
-            ProgressView(value: min(max(progress, 0), 1))
-                .tint(accent)
+            HStack(spacing: 6) {
+                WidgetProgressBar(progress: progress, tint: accent, track: trackColor, height: 4)
+                Text("\(entry.completed.count)/\(total)")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -201,7 +209,7 @@ struct MemoWidgetView: View {
                 let maxColRows = 3
                 let shownPending = Array(group.pending.prefix(maxColRows))
                 let remaining = maxColRows - shownPending.count
-                let badgeColor = group.pending.isEmpty ? Self.mintGreen : group.readableColor
+                let badgeColor = WidgetTheme.todoAccent(pendingCount: group.pending.count, listColor: group.readableColor)
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 4) {
@@ -212,9 +220,10 @@ struct MemoWidgetView: View {
                             .font(.system(size: 12, weight: .bold))
                             .lineLimit(1)
                         Spacer(minLength: 2)
-                        Text("\(group.pending.count)")
-                            .font(.system(size: 12, weight: .bold).monospacedDigit())
-                            .foregroundStyle(badgeColor)
+                        WidgetCountBadge(
+                            text: group.pending.isEmpty ? "✓" : "\(group.pending.count)",
+                            color: badgeColor
+                        )
                     }
 
                     if group.pending.isEmpty && group.completed.isEmpty {
@@ -248,7 +257,7 @@ struct MemoWidgetView: View {
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(innerCardColor, in: RoundedRectangle(cornerRadius: 14))
+                .background(innerCardColor, in: RoundedRectangle(cornerRadius: WidgetTheme.innerRadius, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -256,8 +265,8 @@ struct MemoWidgetView: View {
 
     private var mediumFocusView: some View {
         let total = entry.pending.count + entry.completed.count
-        let progress = total == 0 ? 1.0 : Double(entry.completed.count) / Double(total)
-        let accent = entry.pending.isEmpty ? Self.mintGreen : entry.listColor
+        let progress = completionProgress(pending: entry.pending.count, completed: entry.completed.count)
+        let accent = WidgetTheme.todoAccent(pendingCount: entry.pending.count, listColor: entry.listColor)
         let maxRows = 4
         let shownPending = Array(entry.pending.prefix(maxRows))
         let remainingSlots = maxRows - shownPending.count
@@ -276,29 +285,24 @@ struct MemoWidgetView: View {
 
                 Spacer(minLength: 0)
 
-                ZStack {
-                    Circle()
-                        .stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 5)
-                    Circle()
-                        .trim(from: 0, to: min(max(progress, 0), 1))
-                        .stroke(accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+                WidgetProgressRing(progress: progress, lineWidth: 5, tint: accent, track: trackColor) {
                     Text("\(entry.pending.count)")
                         .font(.system(size: 14, weight: .heavy).monospacedDigit())
                 }
-                .frame(width: 50, height: 50)
+                .frame(width: 52, height: 52)
 
                 Spacer(minLength: 0)
 
                 Text("\(entry.completed.count)/\(total) 完成")
-                    .font(.system(size: 12))
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .padding(10)
             .frame(width: 96)
             .frame(maxHeight: .infinity)
-            .background(innerCardColor, in: RoundedRectangle(cornerRadius: 14))
+            .background(innerCardColor, in: RoundedRectangle(cornerRadius: WidgetTheme.innerRadius, style: .continuous))
 
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(shownPending, id: \.itemID) { item in
@@ -334,9 +338,13 @@ struct MemoWidgetView: View {
 
     // MARK: - 大号 / iOS 27 特大竖版 / 超大双列
     private func singleColumnView(maxRows: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let total = entry.pending.count + entry.completed.count
+        let progress = completionProgress(pending: entry.pending.count, completed: entry.completed.count)
+        let accent = WidgetTheme.todoAccent(pendingCount: entry.pending.count, listColor: entry.listColor)
+
+        return VStack(alignment: .leading, spacing: 10) {
             headerView
-            Divider()
+            WidgetProgressBar(progress: progress, tint: accent, track: trackColor, height: 4)
             let shownPending = Array(entry.pending.prefix(maxRows))
             ForEach(shownPending, id: \.itemID) { item in
                 Button(intent: toggleIntent(item, completed: true)) {
@@ -359,7 +367,6 @@ struct MemoWidgetView: View {
                 }
             }
             Spacer(minLength: 0)
-            let total = entry.pending.count + entry.completed.count
             if total > maxRows {
                 Text("还有 \(total - maxRows) 项")
                     .font(.system(size: 12))
@@ -371,9 +378,13 @@ struct MemoWidgetView: View {
     }
 
     private var extraLargeView: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let total = entry.pending.count + entry.completed.count
+        let progress = completionProgress(pending: entry.pending.count, completed: entry.completed.count)
+        let accent = WidgetTheme.todoAccent(pendingCount: entry.pending.count, listColor: entry.listColor)
+
+        return VStack(alignment: .leading, spacing: 12) {
             headerView
-            Divider()
+            WidgetProgressBar(progress: progress, tint: accent, track: trackColor, height: 4)
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 13) {
                     columnHeader("待办", count: entry.pending.count, icon: "circle", tint: entry.listColor)
@@ -397,7 +408,7 @@ struct MemoWidgetView: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 13) {
-                    columnHeader("已完成", count: entry.completed.count, icon: "checkmark.circle.fill", tint: Self.mintGreen)
+                    columnHeader("已完成", count: entry.completed.count, icon: "checkmark.circle.fill", tint: WidgetTheme.success)
                     let shownCompleted = Array(entry.completed.prefix(8))
                     ForEach(shownCompleted, id: \.itemID) { item in
                         Button(intent: toggleIntent(item, completed: false)) {
@@ -443,17 +454,23 @@ struct MemoWidgetView: View {
             let maxRows = 2
             let shownPending = Array(entry.pending.prefix(maxRows))
             let remainingSlots = maxRows - shownPending.count
+            let progress = completionProgress(pending: entry.pending.count, completed: entry.completed.count)
+            let accent = WidgetTheme.todoAccent(pendingCount: entry.pending.count, listColor: WidgetTheme.brand)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
+                    Circle()
+                        .fill(entry.listColor)
+                        .frame(width: 6, height: 6)
                     Text(entry.listName)
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                     Spacer()
-                    Text(entry.pending.isEmpty ? "已清空" : "\(entry.pending.count)待办")
-                        .font(.system(size: 12))
+                    Text(entry.pending.isEmpty ? "已清空" : "\(entry.pending.count) 待办")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+                WidgetProgressBar(progress: progress, tint: accent, track: Color.primary.opacity(0.18), height: 3)
                 ForEach(shownPending, id: \.itemID) { item in
                     Button(intent: toggleIntent(item, completed: true)) {
                         TodoRowView(

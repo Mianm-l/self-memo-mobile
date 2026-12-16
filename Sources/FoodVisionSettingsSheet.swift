@@ -32,11 +32,11 @@ struct FoodVisionSettingsSheet: View {
                         Spacer()
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(previewIsReady ? Color(hex: "#10B981") : Color.secondary)
+                                .fill(previewIsReady ? AppTheme.success : Color.secondary)
                                 .frame(width: 8, height: 8)
                             Text(previewStatusText)
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(previewIsReady ? Color(hex: "#10B981") : .secondary)
+                                .foregroundStyle(previewIsReady ? AppTheme.success : .secondary)
                         }
                     }
                 } header: {
@@ -130,7 +130,7 @@ struct FoodVisionSettingsSheet: View {
                         if let modelsFetchMessage {
                             Text(modelsFetchMessage)
                                 .font(.caption2)
-                                .foregroundStyle(modelsFetchSucceeded ? Color(hex: "#10B981") : Color.red)
+                                .foregroundStyle(modelsFetchSucceeded ? AppTheme.success : Color.red)
                         }
                     }
 
@@ -192,7 +192,7 @@ struct FoodVisionSettingsSheet: View {
                             systemImage: testSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                         )
                         .font(.footnote)
-                        .foregroundStyle(testSucceeded ? Color(hex: "#10B981") : Color.red)
+                        .foregroundStyle(testSucceeded ? AppTheme.success : Color.red)
                     }
                 } header: {
                     Text("视觉大模型接口参数")
@@ -210,6 +210,7 @@ struct FoodVisionSettingsSheet: View {
                     .foregroundStyle(.secondary)
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("视觉识图模型设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -274,7 +275,7 @@ struct FoodVisionSettingsSheet: View {
                             if draftSettings.modelName == modelID {
                                 Image(systemName: "checkmark")
                                     .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(Color(hex: "#10B981"))
+                                    .foregroundStyle(AppTheme.success)
                             }
                         }
                         .padding(.horizontal, 10)

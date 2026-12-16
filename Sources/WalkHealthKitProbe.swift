@@ -59,6 +59,7 @@ struct WalkHealthKitProbeView: View {
                     }
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("遛狗 · 阶段 0 验证")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

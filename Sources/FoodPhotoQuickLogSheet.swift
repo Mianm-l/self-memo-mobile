@@ -145,9 +145,9 @@ struct FoodPhotoQuickLogSheet: View {
 
     @FocusState private var isKeyboardActive: Bool
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
     private static let quickGramsList: [Double] = [10, 15, 20, 30, 50, 80, 100]
 
     private var activePet: PetProfile? {
@@ -201,7 +201,7 @@ struct FoodPhotoQuickLogSheet: View {
                 }
                 .padding()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .navigationTitle("拍照识食记单次")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -304,7 +304,7 @@ struct FoodPhotoQuickLogSheet: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                                 in: Capsule()
                             )
                             .overlay(
@@ -334,7 +334,7 @@ struct FoodPhotoQuickLogSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(
-                        isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                        isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                         in: RoundedRectangle(cornerRadius: 10)
                     )
                     .overlay(
@@ -380,9 +380,9 @@ struct FoodPhotoQuickLogSheet: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 82, height: 82)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .clipShape(RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12)
+                                RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
                                     .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 1)
                             )
                     }
@@ -475,7 +475,7 @@ struct FoodPhotoQuickLogSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Recognition Status
@@ -493,7 +493,7 @@ struct FoodPhotoQuickLogSheet: View {
             Spacer()
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     @ViewBuilder
@@ -584,7 +584,7 @@ struct FoodPhotoQuickLogSheet: View {
             }
         }
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     // MARK: - Recognized Items Editor
@@ -867,7 +867,7 @@ struct FoodPhotoQuickLogSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func compactDecimalField(title: String, text: Binding<String>) -> some View {
@@ -901,7 +901,7 @@ struct FoodPhotoQuickLogSheet: View {
                 .focused($isKeyboardActive)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private var totalPreviewCard: some View {
@@ -965,9 +965,9 @@ struct FoodPhotoQuickLogSheet: View {
                 .padding(.top, 2)
         }
         .padding(14)
-        .background(Self.cobaltBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        .background(Self.cobaltBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
                 .strokeBorder(Self.cobaltBlue.opacity(0.28), lineWidth: 1)
         )
     }

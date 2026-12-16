@@ -119,7 +119,7 @@ struct PetManagerSheet: View {
                     Spacer()
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                     }
                 }
                 .contentShape(Rectangle())

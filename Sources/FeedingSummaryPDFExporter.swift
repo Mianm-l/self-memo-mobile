@@ -2085,7 +2085,7 @@ struct FeedingReportExportSheet: View {
 
     private var exportForm: some View {
         Form {
-            Section("导出方式与宠物") {
+            Section {
                 Picker("导出范围", selection: $scope) {
                     ForEach(FeedingPDFExportScope.allCases) { item in
                         Text(item.label).tag(item)
@@ -2105,6 +2105,8 @@ struct FeedingReportExportSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            } header: {
+                SheetStepHeader(step: 1, title: "选择范围与选项", subtitle: "范围、区间与排序")
             }
 
             Section {
@@ -2183,27 +2185,26 @@ struct FeedingReportExportSheet: View {
             }
 
             if let statusMessage {
-                Section("操作结果") {
-                    Label(
-                        statusMessage,
-                        systemImage: statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(statusIsError ? Color.red : Color(hex: "#10B981"))
+                Section {
+                    SheetResultBanner(message: statusMessage, isError: statusIsError)
+                        .sheetCardRow()
+                } header: {
+                    Text("结果反馈")
                 }
             }
         }
+        .contentMargins(.bottom, 24, for: .scrollContent)
     }
 
     @ViewBuilder
     private var singlePetPreviewSection: some View {
         if let pet = selectedPet, let output = singleOutput, let shareURL = singleShareURL {
-            Section("PDF 预览与导出") {
+            Section {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("共 \(output.pageCount) 页 · A4 喂食报告", systemImage: "doc.richtext")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                         Spacer()
                         if !singleFormattedFileSize.isEmpty {
                             Text(singleFormattedFileSize)
@@ -2214,7 +2215,7 @@ struct FeedingReportExportSheet: View {
 
                     Text("\(pet.species.emoji) \(pet.name)：\(output.dayCount) 天有记录 · \(output.entryCount) 笔 · 累计 \(Int(output.totalKcal.rounded())) kcal")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(output.entryCount == 0 ? Color.orange : Color.secondary)
+                        .foregroundStyle(output.entryCount == 0 ? AppTheme.warning : Color.secondary)
 
                     PDFKitRepresentableView(url: shareURL)
                         .id(pdfRevision)
@@ -2246,6 +2247,8 @@ struct FeedingReportExportSheet: View {
                 } label: {
                     Label("保存到「文件」App", systemImage: "folder.badge.plus")
                 }
+            } header: {
+                SheetStepHeader(step: 2, title: "预览与导出", subtitle: "确认预览后保存或发送")
             }
         }
     }
