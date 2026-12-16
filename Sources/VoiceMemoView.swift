@@ -51,6 +51,7 @@ struct VoiceMemoView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
+                .appTabBarBottomInset()
             }
             .background(AppTheme.pageBackground)
             .navigationTitle("语音备忘")

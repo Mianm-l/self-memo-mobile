@@ -108,6 +108,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .contentMargins(.bottom, AppTheme.tabBarClearance, for: .scrollContent)
             .navigationTitle("设置")
         }
         .sheet(isPresented: $showingGlobalExport) {

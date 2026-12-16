@@ -311,6 +311,7 @@ struct PetMedicalView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 8)
+            .appTabBarBottomInset()
         }
         .background(AppTheme.pageBackground)
     }

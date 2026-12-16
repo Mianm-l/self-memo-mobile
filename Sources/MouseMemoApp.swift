@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// 底部标签栏在内容上占掉的高度：胶囊 58 + 上下内边距 8 + 留白 18。
-/// 外层 safeAreaInset 只管到页签根视图，NavigationStack 压栈后的页面拿不到这份底部安全区，
-/// 需要自己给滚动内容补同样的下边距，否则页面底部的按钮会被标签栏盖住。
+/// 标签栏以 overlay 悬浮在内容之上，不再向页面下发安全区：所有可滚动页面（六个页签根页 + 压栈二级页）
+/// 都要自己给滚动内容补这份下边距（`.appTabBarBottomInset()` / Settings 的 List 用 contentMargins），
+/// 否则页面底部内容会被标签栏盖住。
 let appTabBarBottomClearance: CGFloat = AppTheme.tabBarClearance
 
 private enum AppTab: String, CaseIterable, Identifiable {
@@ -68,7 +69,10 @@ struct MouseMemoApp: App {
                 tabContent
             }
             .background(AppTheme.pageBackground.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            // 标签栏用 overlay 悬浮在内容之上，各页自己用 appTabBarBottomInset() 给滚动内容留 84pt：
+            // 外层 safeAreaInset 的底部安全区在部分系统版本上不会传给页内的 NavigationStack（根页和压栈页都拿不到），
+            // 会出现所有页签底部内容被标签栏盖住的问题
+            .overlay(alignment: .bottom) {
                 if !isKeyboardVisible {
                     AppTabBar(selection: Binding(
                         get: { selectedTab },
@@ -202,7 +206,7 @@ private struct AppTabBar: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 5)
-        // 高度必须写死：栏在 safeAreaInset 里没有任何高度约束时会被提案撑到整屏高，
+        // 高度必须写死：栏在底部悬浮容器里没有任何高度约束时会被提案撑到整屏高，
         // 材质胶囊跟着变成盖住全屏的大椭圆（139 测试包真机翻车现场）；写死后提案再大也不受影响
         .frame(height: 58)
         .frame(maxWidth: .infinity)
