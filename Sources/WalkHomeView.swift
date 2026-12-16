@@ -485,7 +485,14 @@ struct WalkHomeView: View {
                 AppBadge(text: "来自「\(candidate.sourceName)」", color: AppTheme.deviceBadge)
             }
             HStack(spacing: 8) {
-                if candidate.reason == .noRoute {
+                if candidate.reason == .noRoute, let distance = candidate.distanceM,
+                   distance >= WalkTrackConstants.tailMinMeters {
+                    // 表记了距离就直接导入成「无路线」记录，不用再对着候选行重填距离
+                    Button("导入") {
+                        importer.importCandidate(candidate, petID: candidate.petID ?? importer.binding.petID ?? store.activePet?.id)
+                    }
+                    .buttonStyle(WalkPrimaryPillButtonStyle(tint: Self.cobaltBlue))
+                } else if candidate.reason == .noRoute {
                     Button("补录距离") {
                         let target = candidate.petID ?? importer.binding.petID ?? store.activePet?.id
                         guard let target else { return }
@@ -541,7 +548,8 @@ struct WalkHomeView: View {
         switch candidate.reason {
         case .overlapping: return "和已有记录重叠"
         case .tooLong: return "时长超过 3 小时"
-        case .noRoute: return "没有合格的路线点"
+        case .noRoute: return candidate.distanceM.map { $0 >= WalkTrackConstants.tailMinMeters }
+            == true ? "没同步到路线，距离用手表记的值" : "没有合格的路线点"
         case .noDevice: return "还没选这块表戴在谁身上"
         }
     }

@@ -374,10 +374,13 @@ final class HealthWorkoutImporter: ObservableObject {
         guard binding.isComplete, binding.sourceID == Self.sourceID(of: workout), let petID = binding.petID else {
             return .candidate(makeCandidate(workout, validCount: valid.count, reason: valid.count >= 2 ? .noDevice : .noRoute))
         }
-        guard valid.count >= 2 else {
-            return .candidate(makeCandidate(workout, validCount: valid.count, reason: .noRoute))
-        }
-        guard let draft = makeDraft(workout, petID: petID, valid: valid) else {
+        // 有合格路线点就按路线拼会话；没同步到路线（多半没定位上）也照记，距离用表记的值
+        let draft: WalkSessionDraft
+        if valid.count >= 2, let routeDraft = makeDraft(workout, petID: petID, valid: valid) {
+            draft = routeDraft
+        } else if let distanceOnly = makeDistanceOnlyDraft(workout, petID: petID) {
+            draft = distanceOnly
+        } else {
             return .candidate(makeCandidate(workout, validCount: valid.count, reason: .noRoute))
         }
         guard let endedAt = draft.session.endedAt,
@@ -446,6 +449,27 @@ final class HealthWorkoutImporter: ObservableObject {
         return WalkSessionDraft(session: session, route: route)
     }
 
+    /// 没同步到路线的训练：距离和起止时间直接用表记的值。夜里、室内或出发太急没锁上定位时，
+    /// 手表照样记距离和时长，只是没路线。这种记录没有速度分区、停留统计，时间账本拼不出来，
+    /// 挂「无路线」标记，界面按补录样式只展示距离和时长。位移太小或没记距离的返回 nil，留给候选行
+    private func makeDistanceOnlyDraft(_ workout: HKWorkout, petID: UUID) -> WalkSessionDraft? {
+        let meters = workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?
+            .sumQuantity()?
+            .doubleValue(for: HKUnit.meter())
+        guard let meters, meters >= WalkTrackConstants.tailMinMeters else { return nil }
+        var session = WalkSession(
+            petID: petID,
+            startedAt: workout.startDate,
+            dayKey: PetFeedingStore.dayKey(for: workout.startDate),
+            endedAt: workout.endDate,
+            distanceM: meters,
+            source: .appleWatch,
+            healthWorkoutUUID: workout.uuid
+        )
+        session.flags = [.noRoute]
+        return WalkSessionDraft(session: session, route: nil)
+    }
+
     // MARK: 读路线
 
     /// 一条训练的全部路线点，按时间排序。一次训练可能有好几条路线（中途暂停再继续）
@@ -508,9 +532,11 @@ final class HealthWorkoutImporter: ObservableObject {
 
     // MARK: 候选行
 
-    /// 候选行里选了「用手表这条」：导入它，删掉和它重叠的旧记录（连同路线）
-    func importCandidate(_ candidate: Candidate) {
-        guard let workout = workoutsByID[candidate.id], let petID = candidate.petID ?? binding.petID else { return }
+    /// 候选行里选了「导入」/「用手表这条」：导入它，删掉和它重叠的旧记录（连同路线）。
+    /// petID 由行内算好传入（候选行本身可能还没绑狗）
+    func importCandidate(_ candidate: Candidate, petID overridePetID: UUID? = nil) {
+        guard let workout = workoutsByID[candidate.id] else { return }
+        guard let petID = overridePetID ?? candidate.petID ?? binding.petID else { return }
         readSamples(for: workout) { [weak self] samples in
             DispatchQueue.main.async {
                 self?.finishCandidateImport(workout, petID: petID, samples: samples)
@@ -520,7 +546,16 @@ final class HealthWorkoutImporter: ObservableObject {
 
     private func finishCandidateImport(_ workout: HKWorkout, petID: UUID, samples: [WalkTrackSample]) {
         let valid = Self.validSamples(in: samples)
-        guard let draft = makeDraft(workout, petID: petID, valid: valid), let endedAt = draft.session.endedAt else { return }
+        // 和 classify 同一套取舍：有路线按路线拼，没路线用表记的距离直接记
+        let draft: WalkSessionDraft
+        if valid.count >= 2, let routeDraft = makeDraft(workout, petID: petID, valid: valid) {
+            draft = routeDraft
+        } else if let distanceOnly = makeDistanceOnlyDraft(workout, petID: petID) {
+            draft = distanceOnly
+        } else {
+            return
+        }
+        guard let endedAt = draft.session.endedAt else { return }
         let interval = DateInterval(start: draft.session.startedAt, end: endedAt)
         var session = draft.session
         let overlapping = store.walkSessions(for: petID).filter { other in

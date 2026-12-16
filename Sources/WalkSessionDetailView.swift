@@ -75,7 +75,7 @@ struct WalkSessionDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 headerCard(session)
-                if session.hasSpeedZones {
+                if session.hasSpeedData {
                     if let route, let projection = WalkRouteProjection(route: route) {
                         routeCard(session, route: route, projection: projection)
                     }
@@ -269,17 +269,26 @@ struct WalkSessionDetailView: View {
         }
     }
 
-    /// 补录的记录没有速度分区和路线
+    /// 补录和「无路线」的手表导入没有速度分区和路线
     private func manualCard(_ session: WalkSession) -> some View {
         card(title: "数据") {
-            Text("手动记录没有速度分区和路线。")
+            Text(Self.noSpeedZonesText(session))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
-                numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
-                numberTile("时长", WalkFormat.duration(session.durationSeconds()))
-            }
+            numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
+            numberTile("时长", WalkFormat.duration(session.durationSeconds()))
         }
+    }
+
+    /// 没有速度分区的记录，卡片里那句说明按来源给
+    private static func noSpeedZonesText(_ session: WalkSession) -> String {
+        switch session.source {
+        case .manual: return "手动记录没有速度分区和路线。"
+        case .appleWatch: return "这条手表训练没同步到路线（多半没定位上），距离用手表记的值。"
+        case .tracked: return "这条记录没有速度分区和路线。"
+        }
+    }
     }
 
     private func flagsCard(_ session: WalkSession) -> some View {

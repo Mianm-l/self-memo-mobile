@@ -240,8 +240,8 @@ struct WalkStatsView: View {
         let distance = sessions.reduce(0) { $0 + $1.effectiveDistanceM }
         let duration = sessions.reduce(0) { $0 + $1.durationSeconds() }
         let intensity = sessions.reduce(0.0) { $0 + $1.moderatePlusSeconds }
-        let trackedDuration = sessions.filter(\.hasSpeedZones).reduce(0.0) { $0 + $1.durationSeconds() }
-        let stopSeconds = sessions.filter(\.hasSpeedZones).reduce(0.0) { $0 + $1.stopSeconds }
+        let trackedDuration = sessions.filter(\.hasSpeedData).reduce(0.0) { $0 + $1.durationSeconds() }
+        let stopSeconds = sessions.filter(\.hasSpeedData).reduce(0.0) { $0 + $1.stopSeconds }
         let peak = sessions.compactMap { session -> Double? in
             session.speedHistogram.isEmpty ? nil : peakSpeedMps(session.speedHistogram)
         }.max() ?? 0

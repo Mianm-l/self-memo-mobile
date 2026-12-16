@@ -190,7 +190,7 @@ enum WalkActivityAnalyzer {
         guard !sessions.isEmpty else {
             return WalkDailyStat(dayKey: dayKey, status: hasMark ? .restDay : .unknown)
         }
-        let tracked = sessions.filter { $0.hasSpeedZones }
+        let tracked = sessions.filter(\.hasSpeedData)
         let trackedDuration = tracked.reduce(0) { $0 + $1.durationSeconds(now: now) }
         let peak = tracked.compactMap { session in
             session.speedHistogram.isEmpty ? nil : peakSpeedMps(session.speedHistogram)
