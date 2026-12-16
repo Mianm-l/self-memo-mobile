@@ -615,6 +615,7 @@ struct LabTrendSeriesDetailView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
+            .appTabBarBottomInset()
         }
         .background(AppTheme.pageBackground)
         .navigationTitle(series.specimenLabel.isEmpty ? series.canonicalCode : "\(series.canonicalCode) · \(series.specimenLabel)")
