@@ -1,51 +1,85 @@
 import SwiftUI
 
-/// 速度分区的颜色和名字（设计稿：低速绿、中速橙、高速红）
+/// 速度分区的颜色和名字。v3.4 起宠物化（§0.6 D）：停留灰、嗅闻青、散步绿、小跑橙、冲刺红，
+/// 分界 0.3 / 0.75 / 1.5 / 3.5 只动展示，数据层的直方图和秒数字段不变
 enum WalkSpeedZone {
-    case stationary   // < 0.3 m/s
-    case low          // 0.3–1.5
-    case moderate     // 1.5–3.0
-    case high         // ≥ 3.0
+    case stay      // < 0.3 m/s
+    case sniff     // 0.3–0.75
+    case stroll    // 0.75–1.5
+    case trot      // 1.5–3.5
+    case sprint    // ≥ 3.5
+
+    /// 嗅闻的上界（0.75）和冲刺的下界（3.5），跟着 §6.5 的格子边走
+    private static let sniffUpperMps = Double(WalkTrackConstants.sniffZoneLastBin + 1) * WalkTrackConstants.histogramBinMps
+    private static let sprintLowerMps = Double(WalkTrackConstants.sprintZoneFirstBin) * WalkTrackConstants.histogramBinMps
 
     init(speedMps: Double) {
         if speedMps < WalkTrackConstants.stationarySpeedMps {
-            self = .stationary
+            self = .stay
+        } else if speedMps < Self.sniffUpperMps {
+            self = .sniff
         } else if speedMps < 1.5 {
-            self = .low
-        } else if speedMps < 3.0 {
-            self = .moderate
+            self = .stroll
+        } else if speedMps < Self.sprintLowerMps {
+            self = .trot
         } else {
-            self = .high
+            self = .sprint
         }
     }
 
     var color: Color {
         switch self {
-        case .stationary: return Color(uiColor: .systemGray3)
-        case .low: return AppTheme.success
-        case .moderate: return AppTheme.warning
-        case .high: return AppTheme.danger
+        case .stay: return Color(uiColor: .systemGray3)
+        case .sniff: return Color(red: 0x14 / 255, green: 0xB8 / 255, blue: 0xA6 / 255)   // 青色 #14B8A6
+        case .stroll: return AppTheme.success
+        case .trot: return AppTheme.warning
+        case .sprint: return AppTheme.danger
         }
     }
 
-    /// 图例里的名字
+    /// 图例和分区行里的名字
     var label: String {
         switch self {
-        case .stationary: return "静止"
-        case .low: return "低速"
-        case .moderate: return "中速"
-        case .high: return "高速"
+        case .stay: return "停留"
+        case .sniff: return "嗅闻"
+        case .stroll: return "散步"
+        case .trot: return "小跑"
+        case .sprint: return "冲刺"
         }
     }
+}
 
-    /// 进行中面板上的叫法
-    var paceLabel: String {
-        switch self {
-        case .stationary: return "静止"
-        case .low: return "散步"
-        case .moderate: return "快走"
-        case .high: return "小跑"
+/// 展示层的速度五桶与时间账本（§0.6 B/D）：数据层字段不动，全部从直方图和已有字段现算。
+/// 五桶之和可能小于会话时长（乘车和定位丢失不在直方图里），分区条的停留桶用「时长减去四段移动」兜住差值
+struct WalkZoneBreakdown {
+    var stay: TimeInterval = 0
+    var sniff: TimeInterval = 0
+    var stroll: TimeInterval = 0
+    var trot: TimeInterval = 0
+    var sprint: TimeInterval = 0
+
+    private let totalDuration: TimeInterval
+
+    init(duration: TimeInterval, histogram: [Int]) {
+        totalDuration = duration
+        func bins(_ range: ClosedRange<Int>) -> TimeInterval {
+            range.reduce(0.0) { $0 + Double(histogram.indices.contains($1) ? histogram[$1] : 0) }
         }
+        sniff = bins(1...WalkTrackConstants.sniffZoneLastBin)
+        stroll = bins((WalkTrackConstants.sniffZoneLastBin + 1)...(WalkTrackConstants.moderateZoneFirstBin - 1))
+        trot = bins(WalkTrackConstants.moderateZoneFirstBin...(WalkTrackConstants.sprintZoneFirstBin - 1))
+        sprint = bins(WalkTrackConstants.sprintZoneFirstBin...(max(WalkTrackConstants.sprintZoneFirstBin, histogram.count - 1)))
+        stay = max(0, duration - sniff - stroll - trot - sprint)
+    }
+
+    /// 时间账本六段（§6.3），加起来等于会话时长：有效步行 = ≥1.5 m/s（= 数据层 moderatePlusSeconds 口径不变），
+    /// 散步、嗅闻从直方图拆出，停留用停留判定的秒数，乘车是被判乘车的分钟数 × 60，
+    /// 定位丢失是其余的部分（精度不合格、样本间隔断开、开头未满窗）
+    func ledger(stopSeconds: TimeInterval, vehicleMinutes: [Int]) -> (brisk: TimeInterval, stroll: TimeInterval, sniff: TimeInterval, stay: TimeInterval, ride: TimeInterval, lost: TimeInterval) {
+        let brisk = trot + sprint
+        let ride = Double(vehicleMinutes.count) * 60
+        let lost = max(0, totalDuration - brisk - stroll - sniff - stopSeconds - ride)
+        return (brisk, stroll, sniff, stopSeconds, ride, lost)
     }
 }
 
@@ -158,10 +192,11 @@ struct WalkRouteShape: Shape {
     }
 }
 
-/// 按速度分区逐段着色的路线，详情页用
+/// 按速度分区逐段着色的路线，详情页用。乘车段的分钟画虚线灰（§0.6 F），和停留的实线灰区分
 struct WalkRouteSpeedCanvas: View {
     let route: WalkRoute
     let speedByMinute: [Double]
+    var vehicleMinutes: Set<Int> = []
     var lineWidth: CGFloat = 3
 
     var body: some View {
@@ -182,13 +217,19 @@ struct WalkRouteSpeedCanvas: View {
                     }
                     guard !projection.breaks.contains(index) else { continue }
                     let speed = minute < speedByMinute.count ? speedByMinute[minute] : 0
+                    let isVehicle = vehicleMinutes.contains(minute)
                     var segment = Path()
                     segment.move(to: points[index - 1])
                     segment.addLine(to: points[index])
                     context.stroke(
                         segment,
-                        with: .color(WalkSpeedZone(speedMps: speed).color),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+                        with: .color(isVehicle ? Color(uiColor: .systemGray) : WalkSpeedZone(speedMps: speed).color),
+                        style: StrokeStyle(
+                            lineWidth: lineWidth,
+                            lineCap: .round,
+                            lineJoin: .round,
+                            dash: isVehicle ? [3, 3] : []
+                        )
                     )
                 }
             }
@@ -196,45 +237,61 @@ struct WalkRouteSpeedCanvas: View {
     }
 }
 
-/// 起点和终点的圆点，叠在路线图形上
+/// 起点和终点的圆点，叠在路线图形上。隐私模糊打开时画成模糊圆斑，不露出精确位置（§11.3）
 struct WalkRouteEndpoints: View {
     let projection: WalkRouteProjection
     var inset: CGFloat = 6
     var diameter: CGFloat = 8
+    var blursEndpoints = false
 
     var body: some View {
         GeometryReader { proxy in
             let points = projection.screenPoints(into: CGRect(origin: .zero, size: proxy.size), inset: inset)
             if let first = points.first {
-                Circle().fill(AppTheme.success).frame(width: diameter, height: diameter).position(first)
+                endpointDot(color: AppTheme.success, at: first)
             }
             if let last = points.last {
-                Circle().fill(AppTheme.danger).frame(width: diameter, height: diameter).position(last)
+                endpointDot(color: AppTheme.danger, at: last)
             }
         }
     }
+
+    private func endpointDot(color: Color, at point: CGPoint) -> some View {
+        Group {
+            if blursEndpoints {
+                Circle()
+                    .fill(color.opacity(0.35))
+                    .frame(width: diameter * 3, height: diameter * 3)
+                    .blur(radius: 6)
+            } else {
+                Circle().fill(color).frame(width: diameter, height: diameter)
+            }
+        }
+        .position(point)
+    }
 }
 
-/// 速度分区条：静止 / 低速 / 中速 / 高速的占比
+/// 速度分区条：停留 / 嗅闻 / 散步 / 小跑 / 冲刺的占比（§0.6 D，五桶从直方图现算）
 struct WalkZoneBar: View {
-    let stationarySeconds: Double
-    let lowSeconds: Double
-    let moderateSeconds: Double
-    let highSeconds: Double
+    let staySeconds: Double
+    let sniffSeconds: Double
+    let strollSeconds: Double
+    let trotSeconds: Double
+    let sprintSeconds: Double
     var height: CGFloat = 6
     var cornerRadius: CGFloat = 3
 
-    private var moderatePlus: Double { moderateSeconds + highSeconds }
-    private var total: Double { stationarySeconds + lowSeconds + moderatePlus }
+    private var total: Double { staySeconds + sniffSeconds + strollSeconds + trotSeconds + sprintSeconds }
 
     var body: some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
                 if total > 0 {
-                    WalkZoneBar.segment(WalkSpeedZone.stationary.color, of: stationarySeconds / total, in: proxy.size.width)
-                    WalkZoneBar.segment(WalkSpeedZone.low.color, of: lowSeconds / total, in: proxy.size.width)
-                    WalkZoneBar.segment(WalkSpeedZone.moderate.color, of: moderateSeconds / total, in: proxy.size.width)
-                    WalkZoneBar.segment(WalkSpeedZone.high.color, of: highSeconds / total, in: proxy.size.width)
+                    WalkZoneBar.segment(WalkSpeedZone.stay.color, of: staySeconds / total, in: proxy.size.width)
+                    WalkZoneBar.segment(WalkSpeedZone.sniff.color, of: sniffSeconds / total, in: proxy.size.width)
+                    WalkZoneBar.segment(WalkSpeedZone.stroll.color, of: strollSeconds / total, in: proxy.size.width)
+                    WalkZoneBar.segment(WalkSpeedZone.trot.color, of: trotSeconds / total, in: proxy.size.width)
+                    WalkZoneBar.segment(WalkSpeedZone.sprint.color, of: sprintSeconds / total, in: proxy.size.width)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -267,7 +324,7 @@ struct WalkIntensityPips: View {
         HStack(spacing: 2) {
             ForEach(0..<4, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(index < litCount ? WalkSpeedZone.moderate.color : Color(uiColor: .tertiarySystemFill))
+                    .fill(index < litCount ? WalkSpeedZone.trot.color : Color(uiColor: .tertiarySystemFill))
                     .frame(width: 5, height: 10)
             }
         }

@@ -27,6 +27,36 @@ enum WalkEnergyBalance {
     /// 图上画今天之前 14 天，校准用最近 56 天
     static let chartDays = 14
     static let calibrationDays = 56
+
+    // MARK: 粗估消耗的展示（§7.1 v3.4）
+
+    /// 展示用的遛狗系数区间（c 和它的标准差）：已校准用后验，没校准用先验 1.1 ± 0.2
+    static func displayFactors(_ analysis: WalkEnergyAnalysis) -> (coefficient: Double, coefficientStd: Double) {
+        analysis.isCalibrated
+            ? (analysis.walkCoefficient, analysis.walkCoefficientStd)
+            : (priorWalkCoefficient, priorCStd)
+    }
+
+    /// 单条记录的粗估区间：距离 × c × 体重。体重拿不到（≤0）返回 nil——宁可空着也不出一个误导性的数
+    static func walkKcalRange(
+        distanceM: Double,
+        weightKg: Double,
+        coefficient: Double,
+        coefficientStd: Double
+    ) -> ClosedRange<Double>? {
+        guard weightKg > 0, distanceM.isFinite, distanceM > 0 else { return nil }
+        let perCoefficient = distanceM / 1000 * weightKg
+        let low = max(0, coefficient - coefficientStd) * perCoefficient
+        let high = (coefficient + coefficientStd) * perCoefficient
+        return low...max(low, high)
+    }
+
+    /// 「6–8 kcal」这样的区间文案；两端四舍五入后一样就只给一个数
+    static func walkKcalText(range: ClosedRange<Double>) -> String {
+        let low = Int(range.lowerBound.rounded())
+        let high = Int(range.upperBound.rounded())
+        return low == high ? "\(low) kcal" : "\(low)–\(high) kcal"
+    }
 }
 
 // MARK: - 每天的结余

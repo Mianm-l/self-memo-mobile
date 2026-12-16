@@ -29,6 +29,7 @@ enum WalkSessionFlag: String, Codable {
     case estimatedDistance  // 手动补录未填距离，按时长估算
     case manuallyEdited     // 手表或手机记的记录被手动改过开始时间、备注或距离
     case mergedDuplicate    // 导入时合并了同时段的手机或补录记录
+    case noRoute            // 手表导入没同步到路线（多半没定位上），距离用表记的值
 
     /// 界面和导出里用的名字
     var label: String {
@@ -40,6 +41,7 @@ enum WalkSessionFlag: String, Codable {
         case .estimatedDistance: return "距离为估算"
         case .manuallyEdited: return "已手动修改"
         case .mergedDuplicate: return "已合并重复记录"
+        case .noRoute: return "无路线"
         }
     }
 }
@@ -227,6 +229,12 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var hasSpeedZones: Bool {
         source != .manual
     }
+
+    /// 有逐分钟速度数据。补录和「无路线」的手表导入都没有，速度分区、停留统计、时间账本都拼不出来，
+    /// 统计和详情页按这个判断，别把这样的记录算进按速度算的指标里
+    var hasSpeedData: Bool {
+        !speedByMinute.isEmpty
+    }
 }
 
 /// 抽稀后的路线，最多 60 个点，单独存成文件
@@ -269,6 +277,13 @@ struct WalkRouteRecord: Codable, Equatable {
 struct WalkSessionDraft {
     var session: WalkSession
     var route: WalkRoute?
+}
+
+/// 一批已删除、5 秒内可撤销的遛狗记录（§11.2）。记录和路线留底，忽略掉的健康训练编号也记下，撤销时一并还原
+struct WalkDeletedBatch: Identifiable {
+    let id = UUID()
+    var drafts: [WalkSessionDraft]
+    var dismissedWorkoutUUIDs: [UUID]
 }
 
 /// 「这天没遛」标记：把一个没有记录的日子确认为 0

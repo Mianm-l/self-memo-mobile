@@ -1226,6 +1226,54 @@ final class PetFeedingStore: ObservableObject {
         save()
     }
 
+    // MARK: 删除的撤销（§11.2）
+
+    /// 最近一次删除的遛狗记录，5 秒内可撤销，超时自动清空即终局
+    @Published private(set) var deletedWalksPendingUndo: WalkDeletedBatch?
+    private var deletedWalksUndoToken: UUID?
+
+    /// 删除一批记录并给出 5 秒撤销窗口：记录、路线和忽略掉的健康训练编号都先留底。
+    /// 详情页和列表左滑的删除都走这里，撤销提示在遛狗页签顶部
+    func deleteWalkSessionsPendingUndo(ids: [UUID]) {
+        var drafts: [WalkSessionDraft] = []
+        var workoutUUIDs: [UUID] = []
+        for id in ids {
+            guard let session = walkSessions.first(where: { $0.id == id }) else { continue }
+            drafts.append(WalkSessionDraft(session: session, route: route(for: id)))
+            if let workoutUUID = session.healthWorkoutUUID {
+                workoutUUIDs.append(workoutUUID)
+            }
+        }
+        guard !drafts.isEmpty else { return }
+        for id in ids {
+            deleteWalkSession(id: id)
+        }
+        deletedWalksPendingUndo = WalkDeletedBatch(drafts: drafts, dismissedWorkoutUUIDs: workoutUUIDs)
+        let token = UUID()
+        deletedWalksUndoToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.deletedWalksUndoToken == token else { return }
+            self.deletedWalksPendingUndo = nil
+        }
+    }
+
+    /// 撤销刚才的删除：记录和路线原样放回，忽略掉的健康训练编号也还原
+    func undoWalkDelete() {
+        guard let batch = deletedWalksPendingUndo else { return }
+        deletedWalksUndoToken = nil
+        deletedWalksPendingUndo = nil
+        applyWalkImport(batch.drafts, removing: [])
+        for workoutUUID in batch.dismissedWorkoutUUIDs {
+            restoreHealthWorkout(workoutUUID)
+        }
+    }
+
+    /// 不等 5 秒了，立即收掉撤销提示
+    func dismissWalkUndo() {
+        deletedWalksUndoToken = nil
+        deletedWalksPendingUndo = nil
+    }
+
     /// 导入器一批写入：加入新记录（带路线），删掉被它们合并掉的记录（连同路线文件）。只保存一次。
     /// 被删的记录如果也是手表导入的，训练编号进忽略列表，免得下次又被当成候选
     func applyWalkImport(_ added: [WalkSessionDraft], removing removedIDs: [UUID]) {
