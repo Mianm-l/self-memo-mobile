@@ -54,6 +54,8 @@ struct MouseMemoApp: App {
     @State private var isKeyboardVisible = false
 
     init() {
+        // 定位诊断样本只在临时目录：启动时清掉上一次的（方案 §6.6）
+        WalkLocationDiagnostics.prepareForLaunch()
         // 手表导入器和定位跟踪器都挂在进食 store 上（遛狗记录存在同一份数据里），在这里一起建
         let store = PetFeedingStore()
         _feedingStore = StateObject(wrappedValue: store)

@@ -130,13 +130,28 @@ struct WalkSessionDetailView: View {
     }
 
     private func routeCard(_ session: WalkSession, route: WalkRoute, projection: WalkRouteProjection) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // 全程没有确认到位移（或定位没更新）时路线缩成一个点，画不出线，直接说明原因
+        let hasExtent = max(projection.bounds.width, projection.bounds.height) >= WalkTrackConstants.tailMinMeters
+        return VStack(alignment: .leading, spacing: 10) {
             ZStack {
-                WalkRouteSpeedCanvas(route: route, speedByMinute: session.speedByMinute)
-                WalkRouteEndpoints(projection: projection, inset: 6, diameter: 8)
+                if hasExtent {
+                    WalkRouteSpeedCanvas(route: route, speedByMinute: session.speedByMinute)
+                    WalkRouteEndpoints(projection: projection, inset: 6, diameter: 8)
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: "location.slash")
+                            .font(.title3)
+                            .foregroundStyle(.tertiary)
+                        Text("这次没有确认到位移，没有可画的路线")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .frame(height: 240)
-            Text("约 \(WalkActivityAnalyzer.distanceText(projection.bounds.width)) × \(WalkActivityAnalyzer.distanceText(projection.bounds.height))")
+            Text(hasExtent
+                ? "约 \(WalkActivityAnalyzer.distanceText(projection.bounds.width)) × \(WalkActivityAnalyzer.distanceText(projection.bounds.height))"
+                : "路线范围 0 米")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 14) {

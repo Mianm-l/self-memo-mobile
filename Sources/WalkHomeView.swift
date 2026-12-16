@@ -143,11 +143,16 @@ struct WalkHomeView: View {
             Button("取消", role: .cancel) {}
         }
         .onChange(of: tracking.manualHandoff) { _, handoff in
-            // 全程没有合格定位：转入手动补录，时长已经填好
+            // 全程没有合格定位或没有确认到位移：转入手动补录，时长已经填好
             guard let handoff else { return }
             tracking.manualHandoff = nil
             let minutes = min(240, max(1, Int((handoff.durationSeconds / 60).rounded())))
-            entryTarget = WalkEntryTarget(mode: .create(petID: handoff.petID, date: handoff.startedAt, prefillDurationMinutes: minutes))
+            entryTarget = WalkEntryTarget(mode: .create(
+                petID: handoff.petID,
+                date: handoff.startedAt,
+                prefillDurationMinutes: minutes,
+                notice: handoff.notice
+            ))
         }
         .onReceive(WalkHomeClock.timer) { now in
             clockNow = now
@@ -603,9 +608,10 @@ struct WalkHomeView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(isLocating ? "正在等定位…" : "正在用手机记录遛狗")
                         .font(.subheadline.weight(.bold))
-                    Text("开始于 \(tracking.liveStartedAt.map(WalkFormat.time) ?? "--:--")")
+                    Text(livePanelSubtitle)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tracking.locationStale ? Self.amberOrange : .secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if isLocating {
@@ -663,6 +669,16 @@ struct WalkHomeView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var livePanelSubtitle: String {
+        var parts = ["开始于 \(tracking.liveStartedAt.map(WalkFormat.time) ?? "--:--")"]
+        if tracking.locationStale {
+            parts.append("位置未更新，可能信号弱")
+        } else if let accuracy = tracking.liveAccuracyM {
+            parts.append(String(format: "精度 ±%.0f m", accuracy))
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func liveElapsedText(at now: Date) -> String {

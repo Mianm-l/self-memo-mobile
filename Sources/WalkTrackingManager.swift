@@ -1,6 +1,31 @@
 import Foundation
 import CoreLocation
 
+/// 结束手机定位时的去向：只有确认到位移才存定位记录；全程没拿到合格定位、或合格定位始终没有位移，
+/// 都删掉占位会话转手动补录（时长已填好），不再落一条 0 米的空记录
+enum WalkTrackingFinishOutcome: Equatable {
+    case save
+    case handoff(notice: String)
+
+    static let noLocationNotice = "这次没有拿到合格定位，已转手动补录，时长已填好。"
+    static let noMovementNotice = "这次没有检测到位移（可能一直在原地，或定位没有更新），已转手动补录，时长已填好。"
+
+    init(summary: WalkTrackSummary) {
+        guard let startedAt = summary.startedAt,
+              let lastSampleAt = summary.lastSampleAt,
+              lastSampleAt > startedAt else {
+            self = .handoff(notice: Self.noLocationNotice)
+            return
+        }
+        let movedMeters = summary.distanceM + summary.excludedDistanceM
+        if summary.lastMovementAt == nil || movedMeters < WalkTrackConstants.tailMinMeters {
+            self = .handoff(notice: Self.noMovementNotice)
+        } else {
+            self = .save
+        }
+    }
+}
+
 /// 用手机定位记一次遛狗（方案 §5.2、§5.3）。CLLocationManager 在主线程创建，回调就在主线程，
 /// 和 store 的写法一致，所以不标 @MainActor
 final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -10,11 +35,13 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         case tracking
     }
 
-    /// 全程没有合格定位，转给手动补录表单（时长已填好）
+    /// 全程没有可用定位，转给手动补录表单（时长已填好）
     struct ManualHandoff: Equatable {
         var petID: UUID
         var startedAt: Date
         var durationSeconds: TimeInterval
+        /// 转补录的原因说明，补录表单顶部展示
+        var notice: String? = nil
     }
 
     @Published private(set) var state: TrackingState = .idle
@@ -22,6 +49,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     @Published private(set) var liveStartedAt: Date?
     @Published private(set) var liveDistanceM: Double = 0
     @Published private(set) var liveSpeedMps: Double = 0
+    /// 最近一个合格定位的水平精度（米）
+    @Published private(set) var liveAccuracyM: Double?
+    /// 连续定位坐标几乎不动达到阈值：可能信号弱，或系统给的是缓存定位
+    @Published private(set) var locationStale = false
     /// 进行中的路线，抽稀后的点，实时画图用
     @Published private(set) var liveRoute: WalkRoute = WalkRoute(latitude: [], longitude: [], secondOffsets: [])
     @Published private(set) var authorizationDenied = false
@@ -33,6 +64,8 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     static let autoStopSeconds: TimeInterval = WalkImportRules.tailTrimSeconds
     static let maxDurationSeconds: TimeInterval = WalkImportRules.maxDuration
     static let checkpointSeconds: TimeInterval = 30
+    /// 坐标连续这么久几乎不动就提示「位置未更新」（真实 GPS 静止时也会有几米抖动，几乎不动通常是缓存/粗定位）
+    static let staleSeconds: TimeInterval = 45
 
     private let manager = CLLocationManager()
     private var aggregator = WalkTrackAggregator()
@@ -43,6 +76,8 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     private var pendingPetID: UUID?
     private var checkpointTimer: Timer?
     private var finishing = false
+    private var lastRawFix: (latitude: Double, longitude: Double)?
+    private var frozenSince: Date?
 
     init(store: PetFeedingStore) {
         self.store = store
@@ -81,6 +116,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        WalkLocationDiagnostics.recordEvent("authorization", detail: "status=\(manager.authorizationStatus.rawValue)")
         guard !isActive, let pendingPetID else { return }
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
@@ -101,6 +137,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         let now = Date()
         requestedAt = now
         finishing = false
+        liveAccuracyM = nil
+        locationStale = false
+        lastRawFix = nil
+        frozenSince = nil
         aggregator = WalkTrackAggregator()
         let session = WalkSession(
             petID: petID,
@@ -112,6 +152,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         store.saveWalkSession(session, reloadWidget: false)
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
+        WalkLocationDiagnostics.recordEvent(
+            "begin",
+            detail: "auth=\(manager.authorizationStatus.rawValue) background=\(manager.allowsBackgroundLocationUpdates) accuracy=\(manager.desiredAccuracy)"
+        )
         let timer = Timer(timeInterval: Self.checkpointSeconds, repeats: true) { [weak self] _ in
             self?.checkpoint()
         }
@@ -133,9 +177,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         store.saveWalkSession(currentSession(id: sessionID), reloadWidget: false)
         let live = aggregator.live()
         let now = Date()
-        if let lastMovement = live.lastMovementAt, now.timeIntervalSince(lastMovement) >= Self.autoStopSeconds {
+        // 从没确认过位移时以开始时间起算，否则一直原地不动会拖到 3 小时才结束
+        if let reference = live.lastMovementAt ?? live.startedAt, now.timeIntervalSince(reference) >= Self.autoStopSeconds {
             // 回家后忘点结束：结束时间取最后一次确认位移的时间，在家的时间不算进去
-            finish(autoStopped: true, endTime: lastMovement)
+            finish(autoStopped: true, endTime: live.lastMovementAt)
         } else if let first = live.lastSampleAt, now.timeIntervalSince(first) >= Self.maxDurationSeconds {
             finish(autoStopped: true, endTime: nil)
         }
@@ -150,7 +195,14 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         manager.allowsBackgroundLocationUpdates = false
 
         let summary = aggregator.finish(endTime: endTime)
-        if let startedAt = summary.startedAt, let endedAt = summary.lastSampleAt {
+        let outcome = WalkTrackingFinishOutcome(summary: summary)
+        WalkLocationDiagnostics.recordEvent("finish", detail: diagnosticsDetail(summary: summary, outcome: outcome, autoStopped: autoStopped))
+        switch outcome {
+        case .save:
+            guard let startedAt = summary.startedAt, let endedAt = summary.lastSampleAt else {
+                reset()
+                return
+            }
             var flags: [WalkSessionFlag] = []
             if summary.hasVehicle { flags.append(.suspectedVehicle) }
             if summary.hasPoorAccuracy { flags.append(.poorAccuracy) }
@@ -173,16 +225,43 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
                 flags: flags
             )
             store.saveWalkSession(session, route: summary.route.pointCount >= 2 ? summary.route : nil)
-        } else {
-            // 全程没有合格定位：不保存定位记录，转入手动补录
+        case .handoff(let notice):
+            // 全程没有合格定位，或合格定位始终没有确认到位移：不保存定位记录，转入手动补录
             store.deleteWalkSession(id: sessionID)
             manualHandoff = ManualHandoff(
                 petID: petID,
                 startedAt: requestedAt ?? Date(),
-                durationSeconds: Date().timeIntervalSince(requestedAt ?? Date())
+                durationSeconds: Date().timeIntervalSince(requestedAt ?? Date()),
+                notice: notice
             )
         }
         reset()
+    }
+
+    /// 结束时的汇总摘要，写进定位诊断文件，方便离线判断是原地没动还是定位被冻住
+    private func diagnosticsDetail(summary: WalkTrackSummary, outcome: WalkTrackingFinishOutcome, autoStopped: Bool) -> String {
+        let started = summary.startedAt.map { String(format: "%.0f", $0.timeIntervalSince1970) } ?? "nil"
+        let lastSample = summary.lastSampleAt.map { String(format: "%.0f", $0.timeIntervalSince1970) } ?? "nil"
+        let lastMovement = summary.lastMovementAt.map { String(format: "%.0f", $0.timeIntervalSince1970) } ?? "nil"
+        let result: String
+        switch outcome {
+        case .save: result = "save"
+        case .handoff: result = "handoff"
+        }
+        return String(
+            format: "outcome=%@ distance=%.1f excluded=%.1f moving=%.0f stop=%.0f stops=%d routePoints=%d autoStopped=%@ start=%@ lastSample=%@ lastMovement=%@",
+            result,
+            summary.distanceM,
+            summary.excludedDistanceM,
+            summary.movingSeconds,
+            summary.stopSeconds,
+            summary.stopCount,
+            summary.route.pointCount,
+            autoStopped ? "true" : "false",
+            started,
+            lastSample,
+            lastMovement
+        )
     }
 
     private func reset() {
@@ -193,6 +272,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         liveStartedAt = nil
         liveDistanceM = 0
         liveSpeedMps = 0
+        liveAccuracyM = nil
+        locationStale = false
+        lastRawFix = nil
+        frozenSince = nil
         liveRoute = WalkRoute(latitude: [], longitude: [], secondOffsets: [])
         finishing = false
         state = .idle
@@ -215,6 +298,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard isActive, !finishing else { return }
         var gotFirstFix = false
+        var lastAcceptedAccuracy: Double?
         for location in locations {
             let accepted = aggregator.add(WalkTrackSample(
                 time: location.timestamp,
@@ -222,11 +306,18 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
                 longitude: location.coordinate.longitude,
                 accuracy: location.horizontalAccuracy
             ))
+            WalkLocationDiagnostics.record(location: location, accepted: accepted)
+            guard accepted else { continue }
+            lastAcceptedAccuracy = location.horizontalAccuracy
             // 第一个合格定位记为开始时间
-            if accepted && liveStartedAt == nil {
+            if liveStartedAt == nil {
                 liveStartedAt = location.timestamp
                 gotFirstFix = true
             }
+            updateStaleState(with: location)
+        }
+        if let lastAcceptedAccuracy {
+            liveAccuracyM = lastAcceptedAccuracy
         }
         if gotFirstFix {
             state = .tracking
@@ -237,7 +328,31 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         liveRoute = aggregator.route()
     }
 
+    /// 连续合格定位的坐标几乎不动（1 米以内）超过阈值，提示位置可能没有更新
+    private func updateStaleState(with location: CLLocation) {
+        let latitude = location.coordinate.latitude
+        let longitude = location.coordinate.longitude
+        if let last = lastRawFix {
+            let moved = distanceMeters(last.latitude, last.longitude, latitude, longitude)
+            if moved < 1.0 {
+                if frozenSince == nil { frozenSince = location.timestamp }
+            } else {
+                frozenSince = nil
+            }
+        } else {
+            frozenSince = nil
+        }
+        lastRawFix = (latitude, longitude)
+        if let frozenSince {
+            locationStale = location.timestamp.timeIntervalSince(frozenSince) >= Self.staleSeconds
+        } else {
+            locationStale = false
+        }
+    }
+
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        let code = (error as? CLError)?.code.rawValue ?? -1
+        WalkLocationDiagnostics.recordEvent("error", detail: "code=\(code) \(error.localizedDescription)")
         // 暂时拿不到定位是常态，不算错
         guard (error as? CLError)?.code != .locationUnknown else { return }
         lastError = error.localizedDescription
