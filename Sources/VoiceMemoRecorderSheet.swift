@@ -10,10 +10,10 @@ struct VoiceMemoRecorderSheet: View {
     @State private var confirmCancel = false
     @State private var bookmarkFlash = false
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     var body: some View {
         NavigationStack {
@@ -26,7 +26,7 @@ struct VoiceMemoRecorderSheet: View {
                 .padding(.horizontal)
                 .padding(.vertical, 10)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .safeAreaInset(edge: .bottom) {
                 bottomControlDock
             }
@@ -112,7 +112,7 @@ struct VoiceMemoRecorderSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var dualTrackMonitorCard: some View {
@@ -151,7 +151,7 @@ struct VoiceMemoRecorderSheet: View {
                 )
             }
             .padding(10)
-            .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             VStack(alignment: .leading, spacing: 8) {
                 Picker("拾音模式", selection: Binding(
@@ -194,7 +194,7 @@ struct VoiceMemoRecorderSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func levelMeterRow(label: String, db: Float, tint: Color) -> some View {
@@ -266,12 +266,12 @@ struct VoiceMemoRecorderSheet: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                    .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                 }
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var bottomControlDock: some View {

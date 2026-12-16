@@ -204,7 +204,7 @@ struct FeedingLogSheet: View {
                 }
                 .padding()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .navigationTitle(editingEntry == nil ? "记一笔进食" : "编辑进食记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -285,11 +285,11 @@ struct FeedingLogSheet: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected ? AppTheme.brand.opacity(0.16) : AppTheme.cardBackground,
                                 in: Capsule()
                             )
                             .overlay(
-                                Capsule().strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1.2)
+                                Capsule().strokeBorder(isSelected ? AppTheme.brand : Color.clear, lineWidth: 1.2)
                             )
                     }
                     .buttonStyle(.plain)
@@ -315,12 +315,12 @@ struct FeedingLogSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(
-                        isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                        isSelected ? AppTheme.brand.opacity(0.16) : AppTheme.cardBackground,
                         in: RoundedRectangle(cornerRadius: 10)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1.2)
+                            .strokeBorder(isSelected ? AppTheme.brand : Color.clear, lineWidth: 1.2)
                     )
                 }
                 .buttonStyle(.plain)
@@ -360,7 +360,7 @@ struct FeedingLogSheet: View {
                     if useCurrentNutrition {
                         Label("已重算", systemImage: "checkmark.circle.fill")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppTheme.success)
                     } else {
                         Button {
                             useCurrentNutrition = true
@@ -369,17 +369,17 @@ struct FeedingLogSheet: View {
                                 .font(.caption2.weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color(hex: "#2563EB").opacity(0.14), in: Capsule())
+                                .background(AppTheme.brand.opacity(0.14), in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .font(.caption2)
-                .foregroundStyle(Color(hex: "#F59E0B"))
+                .foregroundStyle(AppTheme.warning)
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var editingOneTimeFoodSection: some View {
@@ -387,7 +387,7 @@ struct FeedingLogSheet: View {
             HStack {
                 Text("单次识图食物信息（不入食物库）")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(hex: "#10B981"))
+                    .foregroundStyle(AppTheme.success)
                 Spacer()
                 Menu {
                     ForEach(FoodCategory.allCases) { cat in
@@ -421,7 +421,7 @@ struct FeedingLogSheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func oneTimeNumberField(title: String, text: Binding<String>) -> some View {
@@ -495,8 +495,8 @@ struct FeedingLogSheet: View {
                                 if food.mode == .ratio && food.isDryMatterBasis {
                                     FoodTagPill(
                                         text: "干物质折算",
-                                        foreground: Color(hex: "#10B981"),
-                                        background: Color(hex: "#10B981").opacity(0.14)
+                                        foreground: AppTheme.success,
+                                        background: AppTheme.success.opacity(0.14)
                                     )
                                 }
                             }
@@ -515,16 +515,16 @@ struct FeedingLogSheet: View {
                                 .font(.caption2.weight(.semibold))
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(hex: "#2563EB"))
+                        .foregroundStyle(AppTheme.brand)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color(hex: "#2563EB").opacity(0.12), in: Capsule())
+                        .background(AppTheme.brand.opacity(0.12), in: Capsule())
                     }
                     .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(Color(hex: "#2563EB").opacity(0.35), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                            .strokeBorder(AppTheme.brand.opacity(0.35), lineWidth: 1)
                     )
                     .contentShape(Rectangle())
                 }
@@ -541,7 +541,7 @@ struct FeedingLogSheet: View {
                     .font(.caption.weight(.semibold))
                 }
                 .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
             }
 
             if recentShortcutFoods.count > 1 {
@@ -566,11 +566,11 @@ struct FeedingLogSheet: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(
-                                    isCurrent ? Color(hex: "#2563EB").opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground),
+                                    isCurrent ? AppTheme.brand.opacity(0.15) : AppTheme.cardBackground,
                                     in: Capsule()
                                 )
                                 .overlay(
-                                    Capsule().strokeBorder(isCurrent ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1)
+                                    Capsule().strokeBorder(isCurrent ? AppTheme.brand : Color.clear, lineWidth: 1)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -582,9 +582,9 @@ struct FeedingLogSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "camera.viewfinder")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(hex: "#10B981"))
+                    .foregroundStyle(AppTheme.success)
                     .frame(width: 32, height: 32)
-                    .background(Color(hex: "#10B981").opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(AppTheme.success.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("拍照识食 · 单次记入")
@@ -606,7 +606,7 @@ struct FeedingLogSheet: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#10B981"))
+                .tint(AppTheme.success)
                 .controlSize(.small)
                 .font(.caption.weight(.semibold))
 
@@ -623,7 +623,7 @@ struct FeedingLogSheet: View {
                 .font(.caption.weight(.semibold))
             }
             .padding(12)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         }
     }
 
@@ -668,7 +668,7 @@ struct FeedingLogSheet: View {
                 .buttonStyle(.plain)
             }
             .padding(12)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             HStack {
                 Text("快捷计量")
@@ -686,12 +686,12 @@ struct FeedingLogSheet: View {
                         } label: {
                             Text("补缺口 \(PetFeedingStore.formatGrams(fillGrams))g (差\(Int(remainingDeficitKcal.rounded()))kcal)")
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(Color(hex: "#2563EB"))
+                                .foregroundStyle(AppTheme.brand)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
-                                .background(Color(hex: "#2563EB").opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                                .background(AppTheme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#2563EB").opacity(0.45), lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: 8).strokeBorder(AppTheme.brand.opacity(0.45), lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -705,12 +705,12 @@ struct FeedingLogSheet: View {
                         } label: {
                             Text("常用 \(label) (\(PetFeedingStore.formatGrams(food.servingGrams))g)")
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(Color(hex: "#10B981"))
+                                .foregroundStyle(AppTheme.success)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
-                                .background(Color(hex: "#10B981").opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                                .background(AppTheme.success.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#10B981").opacity(0.45), lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: 8).strokeBorder(AppTheme.success.opacity(0.45), lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -730,12 +730,12 @@ struct FeedingLogSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(
-                                isSelected ? Color(hex: "#2563EB").opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected ? AppTheme.brand.opacity(0.16) : AppTheme.cardBackground,
                                 in: RoundedRectangle(cornerRadius: 10)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1.2)
+                                    .strokeBorder(isSelected ? AppTheme.brand : Color.clear, lineWidth: 1.2)
                             )
                     }
                     .buttonStyle(.plain)
@@ -755,7 +755,7 @@ struct FeedingLogSheet: View {
                 .focused($isKeyboardActive)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private var previewCard: some View {
@@ -771,7 +771,7 @@ struct FeedingLogSheet: View {
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(m.kcal)) kcal")
                     .font(.title3.weight(.bold).monospacedDigit())
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
             }
             HStack {
                 Text("蛋白 \(PetFeedingStore.formatDecimal(m.proteinG))g · 脂肪 \(PetFeedingStore.formatDecimal(m.fatG))g · 碳水 \(PetFeedingStore.formatDecimal(m.carbG))g")
@@ -794,10 +794,10 @@ struct FeedingLogSheet: View {
                 }()
                 let statusColor: Color = {
                     if ratio >= 0.90 && ratio <= 1.10 {
-                        return Color(hex: "#10B981")
+                        return AppTheme.success
                     }
                     if ratio > 1.10 {
-                        return Color(hex: "#F59E0B")
+                        return AppTheme.warning
                     }
                     return .secondary
                 }()
@@ -815,10 +815,10 @@ struct FeedingLogSheet: View {
             }
         }
         .padding(14)
-        .background(Color(hex: "#2563EB").opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.brand.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color(hex: "#2563EB").opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                .strokeBorder(AppTheme.brand.opacity(0.28), lineWidth: 1)
         )
     }
 
@@ -1067,7 +1067,7 @@ struct FoodPickerFloatingSheet: View {
                     .padding(.horizontal)
                     .padding(.vertical, 12)
                 }
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(AppTheme.pageBackground)
             }
             .navigationTitle("选择进食项目")
             .navigationBarTitleDisplayMode(.inline)
@@ -1137,16 +1137,16 @@ struct FoodPickerFloatingSheet: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
             }
-            .foregroundStyle(isRecommended ? Color(hex: "#2563EB") : .secondary)
+            .foregroundStyle(isRecommended ? AppTheme.brand : .secondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                isRecommended ? Color(hex: "#2563EB").opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground),
+                isRecommended ? AppTheme.brand.opacity(0.14) : AppTheme.cardBackground,
                 in: RoundedRectangle(cornerRadius: 10)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isRecommended ? Color(hex: "#2563EB").opacity(0.45) : Color.clear, lineWidth: 1)
+                    .strokeBorder(isRecommended ? AppTheme.brand.opacity(0.45) : Color.clear, lineWidth: 1)
             )
         }
     }
@@ -1234,8 +1234,8 @@ struct FoodPickerFloatingSheet: View {
                         if food.mode == .ratio && food.isDryMatterBasis {
                             FoodTagPill(
                                 text: "干物质",
-                                foreground: Color(hex: "#10B981"),
-                                background: Color(hex: "#10B981").opacity(0.14)
+                                foreground: AppTheme.success,
+                                background: AppTheme.success.opacity(0.14)
                             )
                         }
                     }
@@ -1256,17 +1256,17 @@ struct FoodPickerFloatingSheet: View {
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(Color(hex: "#2563EB"))
+                        .foregroundStyle(AppTheme.brand)
                 }
             }
             .padding(12)
             .background(
-                isSelected ? Color(hex: "#2563EB").opacity(0.10) : Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 14)
+                isSelected ? AppTheme.brand.opacity(0.10) : AppTheme.cardBackground,
+                in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(isSelected ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1.2)
+                RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                    .strokeBorder(isSelected ? AppTheme.brand : Color.clear, lineWidth: 1.2)
             )
             .contentShape(Rectangle())
         }

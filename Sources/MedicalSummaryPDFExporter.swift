@@ -2225,7 +2225,7 @@ struct MedicalSummaryExportSheet: View {
                             HStack {
                                 Label("共 \(pdfPageCount) 页 · A4 病历摘要", systemImage: "doc.richtext")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color(hex: "#2563EB"))
+                                    .foregroundStyle(AppTheme.brand)
                                 Spacer()
                                 if !formattedFileSize.isEmpty {
                                     Text(formattedFileSize)
@@ -2271,7 +2271,7 @@ struct MedicalSummaryExportSheet: View {
                     Section {
                         Text(statusMessage)
                             .font(.footnote)
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppTheme.success)
                     }
                 }
             }

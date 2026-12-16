@@ -2189,7 +2189,7 @@ struct FeedingReportExportSheet: View {
                         systemImage: statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
                     .font(.footnote)
-                    .foregroundStyle(statusIsError ? Color.red : Color(hex: "#10B981"))
+                    .foregroundStyle(statusIsError ? Color.red : AppTheme.success)
                 }
             }
         }
@@ -2203,7 +2203,7 @@ struct FeedingReportExportSheet: View {
                     HStack {
                         Label("共 \(output.pageCount) 页 · A4 喂食报告", systemImage: "doc.richtext")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                         Spacer()
                         if !singleFormattedFileSize.isEmpty {
                             Text(singleFormattedFileSize)

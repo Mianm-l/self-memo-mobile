@@ -45,10 +45,10 @@ struct PetWeightTrendView: View {
     @State private var showAllHistory = false
     @State private var logTarget: WeightLogTarget?
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     /// 建议的每日目标与当前目标相差达到该比例时提示更新
     private static let targetSyncThreshold = 0.02
@@ -114,8 +114,9 @@ struct PetWeightTrendView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .appTabBarBottomInset()
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
     }
 
     // MARK: - Pet Switcher
@@ -134,7 +135,7 @@ struct PetWeightTrendView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Self.cobaltBlue : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected ? Self.cobaltBlue : AppTheme.cardBackground,
                                 in: Capsule()
                             )
                             .foregroundStyle(isSelected ? Color.white : Color.primary)
@@ -182,7 +183,7 @@ struct PetWeightTrendView: View {
             targetSyncRow(pet: pet, analysis: analysis, suggestedKcal: suggestedKcal)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func trendBadge(_ trend: WeightTrend, color: Color) -> some View {
@@ -251,7 +252,7 @@ struct PetWeightTrendView: View {
             )
         }
         .padding(.vertical, 10)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private func statCell(label: String, value: String, detail: String) -> some View {
@@ -317,7 +318,7 @@ struct PetWeightTrendView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Self.cobaltBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            .background(Self.cobaltBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         }
     }
 
@@ -357,7 +358,7 @@ struct PetWeightTrendView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 当前范围内的读数（升序）
@@ -423,7 +424,7 @@ struct PetWeightTrendView: View {
             ForEach(postMealPoints) { point in
                 PointMark(x: .value("日期", point.date), y: .value("体重", point.kg))
                     .symbolSize(42)
-                    .foregroundStyle(Color(uiColor: .secondarySystemGroupedBackground))
+                    .foregroundStyle(AppTheme.cardBackground)
             }
 
             if let selectedDate = selectedDate {
@@ -505,7 +506,7 @@ struct PetWeightTrendView: View {
             .foregroundStyle(color)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+            .background(AppTheme.cardBackground, in: Capsule())
             .overlay(Capsule().strokeBorder(color.opacity(0.5), lineWidth: 1))
     }
 
@@ -598,7 +599,7 @@ struct PetWeightTrendView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func reasonLines(pet: PetProfile, analysis: PetWeightAnalysis) -> [String] {
@@ -683,7 +684,7 @@ struct PetWeightTrendView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func historyRow(_ reading: WeightReadingAnalysis, trend: WeightTrend) -> some View {
@@ -770,7 +771,7 @@ struct PetWeightTrendView: View {
             .controlSize(.regular)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Shared

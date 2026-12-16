@@ -95,7 +95,7 @@ struct FoodTagPill: View {
 struct FoodFilterPill: View {
     let title: String
     let isSelected: Bool
-    var accentColor: Color = Color(hex: "#2563EB")
+    var accentColor: Color = AppTheme.brand
     var dotColor: Color? = nil
     var isMuted: Bool = false
     let action: () -> Void
@@ -120,7 +120,7 @@ struct FoodFilterPill: View {
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(
-                isSelected ? accentColor.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                isSelected ? accentColor.opacity(0.16) : AppTheme.cardBackground,
                 in: Capsule()
             )
             .overlay(
@@ -149,7 +149,7 @@ struct FoodCategoryFilterStrip: View {
                 FoodFilterPill(
                     title: "全部分类 (\(foods.count))",
                     isSelected: selectedCategory == nil,
-                    accentColor: Color(hex: "#2563EB")
+                    accentColor: AppTheme.brand
                 ) {
                     selectedCategory = nil
                 }
@@ -198,6 +198,6 @@ struct FoodSearchBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 10))
     }
 }

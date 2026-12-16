@@ -220,10 +220,10 @@ struct VoiceMemoDetailView: View {
     @State private var confirmDelete = false
     @State private var pdfShareURL: URL? = nil
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     private var memo: VoiceMemoRecord? {
         store.memos.first { $0.id == memoID }
@@ -284,8 +284,9 @@ struct VoiceMemoDetailView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
+            .appTabBarBottomInset()
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .overlay(alignment: .bottom) {
             if let toastMessage {
                 Text(toastMessage)
@@ -526,7 +527,7 @@ struct VoiceMemoDetailView: View {
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                 }
@@ -559,7 +560,7 @@ struct VoiceMemoDetailView: View {
                 }
             }
             .padding(12)
-            .background(Color(uiColor: .tertiarySystemFill).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(uiColor: .tertiarySystemFill).opacity(0.6), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             // 说话人芯片区
             if !memo.speakers.isEmpty {
@@ -599,7 +600,7 @@ struct VoiceMemoDetailView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func processingBanner(fraction: Double, stage: String) -> some View {
@@ -618,7 +619,7 @@ struct VoiceMemoDetailView: View {
                 .tint(Self.cobaltBlue)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func offlineIssueBanner(_ memo: VoiceMemoRecord) -> some View {
@@ -655,7 +656,7 @@ struct VoiceMemoDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.amberOrange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        .background(Self.amberOrange.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private static func engineBadge(for engine: VoiceTranscriberEngineKind?) -> (text: String, color: Color) {
@@ -801,7 +802,7 @@ struct VoiceMemoDetailView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.cobaltBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .background(Self.cobaltBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private func correctionSuggestionBanner(_ suggestion: WordCorrectionSuggestion, memo: VoiceMemoRecord) -> some View {
@@ -834,7 +835,7 @@ struct VoiceMemoDetailView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.mintGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+        .background(Self.mintGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     // MARK: - Sub-View A: 要点与行动项
@@ -946,12 +947,12 @@ struct VoiceMemoDetailView: View {
                         }
                         .padding(11)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                     }
                 }
             }
             .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
 
             // 纪要内置行动项（独立在备忘内部勾选，不写入系统提醒事项）
             VStack(alignment: .leading, spacing: 10) {
@@ -1032,12 +1033,12 @@ struct VoiceMemoDetailView: View {
                             .buttonStyle(.plain)
                         }
                         .padding(10)
-                        .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                     }
                 }
             }
             .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         }
     }
 
@@ -1127,7 +1128,7 @@ struct VoiceMemoDetailView: View {
                 .background(Color(uiColor: .tertiarySystemFill).opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
             }
             .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
 
             if fullText.isEmpty {
                 ContentUnavailableView(
@@ -1148,7 +1149,7 @@ struct VoiceMemoDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("已自动高亮识别出的决策与要点句；长按任意句子可标星重点、试听原文或快速改错词")
@@ -1174,7 +1175,7 @@ struct VoiceMemoDetailView: View {
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
                         }
                     }
                 }
@@ -1468,9 +1469,9 @@ struct VoiceMemoDetailView: View {
             }
         }
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
                 .strokeBorder(
                     isCurrentlyPlaying ? Self.mintGreen : (utt.isSoftVoice ? color.opacity(0.28) : .clear),
                     lineWidth: isCurrentlyPlaying ? 1.5 : 1
@@ -1712,7 +1713,7 @@ private struct VoiceFullTranscriptEditorSheet: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .background(AppTheme.cardBackground)
 
                 TextEditor(text: $draftText)
                     .font(.body)
@@ -1779,7 +1780,7 @@ private struct VoiceQuickWordReplaceSheet: View {
                     if !wrongText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text("当前纪要内共命中 \(matchCount) 处")
                             .font(.caption)
-                            .foregroundStyle(matchCount > 0 ? Color(hex: "#10B981") : .secondary)
+                            .foregroundStyle(matchCount > 0 ? AppTheme.success : .secondary)
                     }
                 }
 

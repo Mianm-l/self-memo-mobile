@@ -65,7 +65,7 @@ struct WalkSwipeableRow<Content: View>: View {
             }
             .foregroundStyle(.white)
             .frame(width: 64, height: 44)
-            .background(Color.red, in: RoundedRectangle(cornerRadius: 12))
+            .background(Color.red, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.trailing, 8)

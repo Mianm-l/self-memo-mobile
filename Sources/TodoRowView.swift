@@ -13,7 +13,7 @@ struct TodoRowView: View {
     var isOverdue: Bool = false
     var listPrefix: String? = nil
 
-    private static let mintGreen = Color(hex: "#10B981")
+    private static let mintGreen = AppTheme.success
 
     var body: some View {
         let strokeColor: Color = done

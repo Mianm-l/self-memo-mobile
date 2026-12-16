@@ -280,7 +280,7 @@ struct LabTrendDashboardView: View {
                         Text("扫描或录入带有数值的化验报告（如 cCRP、血常规、生化）后，同一指标跨时间的变化趋势将自动汇总到这里。")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(AppTheme.pageBackground)
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -302,7 +302,7 @@ struct LabTrendDashboardView: View {
                         .padding(.horizontal)
                         .padding(.vertical, 10)
                     }
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(AppTheme.pageBackground)
                 }
             }
             .navigationTitle("\(pet?.name ?? "宠物") · 指标趋势")
@@ -367,7 +367,7 @@ struct LabTrendDashboardView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             Picker("指标筛选", selection: $filter) {
                 ForEach(LabTrendFilter.allCases) { option in
@@ -400,7 +400,7 @@ struct LabTrendDashboardView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
-                    isSelected ? Color(hex: "#2563EB") : Color(uiColor: .secondarySystemGroupedBackground),
+                    isSelected ? AppTheme.brand : AppTheme.cardBackground,
                     in: Capsule()
                 )
         }
@@ -447,7 +447,7 @@ struct LabTrendDashboardView: View {
                             }
                             if let delta = series.deltaText {
                                 Text("· \(delta)")
-                                    .foregroundStyle(Color(hex: "#2563EB"))
+                                    .foregroundStyle(AppTheme.brand)
                             }
                         }
                         .font(.caption.monospacedDigit())
@@ -481,7 +481,7 @@ struct LabTrendDashboardView: View {
                 } label: {
                     Image(systemName: isTracked ? "star.fill" : "star")
                         .font(.subheadline)
-                        .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.6))
+                        .foregroundStyle(isTracked ? AppTheme.warning : Color.secondary.opacity(0.6))
                         .padding(4)
                 }
                 .buttonStyle(.plain)
@@ -501,7 +501,7 @@ struct LabTrendDashboardView: View {
             .buttonStyle(.plain)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 }
 
@@ -548,7 +548,7 @@ struct LabTrendSeriesDetailView: View {
                         if let latest = series.latestPoint {
                             Text(latest.unit.isEmpty ? latest.valueText : "\(latest.valueText) \(latest.unit)")
                                 .font(.title3.weight(.bold).monospacedDigit())
-                                .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : Color(hex: "#2563EB"))
+                                .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : AppTheme.brand)
                         }
                     }
 
@@ -562,7 +562,7 @@ struct LabTrendSeriesDetailView: View {
                     }
                 }
                 .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("历次检测明细（\(series.points.count) 次）")
@@ -611,12 +611,12 @@ struct LabTrendSeriesDetailView: View {
                     }
                 }
                 .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .navigationTitle(series.specimenLabel.isEmpty ? series.canonicalCode : "\(series.canonicalCode) · \(series.specimenLabel)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -632,7 +632,7 @@ struct LabTrendSeriesDetailView: View {
                         isTracked ? "已关注" : "关注",
                         systemImage: isTracked ? "star.fill" : "star"
                     )
-                    .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.accentColor)
+                    .foregroundStyle(isTracked ? AppTheme.warning : Color.accentColor)
                 }
             }
         }
@@ -676,17 +676,17 @@ struct LabTrendChartView: View {
                     yStart: .value("正常下限", low),
                     yEnd: .value("正常上限", high)
                 )
-                .foregroundStyle(Color(hex: "#10B981").opacity(0.11))
+                .foregroundStyle(AppTheme.success.opacity(0.11))
             }
 
             if let low = bounds.low {
                 RuleMark(y: .value("下限", low))
-                    .foregroundStyle(Color(hex: "#10B981").opacity(0.55))
+                    .foregroundStyle(AppTheme.success.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
             if let high = bounds.high {
                 RuleMark(y: .value("上限", high))
-                    .foregroundStyle(Color(hex: "#10B981").opacity(0.55))
+                    .foregroundStyle(AppTheme.success.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
 
@@ -696,7 +696,7 @@ struct LabTrendChartView: View {
                         x: .value("日期", point.date),
                         y: .value("数值", point.value)
                     )
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.catmullRom)
                 }

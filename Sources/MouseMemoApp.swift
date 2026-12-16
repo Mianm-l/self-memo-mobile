@@ -4,7 +4,7 @@ import UIKit
 /// 底部标签栏在内容上占掉的高度：胶囊 58 + 上下内边距 8 + 留白 18。
 /// 外层 safeAreaInset 只管到页签根视图，NavigationStack 压栈后的页面拿不到这份底部安全区，
 /// 需要自己给滚动内容补同样的下边距，否则页面底部的按钮会被标签栏盖住。
-let appTabBarBottomClearance: CGFloat = 84
+let appTabBarBottomClearance: CGFloat = AppTheme.tabBarClearance
 
 private enum AppTab: String, CaseIterable, Identifiable {
     case today
@@ -67,7 +67,7 @@ struct MouseMemoApp: App {
             ZStack {
                 tabContent
             }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(AppTheme.pageBackground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !isKeyboardVisible {
                     AppTabBar(selection: Binding(

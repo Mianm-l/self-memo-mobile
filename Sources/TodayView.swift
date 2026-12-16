@@ -36,8 +36,8 @@ struct TodayView: View {
     @State private var quickCreateTarget: QuickCreateTarget? = nil
     @State private var toggleGeneration: Int = 0
 
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let cobaltBlue = Color(hex: "#2563EB")
+    private static let mintGreen = AppTheme.success
+    private static let cobaltBlue = AppTheme.brand
 
     private var viewMode: TodayViewMode {
         TodayViewMode(rawValue: viewModeRaw) ?? .grouped
@@ -284,7 +284,7 @@ struct TodayView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
     }
 
     private var heroCard: some View {
@@ -440,7 +440,7 @@ struct TodayView: View {
             liveActivityBar
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var liveActivityBar: some View {
@@ -493,7 +493,7 @@ struct TodayView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color(uiColor: .tertiarySystemFill).opacity(0.65), in: RoundedRectangle(cornerRadius: 11))
+            .background(Color(uiColor: .tertiarySystemFill).opacity(0.65), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             if !MemoLiveActivityManager.areActivitiesEnabled {
                 Text("系统未启用实时活动：请到 设置 → 随手备忘 → 实时活动 开启")
@@ -527,7 +527,7 @@ struct TodayView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
-                            active ? Color(uiColor: .secondarySystemGroupedBackground) : Color.clear,
+                            active ? AppTheme.cardBackground : Color.clear,
                             in: Capsule()
                         )
                     }
@@ -554,7 +554,7 @@ struct TodayView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                    .background(AppTheme.cardBackground, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -668,7 +668,7 @@ struct TodayView: View {
             }
         }
         .padding(.bottom, 6)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Unified Agenda Section (Calendar-style)
@@ -737,7 +737,7 @@ struct TodayView: View {
             }
         }
         .padding(.bottom, 6)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
 
         if showCompleted, !completed.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -782,7 +782,7 @@ struct TodayView: View {
                 }
             }
             .padding(.bottom, 6)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         }
     }
 
@@ -818,7 +818,7 @@ struct TodayView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
         .padding(.horizontal, 16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Date Formatting
@@ -871,7 +871,7 @@ private struct TodayTaskRow: View {
     let showListBadge: Bool
     let circleColor: Color
 
-    private static let mintGreen = Color(hex: "#10B981")
+    private static let mintGreen = AppTheme.success
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {

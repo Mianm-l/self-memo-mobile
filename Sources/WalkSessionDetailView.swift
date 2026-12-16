@@ -14,8 +14,8 @@ struct WalkSessionDetailView: View {
     @State private var confirmDelete = false
     @State private var groupDeletePrompt = false
 
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     private var session: WalkSession? {
         store.walkSession(id: sessionID)
@@ -91,7 +91,7 @@ struct WalkSessionDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, appTabBarBottomClearance)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .sheet(isPresented: $showEdit) {
             WalkEntrySheet(store: store, mode: .edit(session))
         }
@@ -107,9 +107,10 @@ struct WalkSessionDetailView: View {
                 Spacer()
                 Text(session.source.label)
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.deviceBadge)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Self.amberOrange.opacity(0.16), in: Capsule())
+                    .background(AppTheme.soft(AppTheme.deviceBadge), in: Capsule())
             }
             HStack(spacing: 12) {
                 Label(WalkFormat.duration(session.durationSeconds()), systemImage: "clock")
@@ -125,7 +126,7 @@ struct WalkSessionDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func routeCard(_ session: WalkSession, route: WalkRoute, projection: WalkRouteProjection) -> some View {
@@ -142,13 +143,13 @@ struct WalkSessionDetailView: View {
                 legendDot(WalkSpeedZone.low.color, "低速")
                 legendDot(WalkSpeedZone.moderate.color, "中速")
                 legendDot(WalkSpeedZone.high.color, "高速")
-                legendDot(Color(hex: "#10B981"), "起点")
-                legendDot(Color(hex: "#EF4444"), "终点")
+                legendDot(AppTheme.success, "起点")
+                legendDot(AppTheme.danger, "终点")
             }
             .font(.caption2)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {
@@ -238,7 +239,7 @@ struct WalkSessionDetailView: View {
                         x: .value("分钟", minute),
                         y: .value("速度", speed)
                     )
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.linear)
                 }
@@ -311,7 +312,7 @@ struct WalkSessionDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func delete(applyToGroup: Bool) {

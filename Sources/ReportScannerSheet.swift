@@ -334,7 +334,7 @@ struct ReportScannerSheet: View {
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#2563EB"))
+                .tint(AppTheme.brand)
                 .disabled(isRecognizing)
 
                 Button {
@@ -346,7 +346,7 @@ struct ReportScannerSheet: View {
                         Text("相册多选")
                             .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
@@ -362,7 +362,7 @@ struct ReportScannerSheet: View {
                         Text("导入 PDF")
                             .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
@@ -451,7 +451,7 @@ struct ReportScannerSheet: View {
         Section {
             Label(message, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .font(.footnote)
-                .foregroundStyle(isError ? Color.red : Color(hex: "#10B981"))
+                .foregroundStyle(isError ? Color.red : AppTheme.success)
 
             if !rawOCRText.isEmpty && capturedImages.isEmpty {
                 Button("查看 OCR 原文") {
@@ -498,7 +498,7 @@ struct ReportScannerSheet: View {
                                     systemImage: "doc.on.doc.fill"
                                 )
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(Color(hex: "#2563EB"))
+                                .foregroundStyle(AppTheme.brand)
 
                                 Text("命中规则：\(mergeCandidate.matchReason) · \(Self.mergePreviewDetailText(mergeCandidate.stats))")
                                     .font(.caption2)
@@ -515,7 +515,7 @@ struct ReportScannerSheet: View {
                                 systemImage: "arrow.triangle.merge"
                             )
                             .font(.caption)
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                         }
                     }
                 }
@@ -648,7 +648,7 @@ struct ReportScannerSheet: View {
                 HStack(alignment: .top, spacing: 8) {
                     Text("印象 \(idx + 1)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color(hex: "#F59E0B"))
+                        .foregroundStyle(AppTheme.warning)
                         .padding(.top, 4)
                     TextField("诊断印象", text: Binding(
                         get: { impressions[idx] },
@@ -1282,7 +1282,7 @@ struct AttachmentPreviewGallerySheet: View {
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                                 .environment(\.colorScheme, .dark)
                                 .padding(.horizontal, 14)
                                 .padding(.bottom, 16)

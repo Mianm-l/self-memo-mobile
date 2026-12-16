@@ -36,9 +36,9 @@ struct VoiceMemoSettingsSheet: View {
     @State private var cloudTestMessage: String? = nil
     @State private var cloudTestOK = false
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
 
     private var previewCloudEndpoint: VoiceResolvedCloudEndpoint {
         VoiceCloudTranscriber.resolveEndpoint()

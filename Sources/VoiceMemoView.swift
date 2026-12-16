@@ -23,10 +23,10 @@ struct VoiceMemoView: View {
     @State private var startError: String? = nil
     @State private var onDeviceReady = VoiceOfflineTranscriber.isOnDeviceChineseReady
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     var body: some View {
         NavigationStack(path: $navPath) {
@@ -52,7 +52,7 @@ struct VoiceMemoView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .navigationTitle("语音备忘")
             // 固定放在导航栏下方：iOS 26 的 .searchable 默认会把搜索框画成贴底的悬浮气泡，和自绘标签栏叠成两层
             .searchable(
@@ -135,9 +135,9 @@ struct VoiceMemoView: View {
                     .background(Self.coralRed, in: Capsule())
             }
             .padding(12)
-            .background(Self.coralRed.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+            .background(Self.coralRed.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
                     .strokeBorder(Self.coralRed.opacity(0.32), lineWidth: 1)
             )
         }
@@ -202,7 +202,7 @@ struct VoiceMemoView: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(recorder.isRecording ? Self.coralRed : Self.cobaltBlue, in: RoundedRectangle(cornerRadius: 12))
+                .background(recorder.isRecording ? Self.coralRed : Self.cobaltBlue, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
             }
             .buttonStyle(.plain)
 
@@ -233,7 +233,7 @@ struct VoiceMemoView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Memo List
@@ -395,7 +395,7 @@ struct VoiceMemoView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .contextMenu {
             Button(role: .destructive) {
                 store.deleteMemo(memoID: memo.id)

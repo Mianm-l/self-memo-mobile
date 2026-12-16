@@ -618,14 +618,14 @@ struct GlobalDataExportSheet: View {
                 Section {
                     moduleRow(
                         icon: "pawprint.fill",
-                        tint: Color(hex: "#2563EB"),
+                        tint: AppTheme.brand,
                         title: "宠物进食",
                         detail: "\(feedingStore.logs.count) 条记录 · \(feedingStore.pets.count) 只宠物",
                         files: "备份 JSON + 喂食明细 / 体重记录 CSV"
                     )
                     moduleRow(
                         icon: "cross.case.fill",
-                        tint: Color(hex: "#EF4444"),
+                        tint: AppTheme.danger,
                         title: "宠物病史",
                         detail: "\(medicalStore.visits.count) 条就诊 · \(medicalStore.reports.count) 份报告",
                         files: includeMedicalAttachments
@@ -634,7 +634,7 @@ struct GlobalDataExportSheet: View {
                     )
                     moduleRow(
                         icon: "mic.fill",
-                        tint: Color(hex: "#8B5CF6"),
+                        tint: AppTheme.medical,
                         title: "语音备忘",
                         detail: "\(voiceMemoStore.memos.count) 条备忘 · \(voiceMemoStore.storageSizeDescription())",
                         files: includeVoiceAudio ? "索引 JSON + 转写文本 + 音频" : "索引 JSON + 转写文本"

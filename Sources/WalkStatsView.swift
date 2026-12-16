@@ -5,10 +5,10 @@ struct WalkStatsView: View {
     @ObservedObject var store: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     enum Period: Int, CaseIterable, Identifiable {
         case day = 0
@@ -102,7 +102,7 @@ struct WalkStatsView: View {
             .padding(.top, 12)
             .padding(.bottom, appTabBarBottomClearance)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .navigationDestination(item: $detailTarget) { target in
             WalkSessionDetailView(
                 store: store,
@@ -220,7 +220,7 @@ struct WalkStatsView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func gridTile(_ title: String, _ value: String) -> some View {
@@ -271,7 +271,7 @@ struct WalkStatsView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 每日距离柱状图：没遛画空槽，没记录留空，基线中位数虚线
@@ -306,7 +306,7 @@ struct WalkStatsView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func dailyBar(_ day: WalkDailyStat, maxHeight: CGFloat, maxDistance: Double) -> some View {
@@ -452,7 +452,7 @@ struct WalkStatsView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: 提示与用药
@@ -490,12 +490,12 @@ struct WalkStatsView: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(colors[insight.level]!.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    .background(colors[insight.level]!.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                 }
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: 记录
@@ -538,7 +538,7 @@ struct WalkStatsView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var periodRecordsCard: some View {
@@ -562,7 +562,7 @@ struct WalkStatsView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func recordRow(_ session: WalkSession) -> some View {
@@ -573,9 +573,10 @@ struct WalkStatsView: View {
                         .font(.subheadline.weight(.semibold))
                     Text(session.source.label)
                         .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppTheme.deviceBadge)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Self.amberOrange.opacity(0.16), in: Capsule())
+                        .background(AppTheme.soft(AppTheme.deviceBadge), in: Capsule())
                 }
                 Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
                     .font(.caption)

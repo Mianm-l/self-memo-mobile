@@ -47,8 +47,8 @@ struct FeedingRecalcSheet: View {
     @State private var showingConfirmAlert = false
     @State private var lastOutcome: FeedingRecalcOutcome?
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
 
     private var today: Date {
         Calendar.current.startOfDay(for: Date())

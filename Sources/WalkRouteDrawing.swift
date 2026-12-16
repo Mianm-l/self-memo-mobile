@@ -22,9 +22,9 @@ enum WalkSpeedZone {
     var color: Color {
         switch self {
         case .stationary: return Color(uiColor: .systemGray3)
-        case .low: return Color(hex: "#10B981")
-        case .moderate: return Color(hex: "#F59E0B")
-        case .high: return Color(hex: "#EF4444")
+        case .low: return AppTheme.success
+        case .moderate: return AppTheme.warning
+        case .high: return AppTheme.danger
         }
     }
 
@@ -206,10 +206,10 @@ struct WalkRouteEndpoints: View {
         GeometryReader { proxy in
             let points = projection.screenPoints(into: CGRect(origin: .zero, size: proxy.size), inset: inset)
             if let first = points.first {
-                Circle().fill(Color(hex: "#10B981")).frame(width: diameter, height: diameter).position(first)
+                Circle().fill(AppTheme.success).frame(width: diameter, height: diameter).position(first)
             }
             if let last = points.last {
-                Circle().fill(Color(hex: "#EF4444")).frame(width: diameter, height: diameter).position(last)
+                Circle().fill(AppTheme.danger).frame(width: diameter, height: diameter).position(last)
             }
         }
     }

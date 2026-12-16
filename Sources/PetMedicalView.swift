@@ -56,10 +56,10 @@ struct PetMedicalView: View {
         let dueDate: Date
     }
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     var body: some View {
         NavigationStack {
@@ -287,7 +287,7 @@ struct PetMedicalView: View {
             .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
     }
 
     // MARK: - Main Content
@@ -312,7 +312,7 @@ struct PetMedicalView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
     }
 
     // MARK: - Pet Switcher
@@ -340,7 +340,7 @@ struct PetMedicalView: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
                         .background(
-                            isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                            isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                             in: Capsule()
                         )
                         .overlay(
@@ -358,7 +358,7 @@ struct PetMedicalView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                        .background(AppTheme.cardBackground, in: Capsule())
                         .overlay(
                             Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         )
@@ -553,7 +553,7 @@ struct PetMedicalView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "pills.fill")
                                 .font(.caption)
-                                .foregroundStyle(Color(hex: "#8B5CF6"))
+                                .foregroundStyle(AppTheme.medical)
                             Text("当前用药：\(activeMeds.map(\.displayNameWithBrand).joined(separator: "、"))")
                                 .font(.caption)
                                 .foregroundStyle(.primary)
@@ -686,7 +686,7 @@ struct PetMedicalView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func tagCapsule(text: String, color: Color) -> some View {
@@ -721,7 +721,7 @@ struct PetMedicalView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -735,7 +735,7 @@ struct PetMedicalView: View {
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
                                 .background(
-                                    isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                    isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                                     in: Capsule()
                                 )
                                 .overlay(
@@ -825,7 +825,7 @@ struct PetMedicalView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "pills")
                                 .font(.caption2)
-                                .foregroundStyle(Color(hex: "#8B5CF6"))
+                                .foregroundStyle(AppTheme.medical)
                             Text(med.displayNameWithBrand)
                                 .font(.caption.weight(.semibold))
                             if !med.summaryLine.isEmpty {
@@ -837,13 +837,13 @@ struct PetMedicalView: View {
                             if med.isOngoing {
                                 Text("用药中")
                                     .font(.caption2.weight(.medium))
-                                    .foregroundStyle(Color(hex: "#8B5CF6"))
+                                    .foregroundStyle(AppTheme.medical)
                             }
                         }
                     }
                 }
                 .padding(8)
-                .background(Color(hex: "#8B5CF6").opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.medical.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
 
             // 疫苗 / 驱虫下次提醒联动条
@@ -902,7 +902,7 @@ struct PetMedicalView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     @ViewBuilder
@@ -1133,7 +1133,7 @@ struct PetMedicalView: View {
                 .padding(.top, 6)
         }
         .padding(10)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private func emptyRecordsCard(for pet: PetProfile) -> some View {
@@ -1245,7 +1245,7 @@ struct PetMedicalView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(24)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Helpers
@@ -1388,9 +1388,9 @@ extension PetMedicalView {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(minWidth: 112, alignment: .leading)
-        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
                 .strokeBorder(accent.opacity(0.22), lineWidth: 1)
         )
     }
@@ -1482,7 +1482,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                     : "添加关注「\(candidateInfo.title)」",
                                 systemImage: alreadyTracked ? "checkmark.circle.fill" : "plus.circle.fill"
                             )
-                            .foregroundStyle(alreadyTracked ? Color.secondary : Color(hex: "#2563EB"))
+                            .foregroundStyle(alreadyTracked ? Color.secondary : AppTheme.brand)
                         }
                         .disabled(alreadyTracked)
                     }
@@ -1535,7 +1535,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                     )
                                 } label: {
                                     Image(systemName: "star.fill")
-                                        .foregroundStyle(Color(hex: "#F59E0B"))
+                                        .foregroundStyle(AppTheme.warning)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -1593,7 +1593,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                     }
                                     Spacer()
                                     Image(systemName: tracked ? "star.fill" : "star")
-                                        .foregroundStyle(tracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.55))
+                                        .foregroundStyle(tracked ? AppTheme.warning : Color.secondary.opacity(0.55))
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -1619,7 +1619,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                 }
                                 Spacer()
                                 Image(systemName: tracked ? "star.fill" : "star")
-                                    .foregroundStyle(tracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.55))
+                                    .foregroundStyle(tracked ? AppTheme.warning : Color.secondary.opacity(0.55))
                             }
                             .contentShape(Rectangle())
                         }

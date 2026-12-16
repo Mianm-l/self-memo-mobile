@@ -103,9 +103,10 @@ struct FoodLibraryView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 12)
+                .appTabBarBottomInset()
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .navigationTitle("设定进食项目")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -274,8 +275,8 @@ struct FoodLibraryView: View {
                         if item.mode == .ratio && item.isDryMatterBasis {
                             FoodTagPill(
                                 text: "干物质折算",
-                                foreground: Color(hex: "#10B981"),
-                                background: Color(hex: "#10B981").opacity(0.14)
+                                foreground: AppTheme.success,
+                                background: AppTheme.success.opacity(0.14)
                             )
                         }
                     }
@@ -291,7 +292,7 @@ struct FoodLibraryView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(nut.kcalPer100g.rounded())) kcal")
                         .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(Color(hex: "#2563EB"))
+                        .foregroundStyle(AppTheme.brand)
                     Text("每 100g")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -332,7 +333,7 @@ struct FoodLibraryView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .contextMenu {
             if store.hasLinkedLogEntries(foodID: item.id) {
                 Button {
@@ -565,7 +566,7 @@ struct FoodEditorSheet: View {
                         systemImage: ocrMessageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
                     .font(.footnote)
-                    .foregroundStyle(ocrMessageIsError ? Color.red : Color(hex: "#10B981"))
+                    .foregroundStyle(ocrMessageIsError ? Color.red : AppTheme.success)
 
                     if !ocrRawText.isEmpty {
                         Button("查看识别原文") {
@@ -690,11 +691,11 @@ struct FoodEditorSheet: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
-                                    matchesTemplate(template) ? Color(hex: "#10B981").opacity(0.18) : Color(uiColor: .tertiarySystemFill),
+                                    matchesTemplate(template) ? AppTheme.success.opacity(0.18) : Color(uiColor: .tertiarySystemFill),
                                     in: Capsule()
                                 )
                                 .overlay(
-                                    Capsule().strokeBorder(matchesTemplate(template) ? Color(hex: "#10B981") : .clear, lineWidth: 1)
+                                    Capsule().strokeBorder(matchesTemplate(template) ? AppTheme.success : .clear, lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -765,7 +766,7 @@ struct FoodEditorSheet: View {
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal / 100g")
                     .font(.headline.monospacedDigit())
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
             }
 
             if mode == .ratio {

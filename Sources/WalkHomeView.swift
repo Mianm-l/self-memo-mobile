@@ -10,10 +10,10 @@ struct WalkHomeView: View {
     @ObservedObject var tracking: WalkTrackingManager
     @ObservedObject var importer: HealthWorkoutImporter
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
+    private static let amberOrange = AppTheme.warning
+    private static let coralRed = AppTheme.danger
 
     @State private var showingDatePicker = false
     @State private var entryTarget: WalkEntryTarget?
@@ -43,7 +43,7 @@ struct WalkHomeView: View {
                         Text("遛狗记录按狗狗分开存放，先到「宠物进食」页签添加一只")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(AppTheme.pageBackground)
                 }
             }
             .navigationDestination(item: $detailTarget) { target in
@@ -89,7 +89,7 @@ struct WalkHomeView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 NavigationLink {
@@ -195,7 +195,7 @@ struct WalkHomeView: View {
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
                             .background(
-                                isSelected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
                                 in: Capsule()
                             )
                             .overlay(
@@ -264,7 +264,7 @@ struct WalkHomeView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         .sheet(isPresented: $showingDatePicker) {
             NavigationStack {
                 DatePicker("", selection: Binding(
@@ -317,7 +317,7 @@ struct WalkHomeView: View {
             }
         }
         .padding(14)
-        .background(Self.mintGreen.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .background(Self.mintGreen.opacity(0.12), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 提示里的时间：今天显示时刻，之前显示月日
@@ -345,7 +345,7 @@ struct WalkHomeView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     @ViewBuilder
@@ -450,7 +450,7 @@ struct WalkHomeView: View {
             .controlSize(.small)
         }
         .padding(14)
-        .background(Self.amberOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .background(Self.amberOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 手机定位进行中的面板
@@ -475,7 +475,7 @@ struct WalkHomeView: View {
             WalkRouteShape(points: projectedLivePoints())
                 .stroke(Self.cobaltBlue, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 .frame(height: 150)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
             Button {
                 tracking.stop()
             } label: {
@@ -488,7 +488,7 @@ struct WalkHomeView: View {
             .tint(Self.coralRed)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 进行中的路线也要等比装框：单独投影自己的包围盒
@@ -523,7 +523,7 @@ struct WalkHomeView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .background(Self.amberOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .background(Self.amberOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: 提示
@@ -546,7 +546,7 @@ struct WalkHomeView: View {
                         .font(.caption)
                 }
                 .padding(14)
-                .background(insightColor(insight.level).opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+                .background(insightColor(insight.level).opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
             }
         }
     }
@@ -612,7 +612,7 @@ struct WalkHomeView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func sessionRow(_ session: WalkSession) -> some View {
@@ -624,9 +624,10 @@ struct WalkHomeView: View {
                         .font(.subheadline.weight(.semibold))
                     Text(session.source.label)
                         .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppTheme.deviceBadge)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Self.amberOrange.opacity(0.16), in: Capsule())
+                        .background(AppTheme.soft(AppTheme.deviceBadge), in: Capsule())
                     if session.endedAt == nil {
                         Text("进行中")
                             .font(.caption2.weight(.semibold))
@@ -817,7 +818,7 @@ struct WalkHomeView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         }
     }
 

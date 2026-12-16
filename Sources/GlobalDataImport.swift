@@ -271,7 +271,7 @@ struct GlobalDataImportSheet: View {
                         ForEach(moduleRows) { row in
                             HStack {
                                 Label(row.title, systemImage: row.available ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(row.available ? Color(hex: "#10B981") : .secondary)
+                                    .foregroundStyle(row.available ? AppTheme.success : .secondary)
                                 Spacer()
                                 Text(row.available ? "可恢复" : "未包含")
                                     .font(.caption)

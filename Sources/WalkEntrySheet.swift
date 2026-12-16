@@ -91,7 +91,7 @@ struct WalkEntrySheet: View {
                 }
                 .padding()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -140,7 +140,7 @@ struct WalkEntrySheet: View {
             DatePicker("时间", selection: $date, in: ...Date(), displayedComponents: .hourAndMinute)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var durationSection: some View {
@@ -153,7 +153,7 @@ struct WalkEntrySheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var recoveryDurationSection: some View {
@@ -166,7 +166,7 @@ struct WalkEntrySheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var distanceSection: some View {
@@ -181,7 +181,7 @@ struct WalkEntrySheet: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private var noteSection: some View {
@@ -192,7 +192,7 @@ struct WalkEntrySheet: View {
                 .textFieldStyle(.roundedBorder)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 时间段和这只狗已有的记录重叠时提醒一句，仍然可以保存
@@ -201,7 +201,7 @@ struct WalkEntrySheet: View {
         if let petID, overlapsExisting(petID: petID) {
             Text("这段时间和这只狗已有的记录重叠。")
                 .font(.caption)
-                .foregroundStyle(Color(hex: "#F59E0B"))
+                .foregroundStyle(AppTheme.warning)
         }
     }
 

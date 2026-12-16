@@ -7,7 +7,7 @@ struct WatchSettingsSheet: View {
     @ObservedObject var importer: HealthWorkoutImporter
     @Environment(\.dismiss) private var dismiss
 
-    private static let coralRed = Color(hex: "#EF4444")
+    private static let coralRed = AppTheme.danger
 
     private var boundDevice: HealthDevice? {
         guard let sourceID = importer.binding.sourceID else { return nil }
@@ -218,7 +218,7 @@ private struct WatchDevicePicker: View {
                             Spacer()
                             if device.id == importer.binding.sourceID {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(Color(hex: "#2563EB"))
+                                    .foregroundStyle(AppTheme.brand)
                             }
                         }
                     }

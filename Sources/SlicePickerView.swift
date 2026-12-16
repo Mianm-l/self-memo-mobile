@@ -100,7 +100,7 @@ struct SlicePickerView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private var photoPickerSection: some View {
@@ -461,9 +461,9 @@ struct SlicePickerView: View {
                     .allowsHitTesting(false)
             }
             .frame(width: preview.width, height: preview.height)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
                     .strokeBorder(Color(uiColor: .separator), lineWidth: 0.5)
             )
             Spacer(minLength: 0)
@@ -476,7 +476,7 @@ struct SlicePickerView: View {
         VStack(alignment: .leading, spacing: compact ? 4 : 6) {
             HStack(spacing: 4) {
                 Circle()
-                    .fill(Color(hex: "#2563EB"))
+                    .fill(AppTheme.brand)
                     .frame(width: 6, height: 6)
                 Text("今日待办")
                     .font(.system(size: compact ? 9 : 11, weight: .bold))
@@ -486,11 +486,11 @@ struct SlicePickerView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(Color(hex: "#2563EB"), in: Capsule())
+                    .background(AppTheme.brand, in: Capsule())
             }
             HStack(spacing: 5) {
                 Circle()
-                    .strokeBorder(Color(hex: "#2563EB"), lineWidth: 1.2)
+                    .strokeBorder(AppTheme.brand, lineWidth: 1.2)
                     .frame(width: 9, height: 9)
                 Text("透明背景已对齐预览")
                     .font(.system(size: compact ? 9 : 10.5))
@@ -499,9 +499,9 @@ struct SlicePickerView: View {
             if !compact {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(Color(hex: "#10B981").opacity(0.2))
+                        .fill(AppTheme.success.opacity(0.2))
                         .overlay(
-                            Circle().strokeBorder(Color(hex: "#10B981"), lineWidth: 1.2)
+                            Circle().strokeBorder(AppTheme.success, lineWidth: 1.2)
                         )
                         .frame(width: 9, height: 9)
                     Text("壁纸边界自然衔接")
@@ -631,7 +631,7 @@ struct SlicePickerView: View {
         }
         .font(.subheadline)
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private func nudgeButton(systemImage: String, dx: CGFloat, dy: CGFloat) -> some View {
@@ -759,7 +759,7 @@ struct SlicePickerView: View {
             }
         }
         .padding(10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     // MARK: - 几何与状态同步

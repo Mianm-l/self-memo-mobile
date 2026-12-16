@@ -59,8 +59,9 @@ struct MedicalReportDetailView: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 10)
+                    .appTabBarBottomInset()
                 }
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(AppTheme.pageBackground)
                 .navigationTitle(report.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -132,11 +133,11 @@ struct MedicalReportDetailView: View {
 
                 Text(report.summaryBadgeText)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(report.hasAnyAbnormality ? Color(hex: "#EF4444") : Color(hex: "#10B981"))
+                    .foregroundStyle(report.hasAnyAbnormality ? AppTheme.danger : AppTheme.success)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(
-                        (report.hasAnyAbnormality ? Color(hex: "#EF4444") : Color(hex: "#10B981")).opacity(0.13),
+                        (report.hasAnyAbnormality ? AppTheme.danger : AppTheme.success).opacity(0.13),
                         in: Capsule()
                     )
             }
@@ -162,7 +163,7 @@ struct MedicalReportDetailView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func metaRow(label: String, value: String) -> some View {
@@ -188,7 +189,7 @@ struct MedicalReportDetailView: View {
                 if let tagSavedFeedback {
                     Text(tagSavedFeedback)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color(hex: "#10B981"))
+                        .foregroundStyle(AppTheme.success)
                 }
             }
 
@@ -221,10 +222,10 @@ struct MedicalReportDetailView: View {
             }
         }
         .padding(14)
-        .background(Color(hex: "#F59E0B").opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.warning.opacity(0.09), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color(hex: "#F59E0B").opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                .strokeBorder(AppTheme.warning.opacity(0.28), lineWidth: 1)
         )
     }
 
@@ -293,7 +294,7 @@ struct MedicalReportDetailView: View {
                         } label: {
                             Image(systemName: isTracked ? "star.fill" : "star")
                                 .font(.subheadline)
-                                .foregroundStyle(isTracked ? Color(hex: "#F59E0B") : Color.secondary.opacity(0.45))
+                                .foregroundStyle(isTracked ? AppTheme.warning : Color.secondary.opacity(0.45))
                                 .frame(width: 28, height: 28)
                                 .contentShape(Rectangle())
                         }
@@ -303,7 +304,7 @@ struct MedicalReportDetailView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func labIndicatorRow(_ item: LabIndicatorItem, showTrendHint: Bool = false) -> some View {
@@ -388,10 +389,10 @@ struct MedicalReportDetailView: View {
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(
-                                    (item.isAbnormal ? Color(hex: "#EF4444") : Color(hex: "#2563EB")).opacity(0.13),
+                                    (item.isAbnormal ? AppTheme.danger : AppTheme.brand).opacity(0.13),
                                     in: Capsule()
                                 )
-                                .foregroundStyle(item.isAbnormal ? Color(hex: "#EF4444") : Color(hex: "#2563EB"))
+                                .foregroundStyle(item.isAbnormal ? AppTheme.danger : AppTheme.brand)
                         }
                         ForEach(item.measurements, id: \.self) { size in
                             Text(size)
@@ -404,7 +405,7 @@ struct MedicalReportDetailView: View {
                         if item.isAbnormal {
                             Text("关注")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color(hex: "#EF4444"))
+                                .foregroundStyle(AppTheme.danger)
                         }
                     }
 
@@ -416,7 +417,7 @@ struct MedicalReportDetailView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func clinicalHintsCard(_ report: MedicalReport) -> some View {
@@ -438,7 +439,7 @@ struct MedicalReportDetailView: View {
             .font(.subheadline.weight(.semibold))
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func noteCard(_ note: String) -> some View {
@@ -451,7 +452,7 @@ struct MedicalReportDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func attachmentsAndTraceCard(_ report: MedicalReport) -> some View {
@@ -506,7 +507,7 @@ struct MedicalReportDetailView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "doc.richtext.fill")
                             .font(.title2)
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(pdfAtt.caption.isEmpty ? "原始 PDF 报告" : pdfAtt.caption)
                                 .font(.subheadline.weight(.semibold))
@@ -520,7 +521,7 @@ struct MedicalReportDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(10)
-                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                 }
                 .buttonStyle(.plain)
             } else {
@@ -530,7 +531,7 @@ struct MedicalReportDetailView: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func gallerySheet(for report: MedicalReport) -> some View {
@@ -593,7 +594,7 @@ struct IndicatorRangeBar: View {
 
                 // 中段 25% ~ 75% 为正常参考绿区
                 Rectangle()
-                    .fill(Color(hex: "#10B981").opacity(0.32))
+                    .fill(AppTheme.success.opacity(0.32))
                     .frame(width: w * 0.50, height: 5)
                     .offset(x: w * 0.25)
 
@@ -821,7 +822,7 @@ struct MedicalVisitEditorSheet: View {
                     Section {
                         Label(syncBanner, systemImage: "checkmark.circle.fill")
                             .font(.footnote)
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppTheme.success)
                     }
                 }
 
@@ -1008,7 +1009,7 @@ struct MedicalVisitEditorSheet: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#2563EB"))
+                .tint(AppTheme.brand)
                 .disabled(remainingSymptomPhotoSlots == 0 || isLoadingSymptomPhotos)
 
                 Button {
@@ -1019,7 +1020,7 @@ struct MedicalVisitEditorSheet: View {
                         Text("相册选图")
                             .lineLimit(1)
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -1038,7 +1039,7 @@ struct MedicalVisitEditorSheet: View {
             } else if let symptomPhotoNotice {
                 Label(symptomPhotoNotice, systemImage: "exclamationmark.circle")
                     .font(.caption)
-                    .foregroundStyle(Color(hex: "#F59E0B"))
+                    .foregroundStyle(AppTheme.warning)
             }
 
             ForEach($symptomDrafts) { $draft in
@@ -1116,7 +1117,7 @@ struct MedicalVisitEditorSheet: View {
                 Spacer()
                 Text("\(symptomDrafts.count)/\(MedicalVisit.maxSymptomPhotos) 张")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(symptomDrafts.count >= MedicalVisit.maxSymptomPhotos ? Color(hex: "#F59E0B") : .secondary)
+                    .foregroundStyle(symptomDrafts.count >= MedicalVisit.maxSymptomPhotos ? AppTheme.warning : .secondary)
             }
         } footer: {
             Text("每条记录最多 \(MedicalVisit.maxSymptomPhotos) 张，可为每张图片单独写备注；点击缩略图可放大查看，图片仅保存在本机。")
@@ -1138,7 +1139,7 @@ struct MedicalVisitEditorSheet: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#2563EB"))
+                .tint(AppTheme.brand)
                 .disabled(isScanningPreventiveBox)
 
                 Button {
@@ -1149,7 +1150,7 @@ struct MedicalVisitEditorSheet: View {
                         Text("相册识图")
                             .lineLimit(1)
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -1172,7 +1173,7 @@ struct MedicalVisitEditorSheet: View {
                         systemImage: preventiveScanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
                     .font(.caption)
-                    .foregroundStyle(preventiveScanIsError ? Color.red : Color(hex: "#10B981"))
+                    .foregroundStyle(preventiveScanIsError ? Color.red : AppTheme.success)
 
                     if !preventiveRawOCR.isEmpty {
                         Button("查看药盒识别原文") {
@@ -1244,7 +1245,7 @@ struct MedicalVisitEditorSheet: View {
                     if let listName = preventiveReminderList {
                         Label("已写入「\(listName)」", systemImage: "checkmark.circle.fill")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppTheme.success)
                     }
                     Spacer()
                     Button(preventiveReminderID == nil ? "一键写入提醒事项" : "重新写入提醒") {
@@ -1369,7 +1370,7 @@ struct MedicalVisitEditorSheet: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#2563EB"))
+                .tint(AppTheme.brand)
 
                 Button {
                     medicationSheetTarget = .create(autoScan: nil)
@@ -1379,7 +1380,7 @@ struct MedicalVisitEditorSheet: View {
                         Text("手动记用药")
                             .lineLimit(1)
                     }
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -1418,7 +1419,7 @@ struct MedicalVisitEditorSheet: View {
                     if let listName = followUpReminderList {
                         Label("已写入「\(listName)」", systemImage: "checkmark.circle.fill")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppTheme.success)
                     }
                     Spacer()
                     Button(followUpReminderID == nil ? "一键写入提醒事项" : "重新写入提醒") {
@@ -1853,7 +1854,7 @@ struct MedicationEntryEditorSheet: View {
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(Color(hex: "#2563EB"))
+                        .tint(AppTheme.brand)
                         .disabled(isRecognizing)
 
                         Button {
@@ -1864,7 +1865,7 @@ struct MedicationEntryEditorSheet: View {
                                 Text("相册识图")
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .foregroundStyle(AppTheme.brand)
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
@@ -1887,7 +1888,7 @@ struct MedicationEntryEditorSheet: View {
                                 systemImage: scanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                             )
                             .font(.caption)
-                            .foregroundStyle(scanIsError ? Color.red : Color(hex: "#10B981"))
+                            .foregroundStyle(scanIsError ? Color.red : AppTheme.success)
 
                             if !rawOCRText.isEmpty {
                                 Button("查看识别原文") {

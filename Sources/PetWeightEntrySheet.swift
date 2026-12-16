@@ -24,8 +24,8 @@ struct PetWeightEntrySheet: View {
         case weight, holdTotal, holdPerson, note
     }
 
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
+    private static let cobaltBlue = AppTheme.brand
+    private static let mintGreen = AppTheme.success
     private static let targetSyncThreshold = 0.02
 
     /// 弹窗当前输入对应的全部推导结果，每次渲染只算一遍
@@ -188,7 +188,7 @@ struct PetWeightEntrySheet: View {
                 }
                 .padding()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.pageBackground)
             .navigationTitle(editingEntry == nil ? "记体重" : "编辑体重")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -254,7 +254,7 @@ struct PetWeightEntrySheet: View {
             }
         }
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func stepButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -313,7 +313,7 @@ struct PetWeightEntrySheet: View {
             }
         }
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func holdField(title: String, text: Binding<String>, field: Field) -> some View {
@@ -423,7 +423,7 @@ struct PetWeightEntrySheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func automaticReasonText(_ context: WeightFeedingContext) -> String {
@@ -487,7 +487,7 @@ struct PetWeightEntrySheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     /// 没输入体重时的占位：有历史记录就提示会跟谁比，没有就说明这条会是起点
@@ -511,7 +511,7 @@ struct PetWeightEntrySheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func emptyVerdictHint(_ baselineKg: Double?) -> String {
@@ -611,7 +611,7 @@ struct PetWeightEntrySheet: View {
             }
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Note & Save
@@ -627,7 +627,7 @@ struct PetWeightEntrySheet: View {
                 .focused($focusedField, equals: .note)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func saveButton(model: DraftModel) -> some View {
@@ -642,7 +642,7 @@ struct PetWeightEntrySheet: View {
                 .padding(.vertical, 12)
                 .background(
                     isEnabled ? Self.cobaltBlue : Color(uiColor: .tertiarySystemFill),
-                    in: RoundedRectangle(cornerRadius: 14)
+                    in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
                 )
                 .foregroundStyle(isEnabled ? Color.white : Color.secondary)
         }
