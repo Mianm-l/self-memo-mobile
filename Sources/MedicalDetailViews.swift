@@ -162,8 +162,7 @@ struct MedicalReportDetailView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func metaRow(label: String, value: String) -> some View {
@@ -221,11 +220,14 @@ struct MedicalReportDetailView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.warning.opacity(0.09), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .padding(AppTheme.cardPadding)
+        .background(
+            AppTheme.soft(AppTheme.warning, opacity: 0.09),
+            in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
-                .strokeBorder(AppTheme.warning.opacity(0.28), lineWidth: 1)
+                .strokeBorder(AppTheme.soft(AppTheme.warning, opacity: 0.28), lineWidth: 1)
         )
     }
 
@@ -303,8 +305,7 @@ struct MedicalReportDetailView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func labIndicatorRow(_ item: LabIndicatorItem, showTrendHint: Bool = false) -> some View {
@@ -343,7 +344,7 @@ struct MedicalReportDetailView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(item.valueText)
-                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .font(.headline.weight(.bold).monospacedDigit())
                             .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .primary)
                         if !item.unit.isEmpty {
                             Text(item.unit)
@@ -356,7 +357,7 @@ struct MedicalReportDetailView: View {
                         .foregroundStyle(item.flag.color)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(item.flag.color.opacity(0.14), in: Capsule())
+                        .background(AppTheme.soft(item.flag.color, opacity: 0.14), in: Capsule())
                 }
             }
 
@@ -416,8 +417,7 @@ struct MedicalReportDetailView: View {
                 .padding(.vertical, 2)
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func clinicalHintsCard(_ report: MedicalReport) -> some View {
@@ -438,8 +438,7 @@ struct MedicalReportDetailView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func noteCard(_ note: String) -> some View {
@@ -451,8 +450,7 @@ struct MedicalReportDetailView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func attachmentsAndTraceCard(_ report: MedicalReport) -> some View {
@@ -530,8 +528,7 @@ struct MedicalReportDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func gallerySheet(for report: MedicalReport) -> some View {
@@ -583,29 +580,41 @@ struct IndicatorRangeBar: View {
     let markerColor: Color
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let markerX = Swift.max(5, Swift.min(w - 5, w * ratio))
+        VStack(spacing: 3) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let markerX = Swift.max(5, Swift.min(w - 5, w * ratio))
 
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color(uiColor: .tertiarySystemFill))
-                    .frame(height: 5)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color(uiColor: .tertiarySystemFill))
+                        .frame(height: 5)
 
-                // 中段 25% ~ 75% 为正常参考绿区
-                Rectangle()
-                    .fill(AppTheme.success.opacity(0.32))
-                    .frame(width: w * 0.50, height: 5)
-                    .offset(x: w * 0.25)
+                    // 中段 25% ~ 75% 为正常参考绿区
+                    Rectangle()
+                        .fill(AppTheme.success.opacity(0.32))
+                        .frame(width: w * 0.50, height: 5)
+                        .offset(x: w * 0.25)
 
-                Circle()
-                    .fill(markerColor)
-                    .frame(width: 9, height: 9)
-                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.2))
-                    .offset(x: markerX - 4.5)
+                    Circle()
+                        .fill(markerColor)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.2))
+                        .offset(x: markerX - 4.5)
+                }
             }
+            .frame(height: 10)
+
+            HStack {
+                Text("低")
+                Spacer()
+                Text("正常")
+                Spacer()
+                Text("高")
+            }
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.tertiary)
         }
-        .frame(height: 10)
     }
 }
 

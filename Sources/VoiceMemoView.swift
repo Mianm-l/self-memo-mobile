@@ -34,6 +34,7 @@ struct VoiceMemoView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if recorder.isRecording {
                         activeRecordingBanner
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
                     heroControlCard
@@ -52,8 +53,10 @@ struct VoiceMemoView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .appTabBarBottomInset()
+                .animation(.snappy(duration: 0.24), value: recorder.isRecording)
             }
             .background(AppTheme.pageBackground)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("语音备忘")
             // 固定放在导航栏下方：iOS 26 的 .searchable 默认会把搜索框画成贴底的悬浮气泡，和自绘标签栏叠成两层
             .searchable(
@@ -111,130 +114,202 @@ struct VoiceMemoView: View {
 
     // MARK: - Top Cards
 
+    /// 录音中 / 暂停时的精简横幅：只保留状态 + 时长/重点数 + 展开
     private var activeRecordingBanner: some View {
-        Button {
+        let paused = recorder.isPaused
+        let tint = Self.coralRed
+        return Button {
             showingRecorder = true
         } label: {
             HStack(spacing: 10) {
-                Circle()
-                    .fill(recorder.isPaused ? Self.amberOrange : Self.coralRed)
-                    .frame(width: 10, height: 10)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(recorder.isPaused ? "录音已暂停 · 点击继续" : "正在录音（熄屏/切微信不中断）")
+                ZStack {
+                    Circle()
+                        .fill((paused ? Self.amberOrange : tint).opacity(0.18))
+                        .frame(width: 24, height: 24)
+                    Circle()
+                        .fill(paused ? Self.amberOrange : tint)
+                        .frame(width: 9, height: 9)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(paused ? "录音已暂停" : "正在录音")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text("已录 \(VoiceMemoRecord.formatClock(recorder.elapsedSeconds)) · 重点标记 \(recorder.markedTimestamps.count) 处")
+                    Text("已录 \(VoiceMemoRecord.formatClock(recorder.elapsedSeconds)) · 重点 \(recorder.markedTimestamps.count) 处")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+
+                Spacer(minLength: 8)
+
                 Text("展开")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Self.coralRed, in: Capsule())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(tint, in: Capsule())
             }
-            .padding(12)
-            .background(Self.coralRed.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
-                    .strokeBorder(Self.coralRed.opacity(0.32), lineWidth: 1)
+                    .strokeBorder(tint.opacity(0.22), lineWidth: 1)
             )
+            .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VoiceMemoHomePressStyle())
+        .accessibilityLabel(paused ? "录音已暂停，展开拾音台" : "正在录音，展开拾音台")
+    }
+
+    /// 引擎状态收敛成一行小字：圆点表状态、文字用次要色，不再和主录音按钮抢视觉
+    private var engineStatusInfo: (text: String, ready: Bool) {
+        let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint()
+        let cloudReady = store.settings.cloudEnabled && resolvedCloud.hasValidKeyAndURL
+        let engineReady = cloudReady || store.engineCapability.anyEngineReady || onDeviceReady
+        if cloudReady {
+            return ("云端 + 本地混合引擎", true)
+        }
+        if store.engineCapability.senseVoiceModelInstalled {
+            return ("本地 SenseVoice 已就绪", true)
+        }
+        if store.engineCapability.modernModelInstalled {
+            return ("苹果端侧大模型已就绪", true)
+        }
+        if engineReady {
+            return store.engineCapability.senseVoiceSDKReady
+                ? ("苹果分段引擎就绪", true)
+                : ("纯本地离线引擎就绪", true)
+        }
+        return ("引擎未就绪 · 请下载模型或开启听写", false)
     }
 
     private var heroControlCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    let resolvedCloud = VoiceCloudTranscriber.resolveEndpoint()
-                    let cloudReady = store.settings.cloudEnabled && resolvedCloud.hasValidKeyAndURL
-                    let engineReady = cloudReady || store.engineCapability.anyEngineReady || onDeviceReady
-                    let statusText: String = {
-                        if cloudReady {
-                            return "云端+本地混合引擎就绪（\(resolvedCloud.sourceLabel)）"
-                        } else if store.engineCapability.senseVoiceModelInstalled {
-                            return "本地 SenseVoice 大模型就绪（纯离线）"
-                        } else if store.engineCapability.modernModelInstalled {
-                            return "苹果端侧大模型就绪（纯离线）"
-                        } else if engineReady {
-                            return store.engineCapability.senseVoiceSDKReady
-                                ? "苹果分段引擎就绪（点预设胶囊进语音设置下载 SenseVoice）"
-                                : "纯本地离线语音引擎就绪"
-                        }
-                        return "需进入语音设置下载模型或开启听写"
-                    }()
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(engineReady ? Self.mintGreen : Self.amberOrange)
-                            .frame(width: 8, height: 8)
-                        Text(statusText)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(engineReady ? Self.mintGreen : Self.amberOrange)
-                    }
-                    Text("默认 \(store.settings.defaultPreset.title)（\(store.settings.defaultSensitivity.title)）")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+        let engine = engineStatusInfo
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(engine.ready ? Self.mintGreen : Self.amberOrange)
+                    .frame(width: 7, height: 7)
+                Text(engine.text)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Button {
                     showingSettings = true
                 } label: {
-                    Text(store.settings.defaultPreset.shortTag)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Self.cobaltBlue)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Self.cobaltBlue.opacity(0.12), in: Capsule())
+                    HStack(spacing: 4) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(store.settings.defaultPreset.shortTag)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(Self.cobaltBlue)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.10), in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("打开语音备忘设置")
             }
 
             Button {
                 Task { await startOrOpenRecorder() }
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: recorder.isRecording ? "waveform.circle.fill" : "mic.fill")
-                    Text(recorder.isRecording ? "回到正在进行的录音台" : "开始手持会议录音（自动捞起小声）")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(recorder.isRecording ? Self.coralRed : Self.cobaltBlue, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
-            }
-            .buttonStyle(.plain)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(VoiceMemoFilter.allCases) { item in
-                        let selected = filter == item
-                        Button {
-                            filter = item
-                        } label: {
-                            Text("\(item.rawValue) \(count(for: item))")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(selected ? Self.cobaltBlue : .secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(
-                                    selected ? Self.cobaltBlue.opacity(0.14) : Color(uiColor: .tertiarySystemFill),
-                                    in: Capsule()
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(selected ? Self.cobaltBlue.opacity(0.45) : .clear, lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.white.opacity(0.2))
+                            .frame(width: 38, height: 38)
+                        Image(systemName: recorder.isRecording ? "waveform" : "mic.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
                     }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(recordButtonTitle)
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(recordButtonSubtitle)
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.82))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(recordButtonTint, in: Capsule())
+                .shadow(color: recordButtonTint.opacity(0.24), radius: 10, x: 0, y: 5)
+            }
+            .buttonStyle(VoiceMemoHomePressStyle())
+            .accessibilityLabel(recordButtonTitle)
+
+            filterChips
+        }
+        .appCard(padding: 16)
+    }
+
+    private var recordButtonTint: Color {
+        recorder.isRecording ? Self.coralRed : Self.cobaltBlue
+    }
+
+    private var recordButtonTitle: String {
+        guard recorder.isRecording else { return "开始录音" }
+        return recorder.isPaused ? "录音已暂停" : "正在录音"
+    }
+
+    private var recordButtonSubtitle: String {
+        if recorder.isRecording {
+            let base = "已录 \(VoiceMemoRecord.formatClock(recorder.elapsedSeconds)) · 重点 \(recorder.markedTimestamps.count) 处"
+            return recorder.isPaused ? "\(base) · 点击回到拾音台继续" : "\(base) · 点击回到拾音台"
+        }
+        return "\(store.settings.defaultPreset.shortTag) · \(store.settings.defaultSensitivity.shortLabel)灵敏度 · 自动捞起小声"
+    }
+
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(VoiceMemoFilter.allCases) { item in
+                    let selected = filter == item
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            filter = item
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(item.rawValue)
+                                .font(.caption.weight(.medium))
+                            Text("\(count(for: item))")
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .opacity(0.72)
+                        }
+                        .foregroundStyle(selected ? Self.cobaltBlue : Color.secondary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(
+                            selected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.12) : Color(uiColor: .tertiarySystemFill),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(selected ? Self.cobaltBlue.opacity(0.36) : .clear, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.vertical, 1)
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     // MARK: - Memo List
@@ -284,125 +359,237 @@ struct VoiceMemoView: View {
         .padding(.vertical, 28)
     }
 
+    /// 纪要卡：标题 + 时间/时长/说话人 → 提炼要点或待办摘要 → 紧凑说话人胶囊
     private func memoCard(_ memo: VoiceMemoRecord) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(memo.title)
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
+                        .multilineTextAlignment(.leading)
 
-                    HStack(spacing: 6) {
-                        Text(Self.formatShortDateTime(memo.createdAt))
-                        Text("·")
-                        Text(memo.formattedDuration())
-                            .monospacedDigit()
-                        if memo.speakers.count > 1 {
-                            Text("·")
-                            Text("\(memo.speakers.count) 位说话人")
-                                .foregroundStyle(Self.mintGreen)
-                        }
-                        if !memo.resolvedFullTranscript.isEmpty {
-                            Text("· \(memo.resolvedFullTranscript.count) 字")
-                        }
-                        if memo.sourceKind == .imported {
-                            Text("· 导入")
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    memoMetaLine(memo)
                 }
 
-                Spacer()
+                Spacer(minLength: 6)
 
-                if memo.processingState == .processing {
-                    Text("整理中")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Self.cobaltBlue)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Self.cobaltBlue.opacity(0.12), in: Capsule())
-                } else if memo.softVoiceCount > 0 {
-                    Text("弱声+\(memo.softVoiceCount)句")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Self.amberOrange)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Self.amberOrange.opacity(0.14), in: Capsule())
-                }
+                memoStatusBadge(memo)
             }
 
-            if memo.processingState == .processing, let prog = store.processingProgress[memo.id] {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        ProgressView().controlSize(.mini)
-                        Text(prog.stage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ProgressView(value: prog.fraction)
-                        .tint(Self.cobaltBlue)
-                }
-                .padding(10)
-                .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-            } else if !memo.keyPoints.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text("提炼要点 (\(memo.keyPoints.count))")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Self.cobaltBlue)
-                        if memo.pendingActionCount > 0 {
-                            Text("· \(memo.pendingActionCount) 项待办")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(Self.amberOrange)
-                        }
-                    }
-                    ForEach(memo.keyPoints.prefix(2)) { pt in
-                        Text("• \(pt.speakerName.isEmpty ? "" : "[\(pt.speakerName)] ")\(pt.text)")
-                            .font(.caption)
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .tertiarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-            } else if !memo.statusNote.isEmpty {
-                Text(memo.statusNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+            memoPreview(memo)
 
             if !memo.speakers.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(memo.speakers) { sp in
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(sp.color)
-                                    .frame(width: 6, height: 6)
-                                Text(sp.name)
-                                    .font(.caption2.weight(.medium))
-                            }
-                            .foregroundStyle(sp.color)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(sp.color.opacity(0.12), in: Capsule())
-                        }
-                    }
-                }
+                speakerChips(memo.speakers)
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(padding: 16)
+        .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .contextMenu {
             Button(role: .destructive) {
                 store.deleteMemo(memoID: memo.id)
             } label: {
                 Label("删除这条语音备忘", systemImage: "trash")
             }
+        }
+    }
+
+    private func memoMetaLine(_ memo: VoiceMemoRecord) -> some View {
+        HStack(spacing: 5) {
+            Text(Self.formatShortDateTime(memo.createdAt))
+            Text("·")
+            Text(memo.formattedDuration())
+                .monospacedDigit()
+            if memo.speakers.count > 1 {
+                Text("·")
+                Text("\(memo.speakers.count) 位说话人")
+            }
+            if memo.sourceKind == .imported {
+                Text("·")
+                Text("导入")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+
+    /// 状态徽标轻量化：整理中 / 弱声增强 / 待处理都走小号胶囊，不再加粗抢标题
+    @ViewBuilder
+    private func memoStatusBadge(_ memo: VoiceMemoRecord) -> some View {
+        if memo.processingState == .processing {
+            AppBadge(text: "整理中", color: Self.cobaltBlue)
+        } else if memo.processingState == .needsOfflineModel || memo.processingState == .failed {
+            AppBadge(text: "待处理", color: Self.amberOrange)
+        } else if memo.softVoiceCount > 0 {
+            AppBadge(text: "弱声 +\(memo.softVoiceCount)", color: Self.amberOrange)
+        }
+    }
+
+    /// 处理中：清晰展示阶段 + 百分比 + 进度条；完成后整块收口，换回要点预览
+    @ViewBuilder
+    private func memoPreview(_ memo: VoiceMemoRecord) -> some View {
+        if memo.processingState == .processing {
+            if let prog = store.processingProgress[memo.id] {
+                let fraction = min(max(prog.fraction, 0), 1)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        Text(prog.stage)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text("\(Int((fraction * 100).rounded()))%")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Self.cobaltBlue)
+                    }
+                    ProgressView(value: fraction)
+                        .tint(Self.cobaltBlue)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.07), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在整理纪要…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.07), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+            }
+        } else if !memo.keyPoints.isEmpty || !memo.actionItems.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    if !memo.keyPoints.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text("要点 \(memo.keyPoints.count)")
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                        }
+                        .foregroundStyle(Self.cobaltBlue)
+                    }
+                    if memo.pendingActionCount > 0 {
+                        Text("待办 \(memo.pendingActionCount)")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Self.amberOrange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(AppTheme.soft(Self.amberOrange, opacity: 0.12), in: Capsule())
+                    } else if !memo.actionItems.isEmpty {
+                        Text("待办已清")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Self.mintGreen)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if let first = memo.keyPoints.first {
+                    HStack(alignment: .top, spacing: 7) {
+                        Circle()
+                            .fill(Self.cobaltBlue)
+                            .frame(width: 5, height: 5)
+                            .padding(.top, 6)
+                        Text(first.text)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if let pending = memo.actionItems.first(where: { !$0.isDone }) {
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "circle")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Self.amberOrange)
+                                .padding(.top, 2)
+                            Text(pending.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else if memo.keyPoints.count > 1 {
+                        HStack(alignment: .top, spacing: 7) {
+                            Circle()
+                                .fill(Color.secondary.opacity(0.38))
+                                .frame(width: 5, height: 5)
+                                .padding(.top, 5)
+                            Text(memo.keyPoints[1].text)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                } else if let pending = memo.actionItems.first(where: { !$0.isDone }) ?? memo.actionItems.first {
+                    HStack(alignment: .top, spacing: 7) {
+                        Image(systemName: pending.isDone ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(pending.isDone ? Self.mintGreen : Self.amberOrange)
+                            .padding(.top, 1)
+                        Text(pending.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(pending.isDone ? .secondary : .primary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if memo.actionItems.count > 1 {
+                        let second = memo.actionItems[1]
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: second.isDone ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(second.isDone ? Self.mintGreen : Color.secondary)
+                                .padding(.top, 1)
+                            Text(second.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.innerFill.opacity(0.65), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+        } else if !memo.statusNote.isEmpty {
+            Text(memo.statusNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .padding(.horizontal, 2)
+        }
+    }
+
+    /// 说话人胶囊：统一 6pt 间距、9/4 内边距与 6pt 色点
+    private func speakerChips(_ speakers: [VoiceSpeakerProfile]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(speakers) { sp in
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(sp.color)
+                            .frame(width: 6, height: 6)
+                        Text(sp.name)
+                            .font(.caption2.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(sp.color)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(AppTheme.soft(sp.color, opacity: 0.11), in: Capsule())
+                }
+            }
+            .padding(.vertical, 1)
         }
     }
 
@@ -444,5 +631,15 @@ struct VoiceMemoView: View {
 
     private static func formatShortDateTime(_ date: Date) -> String {
         shortDateTimeFormatter.string(from: date)
+    }
+}
+
+/// 主页按钮按下反馈：轻微缩放 + 透明度，避免大面积卡片大幅跳动
+private struct VoiceMemoHomePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }

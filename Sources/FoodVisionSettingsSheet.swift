@@ -209,6 +209,7 @@ struct FoodVisionSettingsSheet: View {
                     .foregroundStyle(.secondary)
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("视觉识图模型设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

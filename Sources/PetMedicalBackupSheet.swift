@@ -89,7 +89,8 @@ struct PetMedicalBackupSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("当前本地病史数据") {
+                // 第一步 · 当前本地数据（备份范围）
+                Section {
                     let attachmentStats = medicalStore.attachmentsStorageSummary()
                     HStack {
                         Text("就诊 / 病历记录")
@@ -126,34 +127,37 @@ struct PetMedicalBackupSheet: View {
                         Text(medicalStore.storageLocationDescription)
                             .font(.caption)
                     }
+                } header: {
+                    SheetStepHeader(step: 1, title: "当前本地数据", subtitle: "备份范围：宠物病史全量")
                 }
 
+                // 第二步 · 导出备份（轻量 JSON / 完整 ZIP 同区两层）
                 Section {
                     Button {
                         prepareJSONFileExport()
                     } label: {
-                        Label("保存纯 JSON 到「文件」", systemImage: "folder.badge.plus")
+                        Label("保存轻量 JSON 到「文件」", systemImage: "folder.badge.plus")
                     }
 
                     if let shareFileURL {
                         ShareLink(item: shareFileURL) {
-                            Label("发送纯 JSON 备份（微信 / 隔空投送）", systemImage: "square.and.arrow.up")
+                            Label("发送轻量 JSON 备份（微信 / 隔空投送）", systemImage: "square.and.arrow.up")
                         }
                     }
-                } header: {
-                    Text("纯 JSON 导出（轻量元数据）")
-                } footer: {
-                    Text("仅导出就诊记录、用药/驱虫、报告指标、影像印象及健康标签（不含症状图、药盒图与 PDF 原文件，体积轻便）。如需一次导出全部模块，用「今日待办 → ⋯ → 全量数据导出」。")
-                }
 
-                Section {
+                    Divider()
+
                     Button {
                         Task { await generateFullBackupArchive() }
                     } label: {
-                        Label(
-                            packedFullBackup == nil ? "打包生成完整备份包（.zip）" : "重新打包完整备份包（.zip）",
-                            systemImage: "archivebox.fill"
-                        )
+                        HStack {
+                            Label(
+                                packedFullBackup == nil ? "打包完整备份包（.zip）" : "重新打包完整备份包（.zip）",
+                                systemImage: "archivebox.fill"
+                            )
+                            Spacer()
+                            if isPackingFullBackup { ProgressView() }
+                        }
                     }
                     .disabled(isPackingFullBackup)
 
@@ -166,9 +170,9 @@ struct PetMedicalBackupSheet: View {
                         }
                     } else if let packedFullBackup {
                         HStack {
-                            Text("已生成完整备份")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Label("已生成完整备份", systemImage: "checkmark.circle.fill")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(AppTheme.success)
                             Spacer()
                             Text("\(packedFullBackup.attachmentCount) 个附件 · \(packedFullBackup.sizeDescription)")
                                 .font(.caption.monospacedDigit())
@@ -186,11 +190,12 @@ struct PetMedicalBackupSheet: View {
                         }
                     }
                 } header: {
-                    Text("完整备份包导出（含图片与 PDF 附件）")
+                    SheetStepHeader(step: 2, title: "导出备份", subtitle: "轻量 JSON 或完整 ZIP")
                 } footer: {
-                    Text("将病史 JSON 与全部症状图片、药盒照片、报告 PDF 原文件打包为标准 .zip 压缩包，适合换机迁移或完整归档。")
+                    Text("轻量 JSON 只含就诊、用药/驱虫、报告指标与健康标签；完整 ZIP 另打包症状图、药盒图与报告 PDF 原文件，适合换机迁移或完整归档。")
                 }
 
+                // 第三步 · 从备份恢复
                 Section {
                     Button {
                         showingImporter = true
@@ -208,7 +213,7 @@ struct PetMedicalBackupSheet: View {
                         }
                     }
                 } header: {
-                    Text("备份恢复 / 导入")
+                    SheetStepHeader(step: 3, title: "从备份恢复", subtitle: "先预览数据量，再选覆盖或合并")
                 } footer: {
                     Text("支持轻量 .json 或完整 .zip 备份包；选择文件后会先预览数据量，再由你选择「全量覆盖恢复」或「按 ID 合并补充」。")
                 }
@@ -228,16 +233,15 @@ struct PetMedicalBackupSheet: View {
                 }
 
                 if let statusMessage {
-                    Section("操作结果") {
-                        Label(
-                            statusMessage,
-                            systemImage: statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(statusIsError ? Color.red : Color.green)
+                    Section {
+                        SheetResultBanner(message: statusMessage, isError: statusIsError)
+                            .sheetCardRow()
+                    } header: {
+                        Text("结果反馈")
                     }
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("病史数据导出与导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

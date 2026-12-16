@@ -77,7 +77,7 @@ struct WalkStatsView: View {
 
     private var content: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 Picker("周期", selection: $period) {
                     ForEach(Period.allCases) { value in
                         Text(value.label).tag(value)
@@ -100,7 +100,7 @@ struct WalkStatsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, appTabBarBottomClearance)
+            .appTabBarBottomInset()
         }
         .background(AppTheme.pageBackground)
         .navigationDestination(item: $detailTarget) { target in
@@ -219,8 +219,7 @@ struct WalkStatsView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func gridTile(_ title: String, _ value: String) -> some View {
@@ -270,8 +269,7 @@ struct WalkStatsView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     /// 每日距离柱状图：没遛画空槽，没记录留空，基线中位数虚线
@@ -305,8 +303,7 @@ struct WalkStatsView: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func dailyBar(_ day: WalkDailyStat, maxHeight: CGFloat, maxDistance: Double) -> some View {
@@ -451,8 +448,7 @@ struct WalkStatsView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     // MARK: 提示与用药
@@ -494,8 +490,7 @@ struct WalkStatsView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     // MARK: 记录
@@ -537,8 +532,7 @@ struct WalkStatsView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private var periodRecordsCard: some View {
@@ -561,8 +555,7 @@ struct WalkStatsView: View {
                 }
             }
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func recordRow(_ session: WalkSession) -> some View {
@@ -571,12 +564,7 @@ struct WalkStatsView: View {
                 HStack(spacing: 6) {
                     Text(WalkFormat.time(session.startedAt))
                         .font(.subheadline.weight(.semibold))
-                    Text(session.source.label)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(AppTheme.deviceBadge)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(AppTheme.soft(AppTheme.deviceBadge), in: Capsule())
+                    AppBadge(text: session.source.label, color: AppTheme.deviceBadge)
                 }
                 Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
                     .font(.caption)

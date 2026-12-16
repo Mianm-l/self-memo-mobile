@@ -604,7 +604,6 @@ struct GlobalDataExportSheet: View {
     @State private var result: GlobalExportResult?
     @State private var exportDocument: GlobalExportDocument?
     @State private var showingExporter = false
-    @State private var showingImport = false
     @State private var statusMessage: String?
     @State private var statusIsError = false
 
@@ -615,6 +614,7 @@ struct GlobalDataExportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                // 第一步 · 选范围与选项
                 Section {
                     moduleRow(
                         icon: "pawprint.fill",
@@ -625,7 +625,7 @@ struct GlobalDataExportSheet: View {
                     )
                     moduleRow(
                         icon: "cross.case.fill",
-                        tint: AppTheme.danger,
+                        tint: AppTheme.medical,
                         title: "宠物病史",
                         detail: "\(medicalStore.visits.count) 条就诊 · \(medicalStore.reports.count) 份报告",
                         files: includeMedicalAttachments
@@ -639,13 +639,9 @@ struct GlobalDataExportSheet: View {
                         detail: "\(voiceMemoStore.memos.count) 条备忘 · \(voiceMemoStore.storageSizeDescription())",
                         files: includeVoiceAudio ? "索引 JSON + 转写文本 + 音频" : "索引 JSON + 转写文本"
                     )
-                } header: {
-                    Text("将打包的模块")
-                } footer: {
-                    Text("一次生成一个 .zip，内含 3 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
-                }
 
-                Section {
+                    Divider()
+
                     Toggle(isOn: $includeVoiceAudio) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("包含语音原始音频")
@@ -663,9 +659,12 @@ struct GlobalDataExportSheet: View {
                         }
                     }
                 } header: {
-                    Text("导出选项")
+                    SheetStepHeader(step: 1, title: "选择范围与选项", subtitle: "全部模块 · 可裁剪音频与附件")
+                } footer: {
+                    Text("一次生成一个 .zip，内含 3 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
                 }
 
+                // 第二步 · 打包（进度）
                 Section {
                     Button {
                         Task { await pack() }
@@ -682,22 +681,40 @@ struct GlobalDataExportSheet: View {
                     .disabled(isPacking)
 
                     if isPacking {
-                        Text("正在汇总各模块并压缩，语音与附件较多时需要几十秒…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if let result {
-                        HStack {
-                            Text("已生成")
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在汇总各模块并压缩，语音与附件较多时需要几十秒…")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        }
+                    } else if let result {
+                        HStack {
+                            Label("已生成", systemImage: "checkmark.circle.fill")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(AppTheme.success)
                             Spacer()
                             Text(result.sizeDescription)
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
+                        Text("包含：\(result.totalItemsDescription)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } header: {
+                    SheetStepHeader(
+                        step: 2,
+                        title: "打包",
+                        subtitle: isPacking ? "正在压缩…" : (result == nil ? "尚未生成" : "已生成压缩包")
+                    )
+                } footer: {
+                    Text("所有数据都在本机生成，不会上传到任何服务器。")
+                }
 
+                // 第三步 · 保存与分享
+                Section {
+                    if let result {
                         Button {
                             exportDocument = GlobalExportDocument(fileURL: result.fileURL)
                             showingExporter = true
@@ -708,40 +725,25 @@ struct GlobalDataExportSheet: View {
                         ShareLink(item: result.fileURL) {
                             Label("发送压缩包（微信 / 隔空投送）", systemImage: "square.and.arrow.up")
                         }
-                    }
-                } header: {
-                    Text("生成与导出")
-                } footer: {
-                    if let result {
-                        Text("包含：\(result.totalItemsDescription)")
                     } else {
-                        Text("所有数据都在本机生成，不会上传到任何服务器。")
-                    }
-                }
-
-                Section {
-                    Button {
-                        showingImport = true
-                    } label: {
-                        Label("从 zip 全量导入", systemImage: "square.and.arrow.down")
+                        Text("先在第二步打包，完成后可保存到「文件」或直接发送。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text("导入")
-                } footer: {
-                    Text("从之前导出的 .zip 恢复进食、病史与语音。")
+                    SheetStepHeader(step: 3, title: "保存与分享", subtitle: result == nil ? "等待打包" : "zip 已就绪")
                 }
 
                 if let statusMessage {
-                    Section("操作结果") {
-                        Label(
-                            statusMessage,
-                            systemImage: statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(statusIsError ? Color.red : Color.green)
+                    Section {
+                        SheetResultBanner(message: statusMessage, isError: statusIsError)
+                            .sheetCardRow()
+                    } header: {
+                        Text("结果反馈")
                     }
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("全量数据导出")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -763,13 +765,6 @@ struct GlobalDataExportSheet: View {
                     statusMessage = "保存取消或失败：\(error.localizedDescription)"
                     statusIsError = true
                 }
-            }
-            .sheet(isPresented: $showingImport) {
-                GlobalDataImportSheet(
-                    feedingStore: feedingStore,
-                    medicalStore: medicalStore,
-                    voiceMemoStore: voiceMemoStore
-                )
             }
         }
     }

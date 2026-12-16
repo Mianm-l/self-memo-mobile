@@ -717,30 +717,21 @@ struct PetFeedingView: View {
 
                 Spacer()
 
-                Button("+ 记") {
+                Button {
                     logSheetTarget = .create(petID: pet.id, mealSlot: slot)
+                } label: {
+                    MealQuickAddPill(title: "记一笔")
                 }
-                .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
+                .buttonStyle(.plain)
                 .accessibilityLabel("记\(slot.label)")
             }
 
             if entries.isEmpty {
-                Button {
-                    logSheetTarget = .create(petID: pet.id, mealSlot: slot)
-                } label: {
-                    HStack {
-                        Text("暂无\(slot.label)记录")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("点击记入 →")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(AppTheme.brand)
-                    }
+                // 录入入口只保留头部「＋ 记一笔」胶囊，空态行不再重复放按钮
+                Text("暂无\(slot.label)记录")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .padding(.vertical, 2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             } else {
                 ForEach(entries) { entry in
                     Divider()
@@ -765,9 +756,7 @@ struct PetFeedingView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("+ 记加餐")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.brand)
+                    MealQuickAddPill(title: "记加餐")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
@@ -989,5 +978,30 @@ struct PetFeedingView: View {
 
     private func defaultMealSlotForCurrentTime() -> MealSlot {
         PetFeedingStore.defaultMealSlot()
+    }
+}
+
+/// 餐次卡唯一录入入口的胶囊视觉：加号图标 + 文案，浅底 + 1pt 描边，与全局胶囊体系一致。
+/// 仅作视觉呈现，外层按钮负责点击与按压反馈。
+private struct MealQuickAddPill: View {
+    let title: String
+    var tint: Color = AppTheme.brand
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "plus")
+                .font(.system(size: 10, weight: .heavy))
+            Text(title)
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 11)
+        .frame(height: 28)
+        .background(AppTheme.soft(tint, opacity: 0.12), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(AppTheme.soft(tint, opacity: 0.26), lineWidth: 1)
+        )
+        .contentShape(Capsule())
     }
 }

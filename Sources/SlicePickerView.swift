@@ -67,6 +67,7 @@ struct SlicePickerView: View {
                     }
                 }
                 .padding()
+                .padding(.bottom, 24)
             }
             .navigationTitle("透明背景")
             .toolbar {

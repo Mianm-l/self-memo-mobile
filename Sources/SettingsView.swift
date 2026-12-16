@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// 底部导航第 5 个页签「设置」：收纳原先散落在各页签工具栏里的备份、恢复、导出与模型配置入口
+/// 底部导航第 6 个页签「设置」：收纳备份、导出、恢复、小组件外观与设备 / 模型配置入口。
+/// 分组顺序：数据与备份（完整备份 → 单模块 / 报告）→ 通用与小组件 → 遛狗与定位 → 模型与云端。
 struct SettingsView: View {
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
     @ObservedObject var voiceMemoStore: VoiceMemoStore
     @ObservedObject var walkImporter: HealthWorkoutImporter
     @ObservedObject var walkTracking: WalkTrackingManager
+    @ObservedObject private var visionSettings = FoodVisionSettingsStore.shared
 
     @State private var showingGlobalExport = false
     @State private var showingGlobalImport = false
@@ -25,89 +27,162 @@ struct SettingsView: View {
         let unreadableNotices = dismissedUnreadableNotices ? [:] : DataFileRecovery.unreadableNotices()
         NavigationStack {
             List {
-                if !saveFailures.isEmpty {
+                if !saveFailures.isEmpty || !unreadableNotices.isEmpty {
                     Section {
-                        ForEach(saveFailures.keys.sorted(), id: \.self) { module in
-                            Label("\(module)：\(saveFailures[module] ?? "")", systemImage: "exclamationmark.triangle.fill")
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                        }
-                    } header: {
-                        Text("数据保存失败")
-                    } footer: {
-                        Text("最近一次修改没有写进磁盘，重启后会丢失。请检查手机剩余存储空间。")
-                    }
-                }
-
-                if !unreadableNotices.isEmpty {
-                    Section {
-                        ForEach(unreadableNotices.keys.sorted(), id: \.self) { module in
-                            Label(
-                                "\(module)数据文件无法读取，原文件已保留为 \(unreadableNotices[module] ?? "")。当前显示的是重新开始的数据。",
-                                systemImage: "archivebox"
+                        if !saveFailures.isEmpty {
+                            SettingsNoticeCard(
+                                icon: "exclamationmark.triangle.fill",
+                                tint: AppTheme.danger,
+                                title: "数据保存失败",
+                                messages: saveFailures.keys.sorted().map { "\($0)：\(saveFailures[$0] ?? "")" },
+                                footer: "最近一次修改没有写进磁盘，重启后会丢失。请检查手机剩余存储空间。"
                             )
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
+                            .sheetCardRow()
+                            .listRowSeparator(.hidden)
                         }
-                        Button("知道了") {
-                            for module in unreadableNotices.keys {
-                                DataFileRecovery.clearUnreadableNotice(forModule: module)
-                            }
-                            dismissedUnreadableNotices = true
+
+                        if !unreadableNotices.isEmpty {
+                            SettingsNoticeCard(
+                                icon: "archivebox.fill",
+                                tint: AppTheme.warning,
+                                title: "数据文件损坏留档",
+                                messages: unreadableNotices.keys.sorted().map {
+                                    "\($0)数据文件无法读取，原文件已保留为 \(unreadableNotices[$0] ?? "")。当前显示的是重新开始的数据。"
+                                },
+                                actionTitle: "知道了",
+                                action: {
+                                    for module in unreadableNotices.keys {
+                                        DataFileRecovery.clearUnreadableNotice(forModule: module)
+                                    }
+                                    dismissedUnreadableNotices = true
+                                }
+                            )
+                            .sheetCardRow()
+                            .listRowSeparator(.hidden)
                         }
-                    } header: {
-                        Text("数据文件损坏留档")
                     }
                 }
 
-                Section("数据与备份") {
-                    entryRow("全量数据导出（zip · 全部模块）", icon: "archivebox") {
+                Section {
+                    rowButton(
+                        "archivebox.fill",
+                        tint: AppTheme.brand,
+                        title: "全量数据导出",
+                        subtitle: "进食 · 病史 · 语音打包为 .zip",
+                        status: "ZIP"
+                    ) {
                         showingGlobalExport = true
                     }
-                    entryRow("全量数据导入（从 zip 恢复）", icon: "square.and.arrow.down.on.square") {
+                    rowButton(
+                        "square.and.arrow.down.on.square",
+                        tint: AppTheme.brand,
+                        title: "全量数据导入",
+                        subtitle: "从 .zip 恢复，可选覆盖或合并",
+                        status: "ZIP"
+                    ) {
                         showingGlobalImport = true
                     }
-                    entryRow("喂食数据备份与恢复（JSON）", icon: "arrow.up.arrow.down.circle") {
+                } header: {
+                    Text("完整备份 · 全量")
+                } footer: {
+                    Text("一次备份全部模块；导入前先核对模块与数量，再选择覆盖或合并。")
+                }
+
+                Section {
+                    rowButton(
+                        "arrow.up.arrow.down.circle",
+                        tint: AppTheme.brand,
+                        title: "喂食数据备份与恢复",
+                        subtitle: "宠物档案、进食项目与全部喂食记录",
+                        status: "JSON"
+                    ) {
                         showingFeedingBackup = true
                     }
-                    entryRow("病史数据备份与恢复", icon: "arrow.up.arrow.down.circle") {
+                    rowButton(
+                        "cross.case",
+                        tint: AppTheme.medical,
+                        title: "病史数据备份与恢复",
+                        subtitle: "就诊、用药、报告与图片 / PDF 附件",
+                        status: "JSON / ZIP"
+                    ) {
                         showingMedicalBackup = true
                     }
-                    entryRow("喂食报告 PDF 导出", icon: "doc.richtext") {
+                    rowButton(
+                        "doc.richtext",
+                        tint: AppTheme.brand,
+                        title: "喂食报告 PDF 导出",
+                        subtitle: "按宠物、按时间区间生成 A4 报告",
+                        status: "PDF"
+                    ) {
                         showingFeedingPDFExport = true
                     }
+                } header: {
+                    Text("单模块导出 · 报告")
                 }
 
-                Section("通用") {
-                    entryRow("小组件透明背景", icon: "photo.on.rectangle.angled") {
+                Section {
+                    rowButton(
+                        "photo.on.rectangle.angled",
+                        tint: AppTheme.brand,
+                        title: "小组件透明背景",
+                        subtitle: "壁纸切片与透明 / Liquid Glass 外观"
+                    ) {
                         showingSlicePicker = true
                     }
+                } header: {
+                    Text("通用与小组件")
                 }
 
-                // 遛狗方案阶段 0：只验证侧载后能不能读 Apple 健康里的训练和路线
-                Section("遛狗") {
-                    entryRow("设置手表", icon: "applewatch") {
+                Section {
+                    rowButton(
+                        "applewatch",
+                        tint: AppTheme.deviceBadge,
+                        title: "设置手表",
+                        subtitle: "绑定手表、自动导入与同步",
+                        status: watchStatusText
+                    ) {
                         showingWatchSettings = true
                     }
+
                     // 手机定位诊断：正在记没有、有没有报错，排查定位不准时看
-                    HStack {
+                    HStack(spacing: 12) {
+                        SettingsIconTile(icon: "location.fill", tint: AppTheme.deviceBadge)
                         Text("手机定位")
-                        Spacer()
-                        Text(walkTrackingDiagnostic)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.body)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        SettingsStatusText(text: walkTrackingDiagnostic, color: walkTrackingTint)
                     }
-                    entryRow("手表读取验证（阶段 0）", icon: "figure.walk") {
+                    .frame(minHeight: 44)
+
+                    rowButton(
+                        "figure.walk",
+                        tint: AppTheme.deviceBadge,
+                        title: "手表读取验证",
+                        subtitle: "阶段 0 · HealthKit 授权与训练读取诊断"
+                    ) {
                         showingWalkProbe = true
                     }
+                } header: {
+                    Text("遛狗与定位")
                 }
 
-                Section("模型与云端") {
-                    entryRow("云端模型设置（识图 / 语音共用）", icon: "sparkles") {
+                Section {
+                    rowButton(
+                        "sparkles",
+                        tint: AppTheme.medical,
+                        title: "云端模型设置",
+                        subtitle: "识图与语音共用 · Base URL / 模型 / Key",
+                        status: visionSettings.isConfiguredAndEnabled ? "已就绪" : "未配置",
+                        statusColor: visionSettings.isConfiguredAndEnabled ? AppTheme.success : .secondary
+                    ) {
                         showingModelSettings = true
                     }
+                } header: {
+                    Text("模型与云端")
                 }
             }
+            .listStyle(.insetGrouped)
             .contentMargins(.bottom, AppTheme.tabBarClearance, for: .scrollContent)
             .navigationTitle("设置")
         }
@@ -148,7 +223,13 @@ struct SettingsView: View {
         }
     }
 
-    /// 手机定位的诊断文本
+    /// 已绑定手表名；未绑定显示「未绑定」
+    private var watchStatusText: String {
+        let name = walkImporter.binding.sourceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "未绑定" : name
+    }
+
+    /// 手机定位的诊断文本（单行截断，不撑高行）
     private var walkTrackingDiagnostic: String {
         var text: String
         switch walkTracking.state {
@@ -162,15 +243,29 @@ struct SettingsView: View {
         return text
     }
 
-    private func entryRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {            HStack {
-                Label(title, systemImage: icon)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
+    private var walkTrackingTint: Color {
+        walkTracking.lastError == nil ? .secondary : AppTheme.warning
+    }
+
+    private func rowButton(
+        _ icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String? = nil,
+        status: String? = nil,
+        statusColor: Color = .secondary,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            SettingsRow(
+                icon: icon,
+                tint: tint,
+                title: title,
+                subtitle: subtitle,
+                status: status,
+                statusColor: statusColor
+            )
         }
+        .buttonStyle(.plain)
     }
 }

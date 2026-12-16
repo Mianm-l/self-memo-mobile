@@ -1,13 +1,13 @@
 import SwiftUI
 import WidgetKit
 
+/// 宠物进食小组件：与主 App「宠物进食」同一套语义色与数字层级。
+/// - 进度环 / 进度条固定品牌蓝表示当前进度，百分比数字用主色；
+/// - 达标薄荷绿、超限琥珀、未达标中性灰（状态文字弱化为次要色）；
+/// - 快捷记一笔统一品牌蓝胶囊 / 圆形加号，缺口建议用 14pt 内嵌块承载。
 struct PetFeedingWidgetView: View {
     let entry: PetFeedingEntry
     @Environment(\.widgetFamily) private var family
-
-    private static let cobaltBlue = Color(hex: "#2563EB")
-    private static let mintGreen = Color(hex: "#10B981")
-    private static let amberOrange = Color(hex: "#F59E0B")
 
     private var widgetDeepLinkURL: URL {
         let scheme = TransparentBackgroundStore.urlScheme
@@ -17,8 +17,16 @@ struct PetFeedingWidgetView: View {
         return URL(string: "\(scheme)://feeding")!
     }
 
-    private var innerCardColor: Color {
-        entry.style == .transparent ? Color.primary.opacity(0.06) : Color(uiColor: .secondarySystemBackground)
+    private var isTransparent: Bool {
+        entry.style == .transparent
+    }
+
+    private var innerFill: Color {
+        WidgetTheme.innerFill(isTransparent: isTransparent)
+    }
+
+    private var trackColor: Color {
+        WidgetTheme.track(isTransparent: isTransparent)
     }
 
     var body: some View {
@@ -27,17 +35,19 @@ struct PetFeedingWidgetView: View {
                 if family == .accessoryRectangular {
                     Color.clear
                 } else if entry.style == .transparent {
-                    if let slice = entry.transparentSlice {
-                        Color.clear
-                            .overlay {
+                    // 壁纸切片上垫一层半透明系统底色：透明 / Liquid Glass 外观下仍保证数字与图标可读
+                    Color.clear
+                        .overlay {
+                            if let slice = entry.transparentSlice {
                                 Image(uiImage: slice)
                                     .resizable()
                                     .scaledToFill()
                             }
-                            .clipped()
-                    } else {
-                        Color.clear
-                    }
+                        }
+                        .overlay {
+                            WidgetTheme.containerFill(isTransparent: true)
+                        }
+                        .clipped()
                 } else {
                     Color(uiColor: .systemBackground)
                 }
@@ -88,7 +98,8 @@ struct PetFeedingWidgetView: View {
         let ratio = advice.progressRatio
         let clamped = Swift.min(1.0, Swift.max(0.0, ratio))
         let pct = Int((ratio * 100.0).rounded())
-        let accent = statusColor(forRatio: ratio)
+        let statusTint = WidgetTheme.feedingStatusTint(forRatio: ratio)
+        let statusTextColor = WidgetTheme.feedingStatusText(forRatio: ratio)
         let consumedInt = Int(summary.totalKcal.rounded())
         let targetInt = Int(advice.dailyTargetKcal.rounded())
 
@@ -98,35 +109,27 @@ struct PetFeedingWidgetView: View {
                     .font(.system(size: 13, weight: .bold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text("\(pct)%")
-                    .font(.system(size: 11, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(accent, in: Capsule())
+                WidgetCountBadge(text: "\(pct)%", color: statusTint)
             }
 
             HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 4.5)
-                    Circle()
-                        .trim(from: 0, to: clamped)
-                        .stroke(accent, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+                WidgetProgressRing(progress: clamped, lineWidth: 4.5, tint: WidgetTheme.brand, track: trackColor) {
                     Text("\(pct)%")
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.primary)
                 }
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(consumedInt) / \(targetInt)")
-                        .font(.system(size: 14, weight: .bold).monospacedDigit())
+                        .font(.system(size: 15, weight: .bold).monospacedDigit())
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Text(statusText(advice: advice))
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(accent)
+                        .foregroundStyle(statusTextColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
 
@@ -145,28 +148,30 @@ struct PetFeedingWidgetView: View {
                     }
                     Spacer(minLength: 2)
                     Button(intent: singleLogIntent(pet: pet, suggestion: top)) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 19))
-                            .foregroundStyle(Self.cobaltBlue)
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(WidgetTheme.brand, in: Circle())
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(innerCardColor, in: RoundedRectangle(cornerRadius: 10))
+                .background(innerFill, in: RoundedRectangle(cornerRadius: WidgetTheme.smallInnerRadius, style: .continuous))
             } else {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("总重 \(PetFeedingStore.formatGrams(summary.totalGrams))g")
                     Text("·")
                     Text("蛋白 \(PetFeedingStore.formatDecimal(summary.proteinG))g")
                 }
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 7)
-                .background(innerCardColor, in: RoundedRectangle(cornerRadius: 10))
+                .background(innerFill, in: RoundedRectangle(cornerRadius: WidgetTheme.smallInnerRadius, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -178,13 +183,13 @@ struct PetFeedingWidgetView: View {
         let ratio = advice.progressRatio
         let clamped = Swift.min(1.0, Swift.max(0.0, ratio))
         let pct = Int((ratio * 100.0).rounded())
-        let accent = statusColor(forRatio: ratio)
+        let statusTextColor = WidgetTheme.feedingStatusText(forRatio: ratio)
         let consumedInt = Int(summary.totalKcal.rounded())
         let targetInt = Int(advice.dailyTargetKcal.rounded())
 
         return HStack(spacing: 10) {
             // 左侧：宠物热量环与状态
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 HStack(spacing: 4) {
                     Text("\(pet.species.emoji) \(pet.name)")
                         .font(.system(size: 12.5, weight: .bold))
@@ -194,13 +199,7 @@ struct PetFeedingWidgetView: View {
 
                 Spacer(minLength: 0)
 
-                ZStack {
-                    Circle()
-                        .stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 5)
-                    Circle()
-                        .trim(from: 0, to: clamped)
-                        .stroke(accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+                WidgetProgressRing(progress: clamped, lineWidth: 5, tint: WidgetTheme.brand, track: trackColor) {
                     VStack(spacing: 0) {
                         Text("\(pct)%")
                             .font(.system(size: 13, weight: .heavy).monospacedDigit())
@@ -209,26 +208,29 @@ struct PetFeedingWidgetView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: 50, height: 50)
+                .frame(width: 52, height: 52)
 
                 Spacer(minLength: 0)
 
                 VStack(spacing: 2) {
                     Text("\(consumedInt) / \(targetInt)")
                         .font(.system(size: 12, weight: .bold).monospacedDigit())
+                        .minimumScaleFactor(0.85)
+                        .lineLimit(1)
                     Text(statusText(advice: advice))
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(accent)
+                        .foregroundStyle(statusTextColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             .padding(9)
             .frame(width: 104)
             .frame(maxHeight: .infinity)
-            .background(innerCardColor, in: RoundedRectangle(cornerRadius: 14))
+            .background(innerFill, in: RoundedRectangle(cornerRadius: WidgetTheme.innerRadius, style: .continuous))
 
             // 右侧：分餐明细 + 缺口推荐或宏量汇总
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(displayedMediumMealSlots()) { item in
                     HStack(spacing: 5) {
                         Circle()
@@ -271,13 +273,13 @@ struct PetFeedingWidgetView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
-                                .background(Self.cobaltBlue, in: Capsule())
+                                .background(WidgetTheme.brand, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(innerCardColor, in: RoundedRectangle(cornerRadius: 11))
+                    .background(innerFill, in: RoundedRectangle(cornerRadius: WidgetTheme.innerRadius, style: .continuous))
                 } else {
                     HStack(spacing: 6) {
                         Text("蛋白 \(PetFeedingStore.formatDecimal(summary.proteinG))g")
@@ -291,7 +293,7 @@ struct PetFeedingWidgetView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 7)
-                    .background(innerCardColor, in: RoundedRectangle(cornerRadius: 11))
+                    .background(innerFill, in: RoundedRectangle(cornerRadius: WidgetTheme.innerRadius, style: .continuous))
                 }
             }
             .padding(.vertical, 2)
@@ -306,7 +308,8 @@ struct PetFeedingWidgetView: View {
         let ratio = advice.progressRatio
         let clamped = Swift.min(1.0, Swift.max(0.0, ratio))
         let pct = Int((ratio * 100.0).rounded())
-        let accent = statusColor(forRatio: ratio)
+        let statusTint = WidgetTheme.feedingStatusTint(forRatio: ratio)
+        let statusTextColor = WidgetTheme.feedingStatusText(forRatio: ratio)
         let consumedInt = Int(summary.totalKcal.rounded())
         let targetInt = Int(advice.dailyTargetKcal.rounded())
 
@@ -315,51 +318,52 @@ struct PetFeedingWidgetView: View {
             HStack(spacing: 6) {
                 Text("\(pet.species.emoji) \(pet.name)")
                     .font(.system(size: 15, weight: .bold))
+                    .lineLimit(1)
                 Text("\(PetFeedingStore.formatDecimal(pet.weightKg))kg")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                Spacer()
+                    .background(trackColor, in: Capsule())
+                Spacer(minLength: 4)
                 Text("\(consumedInt) / \(targetInt) kcal")
                     .font(.system(size: 13, weight: .bold).monospacedDigit())
-                Text("\(pct)%")
-                    .font(.system(size: 11, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(accent, in: Capsule())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                WidgetCountBadge(text: "\(pct)%", color: statusTint)
             }
 
+            // 进度条与状态
             VStack(alignment: .leading, spacing: 5) {
-                ProgressView(value: clamped)
-                    .tint(accent)
+                WidgetProgressBar(progress: clamped, tint: WidgetTheme.brand, track: trackColor, height: 6)
                 HStack(spacing: 8) {
                     Text(statusText(advice: advice))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(accent)
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(statusTextColor)
                     Spacer()
                     Text("蛋白 \(PetFeedingStore.formatDecimal(summary.proteinG))g · 脂肪 \(PetFeedingStore.formatDecimal(summary.fatG))g · 总重 \(PetFeedingStore.formatGrams(summary.totalGrams))g")
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
 
             // 缺口喂食建议块
             if advice.hasDeficit, let topSingle = advice.singleSuggestions.first {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 4) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(Self.cobaltBlue)
+                            .foregroundStyle(WidgetTheme.brand)
                         Text("今日缺口喂食建议")
                             .font(.system(size: 11.5, weight: .bold))
                         Spacer()
-                        Text("差 \(Int(advice.dailyDeficitKcal.rounded())) kcal")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Self.cobaltBlue)
+                        WidgetCountBadge(
+                            text: "差 \(Int(advice.dailyDeficitKcal.rounded())) kcal",
+                            color: WidgetTheme.brand,
+                            filled: false
+                        )
                     }
 
                     largeSingleSuggestionRow(pet: pet, suggestion: topSingle)
@@ -373,19 +377,17 @@ struct PetFeedingWidgetView: View {
                     }
                 }
                 .padding(10)
-                .background(innerCardColor, in: RoundedRectangle(cornerRadius: 12))
+                .background(innerFill, in: RoundedRectangle(cornerRadius: WidgetTheme.innerRadius, style: .continuous))
             }
 
-            // 今日进食明细
-            VStack(alignment: .leading, spacing: 6) {
+            // 今日进食明细：行距透气，热量为主、克重为辅
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("今日进食明细")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(summary.entries.count) 笔")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    WidgetCountBadge(text: "\(summary.entries.count) 笔", color: .secondary, filled: false)
                 }
 
                 if entry.recentEntries.isEmpty {
@@ -395,22 +397,28 @@ struct PetFeedingWidgetView: View {
                         .padding(.vertical, 6)
                 } else {
                     let maxLogRows = advice.hasDeficit ? 4 : 7
-                    ForEach(entry.recentEntries.prefix(maxLogRows)) { item in
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(item.mealSlot.color)
-                                .frame(width: 6, height: 6)
-                            Text(item.mealSlot.label)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            Text(item.foodName)
-                                .font(.system(size: 12, weight: .medium))
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            Text("\(PetFeedingStore.formatGrams(item.grams))g · \(Int(item.kcal.rounded())) kcal")
-                                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(entry.recentEntries.prefix(maxLogRows)) { item in
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(item.mealSlot.color)
+                                    .frame(width: 6, height: 6)
+                                Text(item.mealSlot.label)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                Text(item.foodName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text("\(Int(item.kcal.rounded())) kcal")
+                                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                                    .lineLimit(1)
+                                Text("\(PetFeedingStore.formatGrams(item.grams))g")
+                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.vertical, 2)
                         }
                     }
                 }
@@ -439,8 +447,8 @@ struct PetFeedingWidgetView: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Self.cobaltBlue, in: Capsule())
+                    .padding(.vertical, 5)
+                    .background(WidgetTheme.brand, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -463,8 +471,8 @@ struct PetFeedingWidgetView: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Self.mintGreen, in: Capsule())
+                    .padding(.vertical, 5)
+                    .background(WidgetTheme.brand, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -490,7 +498,7 @@ struct PetFeedingWidgetView: View {
             let consumedInt = Int(summary.totalKcal.rounded())
             let targetInt = Int(advice.dailyTargetKcal.rounded())
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Text("\(pet.species.emoji) \(pet.name)")
                         .font(.system(size: 12, weight: .bold))
@@ -498,18 +506,24 @@ struct PetFeedingWidgetView: View {
                     Spacer()
                     Text("\(consumedInt)/\(targetInt) kcal · \(pct)%")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
 
-                ProgressView(value: clamped)
+                WidgetProgressBar(
+                    progress: clamped,
+                    tint: WidgetTheme.brand,
+                    track: Color.primary.opacity(0.16),
+                    height: 4
+                )
 
                 if advice.hasDeficit, let top = advice.singleSuggestions.first {
-                    Text("缺\(Int(advice.dailyDeficitKcal.rounded())) · 建议\(top.food.name)\(PetFeedingStore.formatGrams(top.grams))g")
+                    Text("缺 \(Int(advice.dailyDeficitKcal.rounded())) · 建议 \(top.food.name) \(PetFeedingStore.formatGrams(top.grams))g")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else {
-                    Text("\(statusText(advice: advice)) · 蛋白\(PetFeedingStore.formatDecimal(summary.proteinG))g")
+                    Text("\(statusText(advice: advice)) · 蛋白 \(PetFeedingStore.formatDecimal(summary.proteinG))g")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -579,16 +593,6 @@ struct PetFeedingWidgetView: View {
         intent.secondaryGrams = combo.secondary.grams
         intent.note = "缺口搭配"
         return intent
-    }
-
-    private func statusColor(forRatio ratio: Double) -> Color {
-        if ratio >= 0.90 && ratio <= 1.10 {
-            return Self.mintGreen
-        }
-        if ratio > 1.10 {
-            return Self.amberOrange
-        }
-        return Self.cobaltBlue
     }
 
     private func statusText(advice: FeedingDeficitAdvice) -> String {

@@ -13,7 +13,7 @@
 
 - **待办**:未完成、且截止日期在今天(不含往日逾期)
 - **已完成**:今天内完成的(没有完成时间就用截止日)
-- 行样式:待办 = 分类色**空心圆**(+ 到期时间/逾期珊瑚橙标记);已完成 = 薄荷绿底打勾 + 删除线置灰
+- 行样式:待办 = 分类色**空心圆**(+ 到期时间/逾期暖琥珀标记);已完成 = 薄荷绿底打勾 + 删除线置灰,默认折叠在视图条右侧「已完成 N」胶囊里,可展开查看
 - **App、桌面小组件、锁屏矩形小组件与锁屏实时活动卡片都可以点击切换完成状态**,实时写回系统提醒事项并互相刷新同步
 - **桌面中号组件双模式自适应**:不选分类(「全部」)时自动变为**三栏同屏**展示最多 3 个分类;选单个分类时切换为**左进度环 + 右宽栏列表**
 - **锁屏实时活动 + 灵动岛**:纯本地 `ActivityKit`(`pushType: nil`,无需推送权限,免费 Apple ID 侧载可用),头部带多分类余量小圆点,一次展示最多 4 条待办并支持右上角手动刷新;受系统 8 小时限制,已内置「挂起/刷新/关闭锁屏待办」快捷指令动作配合自动化定时续期
@@ -81,7 +81,7 @@ AltStore 免费签名的结构性限制:**重签时 entitlements 完全来自 pr
 
 ## 二次开发
 
-- `Sources/`:主 App,按文件名前缀分模块——`MouseMemoApp` / `TodayView` / `Memo*` / `RemindersStore` / `TodoRowView` 是待办、锁屏实时活动与快捷指令;`PetFeeding*` / `Feeding*` / `Food*` / `NutritionLabelOCR` / `PetWeight*` 是宠物进食;`PetMedical*` / `Medical*` / `LabTrend*` / `ReportScanner*` / `MedicineBoxOCR` 是宠物病史;`Voice*` 是语音备忘;`GlobalDataExport` / `GlobalDataImport` / `SettingsView` 是全量导出导入与设置页
+- `Sources/`:主 App,按文件名前缀分模块——`MouseMemoApp` / `TodayView` / `Memo*` / `RemindersStore` / `TodoRowView` 是待办、锁屏实时活动与快捷指令;`PetFeeding*` / `Feeding*` / `Food*` / `NutritionLabelOCR` / `PetWeight*` 是宠物进食;`PetMedical*` / `Medical*` / `LabTrend*` / `ReportScanner*` / `MedicineBoxOCR` 是宠物病史;`Voice*` 是语音备忘;`GlobalDataExport` / `GlobalDataImport` / `SettingsView` / `SettingsComponents` 是全量导出导入与设置页
 - 双 target 共用的文件在 `project.yml` 的 `MemoWidget.sources` 里逐个列出(`RemindersStore`、`PetFeedingStore`、`PetWeightModels`、`DataFileRecovery` 等),改这些文件时要保证在小组件 target 里也能编译
 - `WidgetSources/`:小组件与实时活动(MemoWidgets 入口、PickReminderList 配置 intent、MemoProvider 时间线、MemoWidgetView 桌面/锁屏小组件、MemoLiveActivity 锁屏实时活动与灵动岛、ToggleReminderIntent 小组件勾选、PetFeedingWidget 进食小组件与 FeedingWidgetIntents 快捷记录)
 - 改口径(比如"当天"的定义、行数上限、刷新间隔)就在 RemindersStore / MemoListWidget / MemoLiveActivityManager 里调
@@ -102,10 +102,10 @@ self-memo-mobile/
 │   ├── PetFeeding* / Feeding* / Food* / NutritionLabelOCR / PetWeight*   # 宠物进食:档案、记录、识图、体重、建议、报告 PDF
 │   ├── PetMedical* / Medical* / LabTrend* / ReportScanner* / MedicineBoxOCR   # 宠物病史:病历、报告扫描识别、趋势、PDF
 │   ├── Voice*                         # 语音备忘:录音、增强、端侧/云端转写、说话人、纪要
-│   ├── GlobalDataExport / GlobalDataImport / SettingsView     # 全量导出导入与设置页
+│   ├── GlobalDataExport / GlobalDataImport / SettingsView / SettingsComponents   # 全量导出导入与设置页(统一图标框/状态行/异常卡/三段式弹窗组件)
 │   ├── TransparentBackgroundStore / SlicePickerView           # 小组件透明背景
 │   └── DataFileRecovery.swift         # 数据文件保护:损坏留档、保存失败记录、导入快照(双 target 共用)
-├── WidgetSources/                     # 小组件扩展:待办小组件、锁屏实时活动、进食小组件与快捷记录
+├── WidgetSources/                     # 小组件扩展:待办小组件、锁屏实时活动、进食小组件与快捷记录;WidgetTheme.swift 为组件共用 Token(进度环/进度条/徽标/透明可读底色)
 ├── Tests/MouseMemoTests/              # 单元测试:跑在 iPhone 模拟器上的 App 里,样例为虚构数据
 ├── Resources/Assets.xcassets/         # App 图标(正式版 AppIcon,测试版 AppIcon-Test)
 ├── .github/workflows/build.yml        # 云端构建流水线(任意分支 push 触发;功能分支另出测试版 ipa)

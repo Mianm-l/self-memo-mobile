@@ -46,7 +46,8 @@ struct PetFeedingBackupSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("当前本地数据") {
+                // 第一步 · 当前本地数据（备份范围）
+                Section {
                     HStack {
                         Text("宠物数量")
                         Spacer()
@@ -75,8 +76,11 @@ struct PetFeedingBackupSheet: View {
                         Text(store.storageLocationDescription)
                             .font(.caption)
                     }
+                } header: {
+                    SheetStepHeader(step: 1, title: "当前本地数据", subtitle: "备份范围：宠物进食全量")
                 }
 
+                // 第二步 · 导出备份
                 Section {
                     Button {
                         prepareFileExport()
@@ -90,11 +94,12 @@ struct PetFeedingBackupSheet: View {
                         }
                     }
                 } header: {
-                    Text("全量导出")
+                    SheetStepHeader(step: 2, title: "导出备份", subtitle: "JSON · 可回导")
                 } footer: {
-                    Text("导出的 JSON 包含全部宠物档案、设定的进食项目（含营养比例与单一原料）以及所有历史喂食明细。如需一次导出全部模块，用「今日待办 → ⋯ → 全量数据导出」。")
+                    Text("导出的 JSON 包含全部宠物档案、设定的进食项目（含营养比例与单一原料）以及所有历史喂食明细。如需一次导出全部模块，用「设置 → 全量数据导出」。")
                 }
 
+                // 第三步 · 从备份恢复
                 Section {
                     Button {
                         showingImporter = true
@@ -102,7 +107,7 @@ struct PetFeedingBackupSheet: View {
                         Label("从「文件」选择 JSON 备份恢复", systemImage: "tray.and.arrow.down")
                     }
                 } header: {
-                    Text("全量导入")
+                    SheetStepHeader(step: 3, title: "从备份恢复", subtitle: "先预览，再选覆盖或合并")
                 } footer: {
                     Text("选择备份文件后会先解析预览条目数量，再由你选择「全量覆盖恢复」或「按 ID 合并补充」。")
                 }
@@ -115,23 +120,22 @@ struct PetFeedingBackupSheet: View {
                             Label("分宠导出喂食报告 PDF（支持时间区间）", systemImage: "doc.text.fill")
                         }
                     } header: {
-                        Text("分宠喂食报告")
+                        Text("喂食报告 PDF")
                     } footer: {
                         Text("支持选择单只宠物或全部宠物逐只生成独立 A4 PDF 报告，默认导出全量时间，也可手动选择起止日期。")
                     }
                 }
 
                 if let statusMessage {
-                    Section("操作结果") {
-                        Label(
-                            statusMessage,
-                            systemImage: statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(statusIsError ? Color.red : Color.green)
+                    Section {
+                        SheetResultBanner(message: statusMessage, isError: statusIsError)
+                            .sheetCardRow()
+                    } header: {
+                        Text("结果反馈")
                     }
                 }
             }
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("数据导出与导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,7 +157,10 @@ struct PetFeedingBackupSheet: View {
                     statusMessage = "已导出全量备份（\(store.pets.count) 只宠物 · \(store.foods.count) 项食物 · \(store.logs.count) 条记录）"
                     statusIsError = false
                 case .failure(let error):
-                    statusMessage = "导出取消或失败：\(error.localizedDescription)"
+                    if (error as? CocoaError)?.code == .userCancelled {
+                        return
+                    }
+                    statusMessage = "导出失败：\(error.localizedDescription)"
                     statusIsError = true
                 }
             }

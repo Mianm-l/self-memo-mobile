@@ -13,12 +13,10 @@ struct TodoRowView: View {
     var isOverdue: Bool = false
     var listPrefix: String? = nil
 
-    private static let mintGreen = AppTheme.success
-
     var body: some View {
         let strokeColor: Color = done
-            ? (lockScreen ? Color.white.opacity(0.45) : Self.mintGreen)
-            : (lockScreen ? .primary : (circleColor ?? Color.accentColor))
+            ? (lockScreen ? Color.white.opacity(0.45) : AppTheme.success)
+            : (lockScreen ? .primary : (circleColor ?? AppTheme.brand))
         let circleSize: CGFloat = lockScreen ? 12 : (compact ? 14 : (liveActivity ? 16 : 18))
         let lineWidth: CGFloat = lockScreen ? 1.2 : (compact ? 1.4 : 1.7)
         let checkFontSize: CGFloat = lockScreen ? 7 : (compact ? 8 : (liveActivity ? 9 : 10))
@@ -30,14 +28,14 @@ struct TodoRowView: View {
             ZStack {
                 if done && !lockScreen {
                     Circle()
-                        .fill(Self.mintGreen.opacity(0.14))
+                        .fill(AppTheme.soft(AppTheme.success))
                 }
                 Circle()
                     .strokeBorder(strokeColor, lineWidth: lineWidth)
                 if done {
                     Image(systemName: "checkmark")
                         .font(.system(size: checkFontSize, weight: .bold))
-                        .foregroundStyle(lockScreen ? AnyShapeStyle(.secondary) : AnyShapeStyle(Self.mintGreen))
+                        .foregroundStyle(lockScreen ? AnyShapeStyle(.secondary) : AnyShapeStyle(AppTheme.success))
                 }
             }
             .frame(width: circleSize, height: circleSize)
@@ -63,10 +61,10 @@ struct TodoRowView: View {
         if isOverdue {
             Text(text)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(AppTheme.warning)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                .background(AppTheme.soft(AppTheme.warning), in: Capsule())
                 .lineLimit(1)
         } else {
             Text(text)
