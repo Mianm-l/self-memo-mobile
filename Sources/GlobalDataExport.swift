@@ -374,6 +374,8 @@ enum GlobalCSV {
         ]]
         for log in logs.sorted(by: { $0.startedAt < $1.startedAt }) {
             let seconds = log.durationSeconds()
+            // 中高强度按这条记录所属宠物的品种/年龄/体重口径算
+            let profile = WalkIntensityProfile(pet: pets.first(where: { $0.id == log.petID }))
             rows.append([
                 petName(pets, log.petID),
                 dateTimeFormatter.string(from: log.startedAt),
@@ -383,7 +385,7 @@ enum GlobalCSV {
                 log.source.label,
                 String(format: "%.0f", log.movingSeconds / 60),
                 String(format: "%.0f", log.stopSeconds / 60),
-                String(format: "%.0f", log.moderatePlusSeconds / 60),
+                String(format: "%.0f", log.moderatePlusSeconds(profile: profile) / 60),
                 log.flags.map(\.label).joined(separator: "、"),
                 log.note
             ])

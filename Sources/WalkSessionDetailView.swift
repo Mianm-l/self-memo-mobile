@@ -29,13 +29,20 @@ struct WalkSessionDetailView: View {
         store.route(for: sessionID)
     }
 
+    /// 这条记录属于哪只宠物
+    private var sessionPet: PetProfile? {
+        guard let session else { return nil }
+        return store.pets.first(where: { $0.id == session.petID })
+    }
+
+    /// 强度口径：速度分区和中高强度阈值按这只宠物的品种/年龄/体重算；找不到档案时退回成年中型犬标准
+    private var intensityProfile: WalkIntensityProfile {
+        WalkIntensityProfile(pet: sessionPet)
+    }
+
     /// 粗估文案里的主语（「狗 ≈ 6–8 kcal」）：按这条记录属于谁
     private var subjectLabel: String {
-        guard let session,
-              let pet = store.pets.first(where: { $0.id == session.petID }) else {
-            return "狗"
-        }
-        return pet.species.shortLabel
+        sessionPet?.species.shortLabel ?? "狗"
     }
 
     var body: some View {
@@ -192,7 +199,8 @@ struct WalkSessionDetailView: View {
                     WalkRouteSpeedCanvas(
                         route: route,
                         speedByMinute: session.speedByMinute,
-                        vehicleMinutes: Set(session.vehicleMinutes)
+                        vehicleMinutes: Set(session.vehicleMinutes),
+                        profile: intensityProfile
                     )
                     WalkRouteEndpoints(projection: projection, inset: 6, diameter: 8, blursEndpoints: blurEndpoints)
                 } else {
@@ -258,7 +266,7 @@ struct WalkSessionDetailView: View {
     private func numbersCard(_ session: WalkSession) -> some View {
         // 时间账本六段（§6.3 v3.4）：加起来必须等于会话时长，替换原来的「移动/停留」两格
         let duration = session.durationSeconds()
-        let zones = WalkZoneBreakdown(duration: duration, histogram: session.speedHistogram)
+        let zones = WalkZoneBreakdown(duration: duration, histogram: session.speedHistogram, profile: intensityProfile)
         let ledger = zones.ledger(stopSeconds: session.stopSeconds, vehicleMinutes: session.vehicleMinutes)
         return card(title: "数据") {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
@@ -352,7 +360,8 @@ struct WalkSessionDetailView: View {
 
     private func zonesCard(_ session: WalkSession) -> some View {
         let duration = session.durationSeconds()
-        let zones = WalkZoneBreakdown(duration: duration, histogram: session.speedHistogram)
+        let profile = intensityProfile
+        let zones = WalkZoneBreakdown(duration: duration, histogram: session.speedHistogram, profile: profile)
         return card(title: "速度分区") {
             WalkZoneBar(
                 staySeconds: zones.stay,
@@ -368,13 +377,19 @@ struct WalkSessionDetailView: View {
                 zoneRow(.trot, zones.trot, total: duration)
                 zoneRow(.sprint, zones.sprint, total: duration)
             }
-            // 分界值上界面（§0.6 D）；冲刺界 3.0 上调到 3.5
-            Text("嗅闻 <0.75 · 散步 0.75–1.5 · 小跑 1.5–3.5 · 冲刺 ≥3.5 m/s")
+            // 分界值上界面（§0.6 D）：按这只宠物的档案调整，不再固定成人标准
+            Text(profile.zoneBoundaryText)
                 .appFont(.caption2)
                 .foregroundStyle(.secondary)
-            Text("中高强度 = 小跑 + 冲刺")
+            Text("中高强度 = 小跑 + 冲刺（≥\(WalkIntensityProfile.speedText(profile.moderateThresholdMps)) m/s）")
                 .appFont(.caption2)
                 .foregroundStyle(.secondary)
+            Text(profile.basisText)
+                .appFont(.caption2)
+                .foregroundStyle(.secondary)
+            Text("口径按常见体型、年龄和短鼻特征估算，不是兽医运动处方。")
+                .appFont(.caption2)
+                .foregroundStyle(.tertiary)
         }
     }
 
@@ -394,7 +409,10 @@ struct WalkSessionDetailView: View {
     }
 
     private func speedCurveCard(_ session: WalkSession) -> some View {
-        card(title: "逐分钟速度") {
+        let profile = intensityProfile
+        let moderate = WalkIntensityProfile.speedText(profile.moderateThresholdMps)
+        let sprint = WalkIntensityProfile.speedText(profile.sprintThresholdMps)
+        return card(title: "逐分钟速度") {
             Chart {
                 // 乘车段的分钟加浅灰底纹（§0.6 F），分钟区间取前后各半格；不给 y 就铺满整个绘图区
                 ForEach(session.vehicleMinutes, id: \.self) { minute in
@@ -404,10 +422,10 @@ struct WalkSessionDetailView: View {
                     )
                     .foregroundStyle(Color(uiColor: .systemGray5).opacity(0.7))
                 }
-                RuleMark(y: .value("阈值", 1.5))
+                RuleMark(y: .value("阈值", profile.moderateThresholdMps))
                     .foregroundStyle(WalkSpeedZone.trot.color.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                RuleMark(y: .value("阈值", 3.5))
+                RuleMark(y: .value("阈值", profile.sprintThresholdMps))
                     .foregroundStyle(WalkSpeedZone.sprint.color.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 ForEach(Array(session.speedByMinute.enumerated()), id: \.offset) { minute, speed in
@@ -424,7 +442,7 @@ struct WalkSessionDetailView: View {
             .chartYAxisLabel("m/s")
             .frame(height: 160)
             .padding(.vertical, 4)
-            Text("停留和乘车路段的分钟贴着底，浅灰底纹是乘车段；两条虚线是 1.5 和 3.5 m/s。")
+            Text("停留和乘车路段的分钟贴着底，浅灰底纹是乘车段；两条虚线是这只宠物的中强度阈值 \(moderate) 和冲刺阈值 \(sprint) m/s。")
                 .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }

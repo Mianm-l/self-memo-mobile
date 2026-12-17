@@ -1,26 +1,23 @@
 import SwiftUI
 
-/// 速度分区的颜色和名字。v3.4 起宠物化（§0.6 D）：停留灰、嗅闻青、散步绿、小跑橙、冲刺红，
-/// 分界 0.3 / 0.75 / 1.5 / 3.5 只动展示，数据层的直方图和秒数字段不变
+/// 速度分区的颜色和名字。v3.4 起宠物化（§0.6 D）：停留灰、嗅闻青、散步绿、小跑橙、冲刺红；
+/// 分界由 `WalkIntensityProfile` 按这只宠物的品种/年龄/体重算，不传档案时是成年中型犬的
+/// 0.3 / 0.75 / 1.5 / 3.5 m/s。直方图和秒数字段不变，只动展示
 enum WalkSpeedZone {
     case stay      // < 0.3 m/s
-    case sniff     // 0.3–0.75
-    case stroll    // 0.75–1.5
-    case trot      // 1.5–3.5
-    case sprint    // ≥ 3.5
+    case sniff     // 0.3–嗅闻上界
+    case stroll    // 嗅闻上界–中强度阈值
+    case trot      // 中强度阈值–冲刺阈值
+    case sprint    // ≥ 冲刺阈值
 
-    /// 嗅闻的上界（0.75）和冲刺的下界（3.5），跟着 §6.5 的格子边走
-    private static let sniffUpperMps = Double(WalkTrackConstants.sniffZoneLastBin + 1) * WalkTrackConstants.histogramBinMps
-    private static let sprintLowerMps = Double(WalkTrackConstants.sprintZoneFirstBin) * WalkTrackConstants.histogramBinMps
-
-    init(speedMps: Double) {
+    init(speedMps: Double, profile: WalkIntensityProfile = .standard) {
         if speedMps < WalkTrackConstants.stationarySpeedMps {
             self = .stay
-        } else if speedMps < Self.sniffUpperMps {
+        } else if speedMps < profile.sniffUpperMps {
             self = .sniff
-        } else if speedMps < 1.5 {
+        } else if speedMps < profile.moderateThresholdMps {
             self = .stroll
-        } else if speedMps < Self.sprintLowerMps {
+        } else if speedMps < profile.sprintThresholdMps {
             self = .trot
         } else {
             self = .sprint
@@ -60,19 +57,30 @@ struct WalkZoneBreakdown {
 
     private let totalDuration: TimeInterval
 
-    init(duration: TimeInterval, histogram: [Int]) {
+    init(duration: TimeInterval, histogram: [Int], profile: WalkIntensityProfile = .standard) {
         totalDuration = duration
-        func bins(_ range: ClosedRange<Int>) -> TimeInterval {
-            range.reduce(0.0) { $0 + Double(histogram.indices.contains($1) ? histogram[$1] : 0) }
-        }
-        sniff = bins(1...WalkTrackConstants.sniffZoneLastBin)
-        stroll = bins((WalkTrackConstants.sniffZoneLastBin + 1)...(WalkTrackConstants.moderateZoneFirstBin - 1))
-        trot = bins(WalkTrackConstants.moderateZoneFirstBin...(WalkTrackConstants.sprintZoneFirstBin - 1))
-        sprint = bins(WalkTrackConstants.sprintZoneFirstBin...(max(WalkTrackConstants.sprintZoneFirstBin, histogram.count - 1)))
+        // 移动区从 0.25 m/s 起算（下标 0 的 0–0.25 格仍归停留）；分界按这只宠物的阈值走，
+        // 阈值落在格子中间时按格内线性比例折算，标准口径下和原来的整数格切分结果一致
+        sniff = WalkIntensityProfile.secondsBetween(
+            WalkIntensityProfile.histogramBinMps,
+            profile.sniffUpperMps,
+            histogram: histogram
+        )
+        stroll = WalkIntensityProfile.secondsBetween(
+            profile.sniffUpperMps,
+            profile.moderateThresholdMps,
+            histogram: histogram
+        )
+        trot = WalkIntensityProfile.secondsBetween(
+            profile.moderateThresholdMps,
+            profile.sprintThresholdMps,
+            histogram: histogram
+        )
+        sprint = WalkIntensityProfile.secondsAtOrAbove(profile.sprintThresholdMps, histogram: histogram)
         stay = max(0, duration - sniff - stroll - trot - sprint)
     }
 
-    /// 时间账本六段（§6.3），加起来等于会话时长：有效步行 = ≥1.5 m/s（= 数据层 moderatePlusSeconds 口径不变），
+    /// 时间账本六段（§6.3），加起来等于会话时长：有效步行 = 达到中强度阈值（标准口径 ≥1.5 m/s），
     /// 散步、嗅闻从直方图拆出，停留用停留判定的秒数，乘车是被判乘车的分钟数 × 60，
     /// 定位丢失是其余的部分（精度不合格、样本间隔断开、开头未满窗）
     func ledger(stopSeconds: TimeInterval, vehicleMinutes: [Int]) -> (brisk: TimeInterval, stroll: TimeInterval, sniff: TimeInterval, stay: TimeInterval, ride: TimeInterval, lost: TimeInterval) {
@@ -198,6 +206,7 @@ struct WalkRouteSpeedCanvas: View {
     let speedByMinute: [Double]
     var vehicleMinutes: Set<Int> = []
     var lineWidth: CGFloat = 3
+    var profile: WalkIntensityProfile = .standard
 
     var body: some View {
         GeometryReader { proxy in
@@ -223,7 +232,7 @@ struct WalkRouteSpeedCanvas: View {
                     segment.addLine(to: points[index])
                     context.stroke(
                         segment,
-                        with: .color(isVehicle ? Color(uiColor: .systemGray) : WalkSpeedZone(speedMps: speed).color),
+                        with: .color(isVehicle ? Color(uiColor: .systemGray) : WalkSpeedZone(speedMps: speed, profile: profile).color),
                         style: StrokeStyle(
                             lineWidth: lineWidth,
                             lineCap: .round,

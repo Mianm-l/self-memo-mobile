@@ -324,7 +324,8 @@ struct WalkHomeView: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 32, height: 28)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -364,14 +365,15 @@ struct WalkHomeView: View {
             } label: {
                 Image(systemName: "chevron.right")
                     .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 32, height: 28)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .foregroundStyle(store.isTodaySelected ? Color.secondary.opacity(0.35) : Color.primary)
             }
             .buttonStyle(.plain)
             .disabled(store.isTodaySelected)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
@@ -618,7 +620,10 @@ struct WalkHomeView: View {
     /// 手机定位进行中的面板：实时距离/时长/速度 + 路线预览 + 珊瑚红结束按钮
     private var livePanel: some View {
         let isLocating = tracking.state == .locating
-        let zone = WalkSpeedZone(speedMps: tracking.liveSpeedMps)
+        let zone = WalkSpeedZone(
+            speedMps: tracking.liveSpeedMps,
+            profile: WalkIntensityProfile(pet: store.activePet, now: clockNow)
+        )
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 8) {
                 Circle()
@@ -829,9 +834,10 @@ struct WalkHomeView: View {
 
     private func dayRecordsCard(for pet: PetProfile) -> some View {
         let sessions = store.walkSessions(for: pet.id, on: store.selectedDate)
+        let intensityProfile = WalkIntensityProfile(pet: pet, now: clockNow)
         let totalDistance = sessions.reduce(0) { $0 + $1.effectiveDistanceM }
         let totalDuration = sessions.reduce(0) { $0 + $1.durationSeconds() }
-        let totalIntensity = sessions.reduce(0.0) { $0 + $1.moderatePlusSeconds }
+        let totalIntensity = sessions.reduce(0.0) { $0 + $1.moderatePlusSeconds(profile: intensityProfile) }
         let mark = restDayMark
         // 粗估消耗的口径（§7.1 v3.4）：这只狗的体重 + 遛狗系数区间
         let weightKg = store.weightAnalysis(for: pet).effective.value
@@ -886,7 +892,7 @@ struct WalkHomeView: View {
                         onTap: { detailTarget = DetailTarget(id: session.id) },
                         onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
                     ) {
-                        sessionRow(session, weightKg: weightKg, factors: factors, subject: pet.species.shortLabel)
+                        sessionRow(session, weightKg: weightKg, factors: factors, subject: pet.species.shortLabel, profile: intensityProfile)
                     }
                     if session.id != sessions.last?.id {
                         Divider()
@@ -897,7 +903,13 @@ struct WalkHomeView: View {
         .appCard()
     }
 
-    private func sessionRow(_ session: WalkSession, weightKg: Double, factors: (coefficient: Double, coefficientStd: Double), subject: String) -> some View {
+    private func sessionRow(
+        _ session: WalkSession,
+        weightKg: Double,
+        factors: (coefficient: Double, coefficientStd: Double),
+        subject: String,
+        profile: WalkIntensityProfile
+    ) -> some View {
         HStack(spacing: 10) {
             routeThumbnail(for: session)
             VStack(alignment: .leading, spacing: 3) {
@@ -924,7 +936,7 @@ struct WalkHomeView: View {
             Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 4) {
                 WalkIntensityPips(
-                    moderatePlusSeconds: session.moderatePlusSeconds,
+                    moderatePlusSeconds: session.moderatePlusSeconds(profile: profile),
                     durationSeconds: session.durationSeconds()
                 )
                 // 粗估带主语和区间（§7.1 v3.4）；体重拿不到就不出数字
@@ -1017,6 +1029,7 @@ struct WalkHomeView: View {
         let analysis = WalkActivityAnalyzer.analyze(
             sessions: store.walkSessions(for: pet.id),
             restDayMarks: store.restDayMarks.filter { $0.petID == pet.id },
+            profile: WalkIntensityProfile(pet: pet, now: clockNow),
             now: clockNow
         )
         let intake = WalkActivityAnalyzer.intakeComparison(

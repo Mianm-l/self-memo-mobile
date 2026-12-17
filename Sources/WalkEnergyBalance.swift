@@ -128,7 +128,12 @@ enum WalkEnergyBalanceAnalyzer {
         let maintenanceFactor = pet.merFactor > 1.0 ? pet.merFactor : pet.species.defaultMERFactor
 
         // 遛狗按天分：距离用 WalkActivityAnalyzer 的日聚合（recorded / restDay / unknown 同一套口径）
-        let walkDaily = WalkActivityAnalyzer.analyze(sessions: sessions, restDayMarks: restDayMarks, now: now)
+        let walkDaily = WalkActivityAnalyzer.analyze(
+            sessions: sessions,
+            restDayMarks: restDayMarks,
+            profile: WalkIntensityProfile(pet: pet, now: now),
+            now: now
+        )
         let distanceByDay = Dictionary(uniqueKeysWithValues: walkDaily.daily.map { ($0.dayKey, $0.distanceM) })
         // 基线 D̄：基线窗口（8–35 天前）已知日的距离中位数
         let baselineDaily = walkDaily.daily.suffix(WalkActivityAnalyzer.recentWindowDays + WalkActivityAnalyzer.baselineWindowDays)

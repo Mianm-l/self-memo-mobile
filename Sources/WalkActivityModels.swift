@@ -258,9 +258,15 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         speedHistogram.prefix(6).dropFirst().reduce(0) { $0 + Double($1) }
     }
 
-    /// 中高强度（中速加高速）的秒数：直方图下标 6 起
+    /// 中高强度时长：速度达到这只宠物中强度阈值（`WalkIntensityProfile.moderateThresholdMps`）的秒数。
+    /// 阈值落在直方图某一格内时按格内线性比例折算
+    func moderatePlusSeconds(profile: WalkIntensityProfile) -> TimeInterval {
+        WalkIntensityProfile.secondsAtOrAbove(profile.moderateThresholdMps, histogram: speedHistogram)
+    }
+
+    /// 按标准成年中型犬口径（≥1.5 m/s）的中高强度秒数；有宠物档案时用 `moderatePlusSeconds(profile:)`
     var moderatePlusSeconds: TimeInterval {
-        speedHistogram.dropFirst(6).reduce(0) { $0 + Double($1) }
+        moderatePlusSeconds(profile: .standard)
     }
 
     /// 人工补录的记录没有速度分区和路线

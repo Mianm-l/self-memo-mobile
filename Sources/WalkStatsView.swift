@@ -33,12 +33,18 @@ struct WalkStatsView: View {
     // 列表行左滑删除：和主页同一套组件与语义；确认框由 WalkSwipeableRow 挂在删除按钮上
     @State private var swipedRowID: UUID?
 
+    /// 当前宠物的强度口径：中高强度和速度分区按它的品种/年龄/体重算
+    private var intensityProfile: WalkIntensityProfile {
+        WalkIntensityProfile(pet: store.activePet, now: clockNow)
+    }
+
     /// 日聚合：63 天（够月视图的前 30 天），升序，最后一天是昨天
     private var walkDaily: [WalkDailyStat] {
         guard let pet = store.activePet else { return [] }
         return WalkActivityAnalyzer.analyze(
             sessions: store.walkSessions(for: pet.id),
             restDayMarks: store.restDayMarks.filter { $0.petID == pet.id },
+            profile: WalkIntensityProfile(pet: pet, now: clockNow),
             now: clockNow
         ).daily
     }
@@ -257,6 +263,9 @@ struct WalkStatsView: View {
             Text("只有手表和手机的记录计入中高强度和停留占比；补录的没有速度分区。没记录的日子不计次数和距离，标了「没遛」的按 0 计入日均。")
                 .appFont(.caption2)
                 .foregroundStyle(.secondary)
+            Text(intensityProfile.thresholdSummaryText)
+                .appFont(.caption2)
+                .foregroundStyle(.secondary)
         }
         .appCard()
     }
@@ -277,7 +286,7 @@ struct WalkStatsView: View {
         let sessions = store.walkSessions(for: store.activePet?.id ?? UUID(), on: Date())
         let distance = sessions.reduce(0) { $0 + $1.effectiveDistanceM }
         let duration = sessions.reduce(0) { $0 + $1.durationSeconds() }
-        let intensity = sessions.reduce(0.0) { $0 + $1.moderatePlusSeconds }
+        let intensity = sessions.reduce(0.0) { $0 + $1.moderatePlusSeconds(profile: intensityProfile) }
         let trackedDuration = sessions.filter(\.hasSpeedData).reduce(0.0) { $0 + $1.durationSeconds() }
         let stopSeconds = sessions.filter(\.hasSpeedData).reduce(0.0) { $0 + $1.stopSeconds }
         let peak = sessions.compactMap { session -> Double? in
@@ -508,6 +517,7 @@ struct WalkStatsView: View {
             walk: WalkActivityAnalyzer.analyze(
                 sessions: store.walkSessions(for: store.activePet?.id ?? UUID()),
                 restDayMarks: store.restDayMarks.filter { $0.petID == store.activePet?.id ?? UUID() },
+                profile: intensityProfile,
                 now: clockNow
             ),
             intake: WalkActivityAnalyzer.intakeComparison(
@@ -622,7 +632,7 @@ struct WalkStatsView: View {
             }
             Spacer()
             WalkIntensityPips(
-                moderatePlusSeconds: session.moderatePlusSeconds,
+                moderatePlusSeconds: session.moderatePlusSeconds(profile: intensityProfile),
                 durationSeconds: session.durationSeconds()
             )
             Image(systemName: "chevron.right")

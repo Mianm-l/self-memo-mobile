@@ -164,8 +164,14 @@ enum WalkActivityAnalyzer {
 
     // MARK: 日聚合与趋势
 
-    /// 入口，和 weightAnalysis(for:now:) 的写法对应。sessions 和 marks 只传这只狗的
-    static func analyze(sessions: [WalkSession], restDayMarks: [RestDayMark], now: Date = Date()) -> WalkAnalysis {
+    /// 入口，和 weightAnalysis(for:now:) 的写法对应。sessions 和 marks 只传这只狗的；
+    /// profile 不传按成年中型犬标准口径（1.5 m/s），页面里都按宠物档案算
+    static func analyze(
+        sessions: [WalkSession],
+        restDayMarks: [RestDayMark],
+        profile: WalkIntensityProfile = .standard,
+        now: Date = Date()
+    ) -> WalkAnalysis {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         let sessionsByDay = Dictionary(grouping: sessions, by: \.dayKey)
@@ -175,7 +181,13 @@ enum WalkActivityAnalyzer {
         for offset in stride(from: analysisDays, through: 1, by: -1) {
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
             let key = PetFeedingStore.dayKey(for: day)
-            daily.append(dailyStat(dayKey: key, sessions: sessionsByDay[key] ?? [], hasMark: !(marksByDay[key] ?? []).isEmpty, now: now))
+            daily.append(dailyStat(
+                dayKey: key,
+                sessions: sessionsByDay[key] ?? [],
+                hasMark: !(marksByDay[key] ?? []).isEmpty,
+                now: now,
+                profile: profile
+            ))
         }
 
         // 下标 0 是 63 天前；昨天在最后
@@ -186,7 +198,13 @@ enum WalkActivityAnalyzer {
     }
 
     /// 一天的指标。同一天既有会话又有「没遛」标记时以会话为准
-    static func dailyStat(dayKey: String, sessions: [WalkSession], hasMark: Bool, now: Date) -> WalkDailyStat {
+    static func dailyStat(
+        dayKey: String,
+        sessions: [WalkSession],
+        hasMark: Bool,
+        now: Date,
+        profile: WalkIntensityProfile = .standard
+    ) -> WalkDailyStat {
         guard !sessions.isEmpty else {
             return WalkDailyStat(dayKey: dayKey, status: hasMark ? .restDay : .unknown)
         }
@@ -202,7 +220,7 @@ enum WalkActivityAnalyzer {
             trackedSessionCount: tracked.count,
             distanceM: sessions.reduce(0) { $0 + $1.effectiveDistanceM },
             durationSeconds: sessions.reduce(0) { $0 + $1.durationSeconds(now: now) },
-            moderatePlusSeconds: tracked.isEmpty ? nil : tracked.reduce(0) { $0 + $1.moderatePlusSeconds },
+            moderatePlusSeconds: tracked.isEmpty ? nil : tracked.reduce(0) { $0 + $1.moderatePlusSeconds(profile: profile) },
             stopShare: trackedDuration > 0 ? tracked.reduce(0) { $0 + $1.stopSeconds } / trackedDuration : nil,
             peakSpeedMps: peak
         )
