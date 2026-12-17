@@ -1,6 +1,10 @@
 name: 证书诊断
 
 on:
+  push:
+    branches: [testflight]
+    paths:
+      - '.github/workflows/cert-diag.yml'
   workflow_dispatch:
     inputs:
       action:
@@ -15,7 +19,7 @@ jobs:
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ACTION: ${{ inputs.action }}
+      ACTION: ${{ inputs.action || 'list' }}
     steps:
       - name: 检查 Key
         env:
