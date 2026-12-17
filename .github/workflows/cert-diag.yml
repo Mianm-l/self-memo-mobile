@@ -1,0 +1,109 @@
+name: 证书诊断
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "list 或 revoke_oldest"
+        required: false
+        default: "list"
+
+jobs:
+  cert:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ACTION: ${{ inputs.action }}
+    steps:
+      - name: 检查 Key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key_dir="$RUNNER_TEMP/private_keys"
+          mkdir -p "$key_dir"
+          printf '%s\n' "$ASC_KEY_P8" > "$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$key_dir/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: 调用 App Store Connect API
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess, time, urllib.request
+
+          key_path = os.environ["ASC_KEY_PATH"]
+          kid = os.environ["ASC_KEY_ID"]
+          iss = os.environ["ASC_ISSUER_ID"]
+          action = os.environ.get("ACTION", "list")
+
+          def b64(b):
+              return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+          header = b64(json.dumps({"alg": "ES256", "kid": kid, "typ": "JWT"}, separators=(",", ":")).encode())
+          now = int(time.time())
+          payload = b64(json.dumps({"iss": iss, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}, separators=(",", ":")).encode())
+          signing_input = f"{header}.{payload}".encode()
+          der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path], input=signing_input, capture_output=True, check=True).stdout
+
+          def parse_der(d):
+              i = 2
+              if d[1] & 0x80:
+                  i = 2 + (d[1] & 0x7F)
+              assert d[i] == 0x02
+              rl = d[i + 1]
+              r = d[i + 2:i + 2 + rl]
+              i = i + 2 + rl
+              assert d[i] == 0x02
+              sl = d[i + 1]
+              s = d[i + 2:i + 2 + sl]
+              return r, s
+
+          def pad32(x):
+              return x.rjust(32, b"\x00") if len(x) <= 32 else x[-32:]
+
+          r, s = parse_der(der)
+          token = f"{header}.{payload}.{b64(pad32(r) + pad32(s))}"
+
+          def call(method, path, body=None):
+              req = urllib.request.Request(
+                  "https://api.appstoreconnect.apple.com" + path,
+                  method=method,
+                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                  data=json.dumps(body).encode() if body is not None else None,
+              )
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          status, data = call("GET", "/v1/certificates?limit=200")
+          print("GET certificates status:", status)
+          if status != 200:
+              print(data)
+              raise SystemExit(1)
+          certs = data.get("data", [])
+          print("total:", len(certs))
+          for c in certs:
+              a = c["attributes"]
+              print(c["id"], "|", a.get("certificateType"), "|", a.get("name"), "|", a.get("displayName"), "|", a.get("serialNumber"), "|", a.get("expirationDate"))
+
+          if action == "revoke_oldest":
+              dist = [c for c in certs if c["attributes"].get("certificateType") in ("DISTRIBUTION", "IOS_DISTRIBUTION")]
+              dist.sort(key=lambda c: c["attributes"].get("expirationDate") or "")
+              if not dist:
+                  print("没有可吊销的分发证书")
+                  raise SystemExit(1)
+              target = dist[0]
+              print("吊销:", target["id"], target["attributes"].get("name"), target["attributes"].get("expirationDate"))
+              st, body = call("DELETE", "/v1/certificates/" + target["id"])
+              print("DELETE status:", st, body)
+              if st not in (200, 204):
+                  raise SystemExit(1)
+
+          # 列出 bundle id 与描述文件数量，便于判断
+          st, prof = call("GET", "/v1/profiles?limit=200")
+          print("profiles status:", st, "count:", len(prof.get("data", [])) if isinstance(prof, dict) else prof)
+          PY
