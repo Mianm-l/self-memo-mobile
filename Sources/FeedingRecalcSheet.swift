@@ -187,7 +187,7 @@ struct FeedingRecalcSheet: View {
         Section {
             if plan.isEmpty {
                 Text("所选范围内没有需要重算的记录")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 HStack {
@@ -226,16 +226,16 @@ struct FeedingRecalcSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(group.food.name)
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer()
                 Text("\(group.entryIDs.count) 条")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
             Text(changeText(group.previous.kcalPer100g, group.updated.kcalPer100g) + " kcal/100g")
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
                 .foregroundStyle(Self.cobaltBlue)
 
             Text(
@@ -243,11 +243,11 @@ struct FeedingRecalcSheet: View {
                     + " · 脂肪 \(changeText(group.previous.fatPct, group.updated.fatPct))%"
                     + " · 碳水 \(changeText(group.previous.carbPct, group.updated.carbPct))%"
             )
-            .font(.caption2.monospacedDigit())
+            .appFont(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
 
             Text("这些记录小计 \(Int(group.previousKcal.rounded())) → \(Int(group.updatedKcal.rounded())) kcal")
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }
@@ -259,12 +259,12 @@ struct FeedingRecalcSheet: View {
                     .foregroundStyle(Self.mintGreen)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("已重算 \(outcome.entryCount) 条记录")
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                     Text(
                         "\(Int(outcome.previousKcal.rounded())) → \(Int(outcome.updatedKcal.rounded())) kcal"
                             + "（\(signedKcal(outcome.updatedKcal - outcome.previousKcal))）"
                     )
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)

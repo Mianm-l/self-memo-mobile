@@ -27,7 +27,7 @@ struct WalkHealthKitProbeView: View {
                     if isRunning {
                         HStack {
                             ProgressView()
-                            Text("正在读取…").font(.footnote)
+                            Text("正在读取…").appFont(.footnote)
                         }
                     } else {
                         Button("申请读取权限并读最近一条训练") {
@@ -44,18 +44,18 @@ struct WalkHealthKitProbeView: View {
                 if !errorText.isEmpty {
                     Section("出错") {
                         Text(errorText)
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(.red)
                     }
                 }
                 if !workoutText.isEmpty {
                     Section("最近一条训练") {
-                        Text(workoutText).font(.footnote)
+                        Text(workoutText).appFont(.footnote)
                     }
                 }
                 if !routeText.isEmpty {
                     Section("这条训练的路线") {
-                        Text(routeText).font(.footnote)
+                        Text(routeText).appFont(.footnote)
                     }
                 }
             }
@@ -235,7 +235,7 @@ struct WalkTabPlaceholderView: View {
     var body: some View {
         NavigationStack {
             Text("遛狗功能还在做。这一页先用来验证第 6 个页签的显示。")
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundStyle(.secondary)
                 .navigationTitle("遛狗")
         }

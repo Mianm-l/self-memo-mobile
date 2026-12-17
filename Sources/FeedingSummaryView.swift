@@ -673,9 +673,9 @@ struct FeedingSummaryView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Text("\(pet.species.emoji) \(pet.name)")
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                             Text("\(PetFeedingStore.formatGrams(periodGrams))g")
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                         }
                         .padding(.horizontal, 11)
@@ -709,7 +709,7 @@ struct FeedingSummaryView: View {
                 anchorDate = FeedingSummaryCalculator.shift(anchorDate: anchorDate, granularity: granularity, by: -1)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .frame(width: 32, height: 28)
             }
             .buttonStyle(.plain)
@@ -721,11 +721,11 @@ struct FeedingSummaryView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(period.title)
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     if let badge = period.badgeText {
                         Text(badge)
-                            .font(.caption2.weight(.semibold))
+                            .appFont(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(
@@ -741,7 +741,7 @@ struct FeedingSummaryView: View {
                 Button(period.returnButtonTitle) {
                     anchorDate = Calendar.current.startOfDay(for: Date())
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(Self.cobaltBlue)
             }
 
@@ -751,7 +751,7 @@ struct FeedingSummaryView: View {
                 anchorDate = FeedingSummaryCalculator.shift(anchorDate: anchorDate, granularity: granularity, by: 1)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .frame(width: 32, height: 28)
                     .foregroundStyle(!period.canStepForward ? Color.secondary.opacity(0.35) : Color.primary)
             }
@@ -795,7 +795,7 @@ struct FeedingSummaryView: View {
                         .stroke(ringColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(pct)%")
-                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                        .appFont(.system(size: 11.5, weight: .bold).monospacedDigit())
                 }
                 .frame(width: 50, height: 50)
 
@@ -803,24 +803,24 @@ struct FeedingSummaryView: View {
                     if granularity == .day {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("\(Int(report.totalKcal.rounded())) / \(Int(target.rounded())) kcal")
-                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .appFont(.subheadline.weight(.bold).monospacedDigit())
                             Spacer()
                             Text(statusDescription(kcal: report.totalKcal, targetKcal: target, hasData: !report.entries.isEmpty))
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("日均 \(Int(avgKcal.rounded())) / \(Int(target.rounded())) kcal")
-                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .appFont(.subheadline.weight(.bold).monospacedDigit())
                             Spacer()
                             Text(statusDescription(kcal: avgKcal, targetKcal: target, hasData: recordedCount > 0))
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
 
                         Text("累计摄入 \(Int(report.totalKcal.rounded())) kcal · 总克重 \(PetFeedingStore.formatGrams(report.totalGrams))g")
-                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .appFont(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(Self.cobaltBlue)
                     }
 
@@ -851,15 +851,15 @@ struct FeedingSummaryView: View {
                             ? "\(pet.species.emoji) \(pet.name) · 当日暂无进食记录"
                             : "\(pet.species.emoji) \(pet.name) · 共 \(report.entries.count) 笔 · 配方 \(ratioSharePct)% / 原料 \(singleSharePct)%"
                     )
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 } else {
                     Text("已记录 \(recordedCount)/\(report.period.elapsedDays) 天 · 达标 \(report.onTargetDays) · 偏低 \(report.underDays) · 超标 \(report.overDays)")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(report.entries.count) 笔")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -876,7 +876,7 @@ struct FeedingSummaryView: View {
                     .frame(width: 6, height: 6)
             }
             Text(label)
-                .font(.caption.weight(.medium).monospacedDigit())
+                .appFont(.caption.weight(.medium).monospacedDigit())
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -895,18 +895,18 @@ struct FeedingSummaryView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(chartCardTitle)
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 if granularity != .day {
                     Text("绿线：目标 \(Int(target.rounded())) kcal")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
 
             if report.entries.isEmpty {
                 Text("当前\(granularity.label)暂无热量记录")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 72, alignment: .center)
             } else if granularity == .day {
@@ -944,7 +944,7 @@ struct FeedingSummaryView: View {
                             .fill(bucket.slot.color)
                             .frame(width: 7, height: 7)
                         Text(bucket.slot.label)
-                            .font(.caption.weight(.medium))
+                            .appFont(.caption.weight(.medium))
                     }
                     .frame(width: 48, alignment: .leading)
 
@@ -966,7 +966,7 @@ struct FeedingSummaryView: View {
                             ? "—"
                             : "\(PetFeedingStore.formatGrams(bucket.totalGrams))g · \(Int(bucket.totalKcal.rounded())) kcal (\(sharePct)%)"
                     )
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(bucket.count == 0 ? Color(uiColor: .tertiaryLabel) : Color.secondary)
                     .frame(minWidth: 118, alignment: .trailing)
                 }
@@ -996,7 +996,7 @@ struct FeedingSummaryView: View {
                 .annotation(position: .top, spacing: 3) {
                     if kcal > 0 {
                         Text("\(Int(kcal.rounded()))")
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1081,9 +1081,9 @@ struct FeedingSummaryView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("进食项目克重汇总")
-                        .font(.subheadline.weight(.bold))
+                        .appFont(.subheadline.weight(.bold))
                     Text("\(report.foodItems.count) 种食物 · 累计 \(PetFeedingStore.formatGrams(report.totalGrams))g · \(Int(report.totalKcal.rounded())) kcal")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
@@ -1099,9 +1099,9 @@ struct FeedingSummaryView: View {
                     HStack(spacing: 4) {
                         Text(foodSort.label)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption2)
+                            .appFont(.caption2)
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(Self.cobaltBlue)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
@@ -1117,14 +1117,14 @@ struct FeedingSummaryView: View {
                         .fill(singleCat.category.color)
                         .frame(width: 7, height: 7)
                     Text("分类：\(singleCat.category.label) \(PetFeedingStore.formatGrams(singleCat.totalGrams))g")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
 
             if filteredItems.isEmpty {
                 Text("当前筛选范围内暂无进食项目记录")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             } else {
@@ -1184,7 +1184,7 @@ struct FeedingSummaryView: View {
                         .frame(width: 6, height: 6)
                 }
                 Text(title)
-                    .font(.caption2.weight(isSelected ? .semibold : .medium).monospacedDigit())
+                    .appFont(.caption2.weight(isSelected ? .semibold : .medium).monospacedDigit())
             }
             .foregroundStyle(isSelected ? Color.white : Color.primary)
             .padding(.horizontal, 9)
@@ -1223,11 +1223,11 @@ struct FeedingSummaryView: View {
                                     .fill(item.category.color)
                                     .frame(width: 7, height: 7)
                                 Text(item.foodName)
-                                    .font(.subheadline.weight(.semibold))
+                                    .appFont(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Text(item.category.label)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
@@ -1236,13 +1236,13 @@ struct FeedingSummaryView: View {
 
                             if granularity == .day {
                                 Text("共 \(item.entryCount) 次 · 蛋白 \(PetFeedingStore.formatDecimal(item.proteinG))g · 脂肪 \(PetFeedingStore.formatDecimal(item.fatG))g · 碳水 \(PetFeedingStore.formatDecimal(item.carbG))g")
-                                    .font(.caption2.monospacedDigit())
+                                    .appFont(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             } else {
                                 let avgPerDay = item.dayCount > 0 ? (item.totalGrams / Double(item.dayCount)) : item.totalGrams
                                 Text("共 \(item.entryCount) 次（\(item.dayCount) 天 · 日均 \(PetFeedingStore.formatGrams(avgPerDay))g）· 蛋白 \(PetFeedingStore.formatDecimal(item.proteinG))g")
-                                    .font(.caption2.monospacedDigit())
+                                    .appFont(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -1252,10 +1252,10 @@ struct FeedingSummaryView: View {
 
                         VStack(alignment: .trailing, spacing: 2) {
                             Text("\(PetFeedingStore.formatGrams(item.totalGrams))g")
-                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .appFont(.subheadline.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.primary)
                             Text("\(Int(item.totalKcal.rounded())) kcal · 重\(gramSharePct)%/热\(kcalSharePct)%")
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .foregroundStyle(Self.cobaltBlue)
                         }
                     }
@@ -1280,13 +1280,13 @@ struct FeedingSummaryView: View {
                     if !item.mealSlotBreakdown.isEmpty {
                         HStack(spacing: 6) {
                             Text("餐次：")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
                                     ForEach(item.mealSlotBreakdown, id: \.slot) { part in
                                         Text("\(part.slot.label) \(PetFeedingStore.formatGrams(part.grams))g (\(part.count)次)")
-                                            .font(.caption2.monospacedDigit())
+                                            .appFont(.caption2.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
@@ -1305,7 +1305,7 @@ struct FeedingSummaryView: View {
                         }
                         let suffix = item.dailyBreakdown.count > 8 ? " 等共 \(item.dailyBreakdown.count) 天" : ""
                         Text("按天记录：\(textParts.joined(separator: " · "))\(suffix)")
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1319,7 +1319,7 @@ struct FeedingSummaryView: View {
     private func mealSlotSummaryCard(report: FeedingPeriodReport) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("按餐次汇总")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
 
             LazyVGrid(
                 columns: [
@@ -1338,19 +1338,19 @@ struct FeedingSummaryView: View {
                                 .fill(bucket.slot.color)
                                 .frame(width: 7, height: 7)
                             Text(bucket.slot.label)
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                             Spacer()
                             Text("\(bucket.count) 笔")
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
 
                         Text("\(PetFeedingStore.formatGrams(bucket.totalGrams))g · \(Int(bucket.totalKcal.rounded())) kcal")
-                            .font(.caption.weight(.bold).monospacedDigit())
+                            .appFont(.caption.weight(.bold).monospacedDigit())
                             .foregroundStyle(bucket.count == 0 ? Color(uiColor: .tertiaryLabel) : Color.primary)
 
                         Text(bucket.count == 0 ? "暂无记录" : "热量占比 \(kcalPct)%")
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     .padding(10)
@@ -1381,20 +1381,20 @@ struct FeedingSummaryView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("当日进食明细（\(report.entries.count) 笔）")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 Button("去进食页编辑 →") {
                     store.selectPet(id: pet.id)
                     store.selectedDate = report.period.start
                     dismiss()
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(Self.cobaltBlue)
             }
 
             if activeSlots.isEmpty {
                 Text("当日暂无进食明细")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(activeSlots) { slot in
@@ -1405,23 +1405,23 @@ struct FeedingSummaryView: View {
                                 .fill(slot.color)
                                 .frame(width: 7, height: 7)
                             Text(slot.label)
-                                .font(.caption.weight(.bold))
+                                .appFont(.caption.weight(.bold))
                             Spacer()
                             let slotG = slotEntries.reduce(0.0) { $0 + $1.grams }
                             let slotK = slotEntries.reduce(0.0) { $0 + $1.kcal }
                             Text("\(PetFeedingStore.formatGrams(slotG))g · \(Int(slotK.rounded())) kcal")
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
 
                         ForEach(slotEntries) { entry in
                             HStack(spacing: 8) {
                                 Text(entry.foodName)
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .lineLimit(1)
                                 if entry.isOneTime {
                                     Text("单次")
-                                        .font(.system(size: 9, weight: .semibold))
+                                        .appFont(.system(size: 9, weight: .semibold))
                                         .foregroundStyle(Self.mintGreen)
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
@@ -1429,13 +1429,13 @@ struct FeedingSummaryView: View {
                                 }
                                 if !entry.note.isEmpty {
                                     Text("· \(entry.note)")
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                                 Spacer()
                                 Text("\(PetFeedingStore.formatGrams(entry.grams))g · \(Int(entry.kcal.rounded())) kcal")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .appFont(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -1454,16 +1454,16 @@ struct FeedingSummaryView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("逐日进食明细（\(report.recordedDayBuckets.count) 天）")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 Text("点单日查看详情")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             if report.recordedDayBuckets.isEmpty {
                 Text("当前\(granularity.label)暂无每日记录")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(Array(report.recordedDayBuckets.enumerated()), id: \.element.id) { idx, bucket in
@@ -1482,17 +1482,17 @@ struct FeedingSummaryView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(bucket.detailTitle)
-                                        .font(.subheadline.weight(.semibold))
+                                        .appFont(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
                                     Text("\(pct)%")
-                                        .font(.caption2.weight(.semibold).monospacedDigit())
+                                        .appFont(.caption2.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(badgeColor)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 1.5)
                                         .background(badgeColor.opacity(0.14), in: Capsule())
                                 }
                                 Text("\(s.entries.count) 笔 · \(foodPreview)")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -1501,15 +1501,15 @@ struct FeedingSummaryView: View {
 
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("\(PetFeedingStore.formatGrams(s.totalGrams))g")
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
+                                    .appFont(.subheadline.weight(.bold).monospacedDigit())
                                     .foregroundStyle(.primary)
                                 Text("\(Int(s.totalKcal.rounded())) kcal")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .appFont(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(Self.cobaltBlue)
                             }
 
                             Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())

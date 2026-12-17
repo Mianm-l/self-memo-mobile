@@ -59,9 +59,9 @@ struct WalkSwipeableRow<Content: View>: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "trash.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                    .appFont(.system(size: 15, weight: .semibold))
                 Text("删除")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
             }
             .foregroundStyle(.white)
             .frame(width: 64, height: 44)
@@ -132,16 +132,16 @@ struct WalkUndoDeleteBanner: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: "trash.circle.fill")
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(AppTheme.danger)
             Text(label)
-                .font(.footnote.weight(.semibold))
+                .appFont(.footnote.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("撤销") {
                 onUndo()
             }
-            .font(.caption2.weight(.semibold))
+            .appFont(.caption2.weight(.semibold))
             .foregroundStyle(AppTheme.danger)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
@@ -151,7 +151,7 @@ struct WalkUndoDeleteBanner: View {
                 onDismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
+                    .appFont(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())

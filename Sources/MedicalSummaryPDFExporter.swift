@@ -2224,12 +2224,12 @@ struct MedicalSummaryExportSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Label("共 \(pdfPageCount) 页 · A4 病历摘要", systemImage: "doc.richtext")
-                                    .font(.caption.weight(.semibold))
+                                    .appFont(.caption.weight(.semibold))
                                     .foregroundStyle(AppTheme.brand)
                                 Spacer()
                                 if !formattedFileSize.isEmpty {
                                     Text(formattedFileSize)
-                                        .font(.caption2.monospacedDigit())
+                                        .appFont(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -2244,7 +2244,7 @@ struct MedicalSummaryExportSheet: View {
                                 )
 
                             Text("可上下滑动预览各页，或点击下方「全屏预览」双指缩放细节")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 2)
@@ -2270,7 +2270,7 @@ struct MedicalSummaryExportSheet: View {
                 if let statusMessage {
                     Section {
                         Text(statusMessage)
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(AppTheme.success)
                     }
                 }

@@ -70,74 +70,7 @@ struct PetMedicalView: View {
                     medicalScrollView(for: pet)
                 }
             }
-            .navigationTitle("宠物病史")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        scannerTarget = ReportScannerTarget(
-                            petID: feedingStore.activePet?.id,
-                            autoStart: .documentCamera
-                        )
-                    } label: {
-                        Label("扫报告", systemImage: "doc.viewfinder")
-                    }
-
-                    Menu {
-                        if let petID = feedingStore.activePet?.id {
-                            Section("用药 / 驱虫（支持扫药盒或手填）") {
-                                Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication, autoScanBox: .camera)
-                                } label: {
-                                    Label("拍照扫药盒记用药", systemImage: "camera.fill")
-                                }
-                                Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication)
-                                } label: {
-                                    Label("手动记用药（品牌/计量）", systemImage: "pills")
-                                }
-                                Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm, autoScanBox: .camera)
-                                } label: {
-                                    Label("拍照扫驱虫/疫苗盒", systemImage: "viewfinder")
-                                }
-                                Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm)
-                                } label: {
-                                    Label("手动记疫苗 / 驱虫", systemImage: "syringe")
-                                }
-                            }
-
-                            Section("就诊与观察") {
-                                Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .visit)
-                                } label: {
-                                    Label("记门诊就诊", systemImage: "cross.case")
-                                }
-                                Button {
-                                    visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .symptom)
-                                } label: {
-                                    Label("记症状观察", systemImage: "waveform.path.ecg")
-                                }
-                            }
-
-                            Section("分析与导出") {
-                                Button {
-                                    trendDashboardPetID = petID
-                                } label: {
-                                    Label("检验指标变化趋势图", systemImage: "chart.line.uptrend.xyaxis")
-                                }
-                                Button {
-                                    pdfExportPetID = petID
-                                } label: {
-                                    Label("一键生成 PDF 病历摘要", systemImage: "doc.text.fill")
-                                }
-                            }
-                        }
-                    } label: {
-                        Label("新增", systemImage: "plus")
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $scannerTarget) { target in
                 ReportScannerSheet(
                     feedingStore: feedingStore,
@@ -271,23 +204,121 @@ struct PetMedicalView: View {
     // MARK: - Empty State
 
     private var emptyPetsView: some View {
-        ContentUnavailableView {
-            Label("还没有添加宠物", systemImage: "cross.case.fill")
-        } description: {
-            Text("可直接拍照或导入 PDF 检测报告自动建档，也可以先手动添加宠物档案")
-        } actions: {
-            Button("扫报告自动建档") {
-                scannerTarget = ReportScannerTarget(autoStart: nil)
-            }
-            .buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+            medicalHeader(for: nil)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
 
-            Button("添加第一只宠物") {
-                directPetEditorTarget = .create
+            ContentUnavailableView {
+                Label("还没有添加宠物", systemImage: "cross.case.fill")
+            } description: {
+                Text("可直接拍照或导入 PDF 检测报告自动建档，也可以先手动添加宠物档案")
+            } actions: {
+                Button("扫报告自动建档") {
+                    scannerTarget = ReportScannerTarget(autoStart: nil)
+                }
+                .buttonStyle(AppPrimaryPillButtonStyle(tint: Self.cobaltBlue))
+
+                Button("添加第一只宠物") {
+                    directPetEditorTarget = .create
+                }
+                .buttonStyle(AppSecondaryPillButtonStyle(tint: Self.cobaltBlue))
             }
-            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.pageBackground)
+    }
+
+    // MARK: - Unified Compact Header
+
+    private var medicalHeaderStatus: (text: String?, color: Color, showDot: Bool) {
+        guard let pet = feedingStore.activePet else {
+            return (nil, AppTheme.neutralData, false)
+        }
+        let visitCount = medicalStore.visits(for: pet.id).count
+        let reportCount = medicalStore.reports(for: pet.id).count
+        if visitCount == 0 && reportCount == 0 {
+            return ("暂无记录", AppTheme.neutralData, true)
+        }
+        return ("\(visitCount) 诊 · \(reportCount) 单", AppTheme.medical, false)
+    }
+
+    /// 全站统一紧凑玻璃页头：左侧标题 + 就诊/报告计数胶囊，右侧扫报告、新增菜单与设置
+    private func medicalHeader(for pet: PetProfile?) -> some View {
+        let info = medicalHeaderStatus
+        let petID = pet?.id ?? feedingStore.activePet?.id
+        return AppPageHeader(
+            title: "宠物病史",
+            statusText: info.text,
+            statusColor: info.color,
+            showStatusDot: info.showDot
+        ) {
+            Button {
+                scannerTarget = ReportScannerTarget(petID: petID, autoStart: .documentCamera)
+            } label: {
+                AppHeaderIcon(systemName: "doc.viewfinder")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("扫报告")
+
+            if let petID {
+                AppHeaderToolDivider()
+
+                Menu {
+                    Section("用药 / 驱虫（支持扫药盒或手填）") {
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication, autoScanBox: .camera)
+                        } label: {
+                            Label("拍照扫药盒记用药", systemImage: "camera.fill")
+                        }
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .medication)
+                        } label: {
+                            Label("手动记用药（品牌/计量）", systemImage: "pills")
+                        }
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm, autoScanBox: .camera)
+                        } label: {
+                            Label("拍照扫驱虫/疫苗盒", systemImage: "viewfinder")
+                        }
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .vaccineDeworm)
+                        } label: {
+                            Label("手动记疫苗 / 驱虫", systemImage: "syringe")
+                        }
+                    }
+
+                    Section("就诊与观察") {
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .visit)
+                        } label: {
+                            Label("记门诊就诊", systemImage: "cross.case")
+                        }
+                        Button {
+                            visitEditorTarget = MedicalVisitEditorTarget(petID: petID, defaultEventType: .symptom)
+                        } label: {
+                            Label("记症状观察", systemImage: "waveform.path.ecg")
+                        }
+                    }
+
+                    Section("分析与导出") {
+                        Button {
+                            trendDashboardPetID = petID
+                        } label: {
+                            Label("检验指标变化趋势图", systemImage: "chart.line.uptrend.xyaxis")
+                        }
+                        Button {
+                            pdfExportPetID = petID
+                        } label: {
+                            Label("一键生成 PDF 病历摘要", systemImage: "doc.text.fill")
+                        }
+                    }
+                } label: {
+                    AppHeaderIcon(systemName: "plus")
+                }
+                .accessibilityLabel("新增")
+            }
+        }
     }
 
     // MARK: - Main Content
@@ -297,6 +328,7 @@ struct PetMedicalView: View {
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                medicalHeader(for: pet)
                 petSwitcherStrip(activePet: pet)
                 healthHeroCard(for: pet)
                 searchAndFilterSection
@@ -331,10 +363,10 @@ struct PetMedicalView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Text("\(pet.species.emoji) \(pet.name)")
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                             if reportCount > 0 || visitCount > 0 {
                                 Text("\(visitCount)诊·\(reportCount)单")
-                                    .font(.caption2.monospacedDigit())
+                                    .appFont(.caption2.monospacedDigit())
                                     .foregroundStyle(isSelected ? .primary : .secondary)
                             }
                         }
@@ -355,7 +387,7 @@ struct PetMedicalView: View {
                     directPetEditorTarget = .create
                 } label: {
                     Label("添加", systemImage: "plus")
-                        .font(.caption.weight(.medium))
+                        .appFont(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -401,7 +433,7 @@ struct PetMedicalView: View {
 
             heroActionsRow(pet: pet)
         }
-        .appCard()
+        .appCard(heroWash: AppTheme.medical)
     }
 
     private func heroIdentityRow(pet: PetProfile) -> some View {
@@ -409,15 +441,15 @@ struct PetMedicalView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("\(pet.species.emoji) \(pet.name)")
-                        .font(.headline)
+                        .appFont(.headline)
                     Text(petProfileMetaText(pet))
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 if !pet.breed.isEmpty {
                     Text(pet.breed)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -444,9 +476,9 @@ struct PetMedicalView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus.circle")
-                        .font(.caption2)
+                        .appFont(.caption2)
                     Text("未记录过敏史 / 慢性病，点此补充")
-                        .font(.caption2)
+                        .appFont(.caption2)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(.secondary)
@@ -474,9 +506,9 @@ struct PetMedicalView: View {
     private func riskTagCapsule(text: String, icon: String, color: Color) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 9, weight: .bold))
+                .appFont(.system(size: 9, weight: .bold))
             Text(text)
-                .font(.caption2.weight(.semibold))
+                .appFont(.caption2.weight(.semibold))
         }
         .foregroundStyle(color)
         .padding(.horizontal, 9)
@@ -496,10 +528,10 @@ struct PetMedicalView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 5) {
                     Image(systemName: "bell.badge.fill")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(soonCount > 0 ? Self.amberOrange : .secondary)
                     Text("此刻需要关注")
-                        .font(.caption2.weight(.bold))
+                        .appFont(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
                     Spacer()
                     if soonCount > 0 {
@@ -510,7 +542,7 @@ struct PetMedicalView: View {
                 if !activeMeds.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "pills.fill")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(AppTheme.medical)
                             .frame(width: 26, height: 26)
                             .background(
@@ -519,9 +551,9 @@ struct PetMedicalView: View {
                             )
                         VStack(alignment: .leading, spacing: 2) {
                             Text("正在用药 · \(activeMeds.count) 种")
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                             Text(activeMeds.map(\.displayNameWithBrand).joined(separator: "、"))
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
@@ -553,7 +585,7 @@ struct PetMedicalView: View {
 
         return HStack(spacing: 8) {
             Image(systemName: hasReminder ? "checkmark.circle.fill" : (isSoon ? "bell.badge.fill" : "calendar.badge.clock"))
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
                 .background(
@@ -562,16 +594,16 @@ struct PetMedicalView: View {
                 )
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .lineLimit(1)
                 Text("\(PetMedicalStore.formatShortDate(item.date)) · \(reminderRelativeDayText(days))")
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(isSoon ? Self.amberOrange : .secondary)
             }
             Spacer(minLength: 4)
             if hasReminder {
                 Text("已同步提醒")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(Self.mintGreen)
             } else if isSoon {
                 AppBadge(text: "待写入提醒", color: Self.amberOrange)
@@ -604,14 +636,14 @@ struct PetMedicalView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "star.fill")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(Self.amberOrange)
                 Text("我的关注指标")
-                    .font(.caption2.weight(.bold))
+                    .appFont(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                 if !snapshots.isEmpty {
                     Text("\(snapshots.count)")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .appFont(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -629,10 +661,10 @@ struct PetMedicalView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus.circle.fill")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(Self.cobaltBlue)
                         Text("添加本宠常驻关注指标（如 TT4、CREA、ALT 等）")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -695,14 +727,14 @@ struct PetMedicalView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 9, weight: .bold))
+                    .appFont(.system(size: 9, weight: .bold))
                     .foregroundStyle(Self.coralRed)
                 Text("近期异常关注指标")
-                    .font(.caption2.weight(.bold))
+                    .appFont(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text("\(entries.count) 项")
-                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .appFont(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
@@ -738,16 +770,16 @@ struct PetMedicalView: View {
         let color = entry.item.flag.color
         return HStack(spacing: 4) {
             Text(entry.item.shortKey)
-                .font(.caption2.weight(.bold))
+                .appFont(.caption2.weight(.bold))
             if spec.key != "unspecified" {
                 Text(spec.label)
-                    .font(.system(size: 9, weight: .medium))
+                    .appFont(.system(size: 9, weight: .medium))
                     .opacity(0.75)
             }
             Text(entry.item.valueText)
-                .font(.caption2.weight(.semibold).monospacedDigit())
+                .appFont(.caption2.weight(.semibold).monospacedDigit())
             Text(entry.item.flag == .low ? "↓" : "↑")
-                .font(.caption2.weight(.bold))
+                .appFont(.caption2.weight(.bold))
         }
         .foregroundStyle(color)
         .padding(.horizontal, 9)
@@ -840,29 +872,7 @@ struct PetMedicalView: View {
 
     private var searchAndFilterSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                TextField("搜索医院、诊断、指标(如 cCRP)、药物…", text: $searchText)
-                    .font(.subheadline)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: medicalSearchControlHeight)
-            .background(AppTheme.cardBackground, in: Capsule())
-            .overlay(
-                Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 1)
-            )
+            AppSearchBar(text: $searchText, placeholder: "搜索医院、诊断、指标(如 cCRP)、药物…")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -872,7 +882,7 @@ struct PetMedicalView: View {
                             filter = option
                         } label: {
                             Text(option.label)
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                                 .foregroundStyle(isSelected ? Self.cobaltBlue : .primary)
                                 .padding(.horizontal, 13)
                                 .frame(height: medicalSearchControlHeight)
@@ -907,19 +917,19 @@ struct PetMedicalView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Label(visit.eventType.label, systemImage: visit.eventType.systemImage)
-                            .font(.caption2.weight(.semibold))
+                            .appFont(.caption2.weight(.semibold))
                             .foregroundStyle(visit.eventType.color)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(AppTheme.soft(visit.eventType.color), in: Capsule())
 
                         Text(PetMedicalStore.formatDate(visit.visitDate))
-                            .font(.caption.weight(.medium).monospacedDigit())
+                            .appFont(.caption.weight(.medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
 
                     Text(visit.title)
-                        .font(.headline)
+                        .appFont(.headline)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if !visit.hospitalName.isEmpty || !cleanDoctor.isEmpty {
@@ -929,7 +939,7 @@ struct PetMedicalView: View {
                                 .joined(separator: " · "),
                             systemImage: "building.2"
                         )
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     }
@@ -942,7 +952,7 @@ struct PetMedicalView: View {
                         scannerTarget = ReportScannerTarget(petID: pet.id, visitID: visit.id, autoStart: nil)
                     } label: {
                         Image(systemName: "doc.badge.plus")
-                            .font(.footnote.weight(.semibold))
+                            .appFont(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: 30, height: 30)
                             .background(AppTheme.innerFill, in: Circle())
@@ -955,7 +965,7 @@ struct PetMedicalView: View {
                         visitEditorTarget = MedicalVisitEditorTarget(petID: pet.id, editingVisit: visit)
                     } label: {
                         Image(systemName: "pencil")
-                            .font(.footnote.weight(.semibold))
+                            .appFont(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: 30, height: 30)
                             .background(AppTheme.innerFill, in: Circle())
@@ -1012,7 +1022,7 @@ struct PetMedicalView: View {
                     )
                 } label: {
                     Label("查看药盒 / 扫描原图（\(otherAttachments.count) 张）", systemImage: "photo.on.rectangle")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 12)
                         .frame(height: 32)
@@ -1028,7 +1038,7 @@ struct PetMedicalView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Text("关联检测报告")
-                            .font(.caption.weight(.bold))
+                            .appFont(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
                         AppBadge(text: "\(attachedReports.count) 份", color: AppTheme.deviceBadge)
                     }
@@ -1059,7 +1069,7 @@ struct PetMedicalView: View {
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "pills.fill")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(AppTheme.medical)
                         .frame(width: 24, height: 24)
                         .background(
@@ -1068,11 +1078,11 @@ struct PetMedicalView: View {
                         )
                     VStack(alignment: .leading, spacing: 2) {
                         Text(med.displayNameWithBrand)
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .lineLimit(1)
                         if !med.summaryLine.isEmpty {
                             Text(med.summaryLine)
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
@@ -1100,18 +1110,18 @@ struct PetMedicalView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             Text("症状图片（\(attachments.count) 张）")
-                .font(.caption.weight(.bold))
+                .appFont(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
 
             if existingPairs.isEmpty {
                 let captionsSummary = attachments.map(\.caption).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("已记录 \(attachments.count) 张症状图片（原图未在当前设备）")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     if !captionsSummary.isEmpty {
                         Text("图片备注：\(captionsSummary.joined(separator: "；"))")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1141,7 +1151,7 @@ struct PetMedicalView: View {
 
                                     if !cleanCaption.isEmpty {
                                         Text(cleanCaption)
-                                            .font(.caption2)
+                                            .appFont(.caption2)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
@@ -1161,13 +1171,13 @@ struct PetMedicalView: View {
     private func detailSnippet(label: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text(label)
-                .font(.caption2.weight(.bold))
+                .appFont(.caption2.weight(.bold))
                 .foregroundStyle(.secondary)
                 .frame(width: 34)
                 .padding(.vertical, 3)
                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
             Text(text)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(.primary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1184,7 +1194,7 @@ struct PetMedicalView: View {
     ) -> some View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: icon)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
                 .background(
@@ -1202,17 +1212,17 @@ struct PetMedicalView: View {
         visitInfoStrip(tint: Self.mintGreen, icon: "syringe.fill") {
             VStack(alignment: .leading, spacing: 2) {
                 Text(prev.displayHeadline)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .lineLimit(2)
                 if !prev.detailMetaSummary.isEmpty {
                     Text(prev.detailMetaSummary)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 if let next = prev.nextDueDate {
                     Text("下次计划：\(PetMedicalStore.formatDate(next))")
-                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .appFont(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1220,7 +1230,7 @@ struct PetMedicalView: View {
             if prev.nextDueDate != nil {
                 if let listName = prev.linkedReminderListName {
                     Label("已提醒·\(listName)", systemImage: "checkmark.circle.fill")
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(Self.mintGreen)
                         .lineLimit(1)
                 } else {
@@ -1248,10 +1258,10 @@ struct PetMedicalView: View {
         visitInfoStrip(tint: Self.amberOrange, icon: "calendar.badge.clock") {
             VStack(alignment: .leading, spacing: 2) {
                 Text("复诊预约：\(PetMedicalStore.formatDate(followUpDate))")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .appFont(.caption.weight(.semibold).monospacedDigit())
                 if !visit.followUpNote.isEmpty {
                     Text(visit.followUpNote)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -1259,7 +1269,7 @@ struct PetMedicalView: View {
         } trailing: {
             if let listName = visit.followUpReminderListName {
                 Label("已提醒·\(listName)", systemImage: "checkmark.circle.fill")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(Self.mintGreen)
                     .lineLimit(1)
             } else {
@@ -1300,7 +1310,7 @@ struct PetMedicalView: View {
 
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: report.category.systemImage)
-                .font(.footnote.weight(.semibold))
+                .appFont(.footnote.weight(.semibold))
                 .foregroundStyle(report.category.color)
                 .frame(width: 32, height: 32)
                 .background(
@@ -1310,11 +1320,11 @@ struct PetMedicalView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(report.title)
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(previewText)
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -1324,7 +1334,7 @@ struct PetMedicalView: View {
             AppBadge(text: isAbnormal ? "异常" : "正常", color: statusColor)
 
             Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
+                .appFont(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
         .padding(10)
@@ -1383,17 +1393,17 @@ struct PetMedicalView: View {
 
         return VStack(spacing: 12) {
             Image(systemName: iconName)
-                .font(.title2.weight(.semibold))
+                .appFont(.title2.weight(.semibold))
                 .foregroundStyle(iconTint)
                 .frame(width: 60, height: 60)
                 .background(AppTheme.soft(iconTint, opacity: 0.12), in: Circle())
 
             VStack(spacing: 5) {
                 Text(titleText)
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .multilineTextAlignment(.center)
                 Text(descText)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1558,12 +1568,12 @@ extension PetMedicalView {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Text(snapshot.shortCode)
-                    .font(.caption.weight(.bold))
+                    .appFont(.caption.weight(.bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 if let spec = snapshot.specimenLabel, !spec.isEmpty {
                     Text(spec)
-                        .font(.system(size: 9, weight: .semibold))
+                        .appFont(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Color(hex: "#0EA5E9"))
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
@@ -1573,7 +1583,7 @@ extension PetMedicalView {
                 Spacer(minLength: 4)
                 if let flag = snapshot.flag {
                     Text(flag.shortBadge)
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(flag.color)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
@@ -1583,12 +1593,12 @@ extension PetMedicalView {
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(valText)
-                    .font(.title3.weight(.bold).monospacedDigit())
+                    .appFont(.title3.weight(.bold).monospacedDigit())
                     .foregroundStyle(hasValue ? (isAbnormal ? accent : .primary) : .secondary)
                     .lineLimit(1)
                 if hasValue && !snapshot.unit.isEmpty {
                     Text(snapshot.unit)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -1611,7 +1621,7 @@ extension PetMedicalView {
                         .lineLimit(1)
                 }
             }
-            .font(.caption2.monospacedDigit())
+            .appFont(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
@@ -1639,7 +1649,7 @@ private struct MedicalPrimaryPillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, expand ? 0 : 18)
             .frame(maxWidth: expand ? CGFloat.infinity : nil)
@@ -1658,13 +1668,13 @@ private struct MedicalActionPillLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: systemImage)
-                .font(.caption)
+                .appFont(.caption)
             Text(title)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .lineLimit(1)
             if trailingChevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
+                    .appFont(.system(size: 8, weight: .bold))
                     .opacity(0.55)
             }
         }
@@ -1683,7 +1693,7 @@ private struct MedicalIconPillLabel: View {
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .foregroundStyle(.primary)
             .frame(width: 48, height: medicalSearchControlHeight)
             .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Capsule())
@@ -1836,7 +1846,7 @@ struct TrackedIndicatorsManagerSheet: View {
                 Section("已关注指标（\(trackedSnapshots.count)）") {
                     if trackedSnapshots.isEmpty {
                         Text("暂未关注任何指标，可在下方一键添加")
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(trackedSnapshots) { snapshot in
@@ -1844,10 +1854,10 @@ struct TrackedIndicatorsManagerSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(snapshot.displayTitle)
-                                            .font(.subheadline.weight(.medium))
+                                            .appFont(.subheadline.weight(.medium))
                                         if let spec = snapshot.specimenLabel, !spec.isEmpty {
                                             Text(spec)
-                                                .font(.caption2.weight(.semibold))
+                                                .appFont(.caption2.weight(.semibold))
                                                 .foregroundStyle(Color(hex: "#0EA5E9"))
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 1)
@@ -1859,11 +1869,11 @@ struct TrackedIndicatorsManagerSheet: View {
                                         let datePart = snapshot.latestDate.map { " · \(PetMedicalStore.formatShortDate($0))" } ?? ""
                                         let valColor: Color = (snapshot.flag?.isAbnormal == true ? snapshot.flag?.color : nil) ?? .secondary
                                         Text("最新：\(val)\(unitPart)\(datePart)")
-                                            .font(.caption.monospacedDigit())
+                                            .appFont(.caption.monospacedDigit())
                                             .foregroundStyle(valColor)
                                     } else {
                                         Text("尚无化验数据，后续扫入报告后自动同步")
-                                            .font(.caption)
+                                            .appFont(.caption)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
@@ -1913,10 +1923,10 @@ struct TrackedIndicatorsManagerSheet: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 6) {
                                             Text(option.displayTitle)
-                                                .font(.subheadline)
+                                                .appFont(.subheadline)
                                                 .foregroundStyle(.primary)
                                             Text(option.specimenLabel)
-                                                .font(.caption2.weight(.semibold))
+                                                .appFont(.caption2.weight(.semibold))
                                                 .foregroundStyle(Color(hex: "#0EA5E9"))
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 1)
@@ -1930,7 +1940,7 @@ struct TrackedIndicatorsManagerSheet: View {
                                             Text("· \(option.recordCount) 次记录")
                                                 .foregroundStyle(.secondary)
                                         }
-                                        .font(.caption.monospacedDigit())
+                                        .appFont(.caption.monospacedDigit())
                                     }
                                     Spacer()
                                     Image(systemName: tracked ? "star.fill" : "star")
@@ -1952,10 +1962,10 @@ struct TrackedIndicatorsManagerSheet: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(preset.title)
-                                        .font(.subheadline)
+                                        .appFont(.subheadline)
                                         .foregroundStyle(.primary)
                                     Text(preset.shortCode)
-                                        .font(.caption.monospaced())
+                                        .appFont(.caption.monospaced())
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()

@@ -1,14 +1,18 @@
 import SwiftUI
 
-/// 底部导航第 6 个页签「设置」：收纳备份、导出、恢复、小组件外观与设备 / 模型配置入口。
+/// 「设置」页：收纳备份、导出、恢复、小组件外观与设备 / 模型配置入口（方案 A：由各页签顶栏右上角 ⚙️ 唤起）。
 /// 分组顺序：数据与备份（完整备份 → 单模块 / 报告）→ 通用与小组件 → 遛狗与定位 → 模型与云端。
 struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
     @ObservedObject var voiceMemoStore: VoiceMemoStore
     @ObservedObject var walkImporter: HealthWorkoutImporter
     @ObservedObject var walkTracking: WalkTrackingManager
+    var showsDoneButton: Bool = false
     @ObservedObject private var visionSettings = FoodVisionSettingsStore.shared
+    @ObservedObject private var fontStore = FontSizeStore.shared
 
     @State private var showingGlobalExport = false
     @State private var showingGlobalImport = false
@@ -19,6 +23,7 @@ struct SettingsView: View {
     @State private var showingModelSettings = false
     @State private var showingWalkProbe = false
     @State private var showingWatchSettings = false
+    @State private var showingFontSize = false
     @State private var locationDiagnosticsEnabled = WalkLocationDiagnostics.isEnabled
     @State private var dismissedUnreadableNotices = false
 
@@ -123,6 +128,15 @@ struct SettingsView: View {
 
                 Section {
                     rowButton(
+                        "textformat.size",
+                        tint: AppTheme.brand,
+                        title: "字体大小",
+                        subtitle: "滑块与自定义 pt，全局生效",
+                        status: fontStore.displayText
+                    ) {
+                        showingFontSize = true
+                    }
+                    rowButton(
                         "photo.on.rectangle.angled",
                         tint: AppTheme.brand,
                         title: "小组件透明背景",
@@ -149,7 +163,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         SettingsIconTile(icon: "location.fill", tint: AppTheme.deviceBadge)
                         Text("手机定位")
-                            .font(.body)
+                            .appFont(.body)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         SettingsStatusText(text: walkTrackingDiagnostic, color: walkTrackingTint)
@@ -161,9 +175,9 @@ struct SettingsView: View {
                         SettingsIconTile(icon: "waveform.path.ecg", tint: AppTheme.deviceBadge)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("遛狗定位诊断")
-                                .font(.body)
+                                .appFont(.body)
                             Text("记录原始定位样本，排查定位不准")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -232,8 +246,21 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .contentMargins(.bottom, AppTheme.tabBarClearance, for: .scrollContent)
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.pageBackground)
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(showsDoneButton ? .inline : .large)
+            .toolbar {
+                if showsDoneButton {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") {
+                            dismiss()
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showingGlobalExport) {
             GlobalDataExportSheet(
@@ -260,6 +287,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showingSlicePicker) {
             SlicePickerView()
+        }
+        .sheet(isPresented: $showingFontSize) {
+            FontSizeSettingsView()
         }
         .sheet(isPresented: $showingModelSettings) {
             FoodVisionSettingsSheet()

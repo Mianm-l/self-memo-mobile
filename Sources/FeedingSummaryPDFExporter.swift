@@ -2102,7 +2102,7 @@ struct FeedingReportExportSheet: View {
                 } else {
                     Toggle("跳过所选区间内无记录的宠物", isOn: $options.skipEmptyPetsInBatch)
                     Text("将分别为每只宠物生成各自独立的 A4 PDF 文件，方便分宠发送或归档。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             } header: {
@@ -2122,7 +2122,7 @@ struct FeedingReportExportSheet: View {
                         Text("包含区间")
                         Spacer()
                         Text(allTimeBoundsSummary)
-                            .font(.caption.monospacedDigit())
+                            .appFont(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 } else {
@@ -2203,18 +2203,18 @@ struct FeedingReportExportSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("共 \(output.pageCount) 页 · A4 喂食报告", systemImage: "doc.richtext")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(AppTheme.brand)
                         Spacer()
                         if !singleFormattedFileSize.isEmpty {
                             Text(singleFormattedFileSize)
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
 
                     Text("\(pet.species.emoji) \(pet.name)：\(output.dayCount) 天有记录 · \(output.entryCount) 笔 · 累计 \(Int(output.totalKcal.rounded())) kcal")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(output.entryCount == 0 ? AppTheme.warning : Color.secondary)
 
                     PDFKitRepresentableView(url: shareURL)
@@ -2227,7 +2227,7 @@ struct FeedingReportExportSheet: View {
                         )
 
                     Text("可上下滑动预览各页，或点击下方「全屏预览」双指缩放细节")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 2)
@@ -2258,7 +2258,7 @@ struct FeedingReportExportSheet: View {
         Section {
             if batchBundles.isEmpty {
                 Label("所选时间范围内，全部宠物均暂无喂食记录。", systemImage: "tray")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(batchBundles) { bundle in
@@ -2269,20 +2269,20 @@ struct FeedingReportExportSheet: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text("\(bundle.pet.species.emoji) \(bundle.pet.name)")
-                                        .font(.subheadline.weight(.semibold))
+                                        .appFont(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
                                     Text("\(bundle.pageCount) 页 · \(bundle.formattedFileSize)")
-                                        .font(.caption2.monospacedDigit())
+                                        .appFont(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 1.5)
                                         .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                                 }
                                 Text("\(bundle.dayCount) 天 · \(bundle.entryCount) 笔 · 累计 \(Int(bundle.totalKcal.rounded())) kcal")
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                 Text("\(bundle.fileBaseName).pdf")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.tertiary)
                                     .lineLimit(1)
                             }
@@ -2293,7 +2293,7 @@ struct FeedingReportExportSheet: View {
 
                         ShareLink(item: bundle.shareURL) {
                             Image(systemName: "square.and.arrow.up")
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                                 .padding(6)
                         }
                         .buttonStyle(.borderless)
@@ -2304,7 +2304,7 @@ struct FeedingReportExportSheet: View {
                 if !skippedBatchPets.isEmpty {
                     let names = skippedBatchPets.map { "\($0.species.emoji)\($0.name)" }.joined(separator: "、")
                     Text("已跳过无记录宠物：\(names)")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
 

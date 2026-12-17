@@ -646,7 +646,7 @@ struct GlobalDataExportSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("包含语音原始音频")
                             Text("关闭可显著减小体积，仅导出转写文本")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -654,7 +654,7 @@ struct GlobalDataExportSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("包含病史图片与 PDF 附件")
                             Text("症状图、药盒图、报告原文件（\(estimatedAttachmentText)）")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -684,21 +684,21 @@ struct GlobalDataExportSheet: View {
                         HStack(spacing: 8) {
                             ProgressView()
                             Text("正在汇总各模块并压缩，语音与附件较多时需要几十秒…")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } else if let result {
                         HStack {
                             Label("已生成", systemImage: "checkmark.circle.fill")
-                                .font(.footnote.weight(.semibold))
+                                .appFont(.footnote.weight(.semibold))
                                 .foregroundStyle(AppTheme.success)
                             Spacer()
                             Text(result.sizeDescription)
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         Text("包含：\(result.totalItemsDescription)")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -727,7 +727,7 @@ struct GlobalDataExportSheet: View {
                         }
                     } else {
                         Text("先在第二步打包，完成后可保存到「文件」或直接发送。")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 } header: {
@@ -772,19 +772,19 @@ struct GlobalDataExportSheet: View {
     private func moduleRow(icon: String, tint: Color, title: String, detail: String, files: String) -> some View {
         HStack(alignment: .top, spacing: 11) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
+                .appFont(.system(size: 15, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
                 .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                 Text(detail)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Text(files)
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)

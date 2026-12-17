@@ -1,39 +1,45 @@
 # 设计 Token 与视觉规范
 
-> 落地文件：`Sources/AppTheme.swift`（App 与 MemoWidget 共用，已在 `project.yml` 的 MemoWidget sources 里登记）。
+> 落地文件：`Sources/AppTheme.swift`（App 与 MemoWidget 共用，已在 `project.yml` 的 MemoWidget sources 里登记）、`Sources/AppChrome.swift`（统一页头 / 搜索框）、`Sources/AppFont.swift`（可缩放字体）。
 > 首屏样板：`Sources/PetFeedingView.swift`（宠物进食主页）与 `Sources/PetWeightCard.swift`。
+> 2026-12-17 UI 2.0（方案 A）起：底部改系统原生 `TabView`，`tabBarClearance` 由 84pt 降为 16pt（系统自动下发安全区）；语义色、表面色改为深浅自适应；第 4–10 节中历史「84pt / 大标题」描述仅代表当时改版，实际均走 `.appTabBarBottomInset()` 与 `AppPageHeader`。
 
 ## 1. 语义色 Token
 
-| Token | 色值 | 用途 |
+| Token | 浅色 / 深色 | 用途 |
 |---|---|---|
-| `AppTheme.brand` | `#2563EB` 克制钴蓝 | 主按钮、选中态、当前进度环/活跃指示；**不再**表示「未达标 / 差值」 |
-| `AppTheme.success` | `#10B981` 薄荷绿 | 达标、完成勾选、正常状态、已同步 |
-| `AppTheme.warning` | `#F59E0B` 暖琥珀 | 超热量 / 超时 / 需确认 / 旧营养数据提示 |
-| `AppTheme.danger` | `#EF4444` 珊瑚红 | 删除、停止记录、高危异常 |
-| `AppTheme.medical` | `#8B5CF6` 柔和紫 | 医疗 / 用药 |
-| `AppTheme.deviceBadge` | `#64748B` 冷灰 | 手表 / 手机 / 补录等来源徽标，与琥珀警示区分 |
+| `AppTheme.brand` | `#2563EB` / `#4F8EFF` 克制钴蓝 | 主按钮、选中态、当前进度环/活跃指示；**不再**表示「未达标 / 差值」 |
+| `AppTheme.success` | `#10B981` / `#34D399` 薄荷绿 | 达标、完成勾选、正常状态、已同步 |
+| `AppTheme.warning` | `#F59E0B` / `#FBBF24` 暖琥珀 | 超热量 / 超时 / 需确认 / 旧营养数据提示 |
+| `AppTheme.danger` | `#EF4444` / `#F87171` 珊瑚红 | 删除、停止记录、高危异常 |
+| `AppTheme.medical` | `#7C3AED` / `#A78BFA` 医疗紫 | 医疗 / 用药 / 病史页状态胶囊 |
+| `AppTheme.walkTeal` | `#0D9488` / `#2DD4BF` 户外青 | 遛狗户外 / 低速段 |
+| `AppTheme.deviceBadge` | `#64748B` / `#94A3B8` 冷灰 | 手表 / 手机 / 补录等来源徽标，与琥珀警示区分 |
 | `AppTheme.neutralData` | `systemGray2` | 未达标 / 中性数据（状态圆点、趋势柱） |
 
-色底统一用 `AppTheme.soft(color, opacity:)`（默认 14%）。
+色底统一用 `AppTheme.soft(color, opacity:)`（默认 14%）。语义色经 `adaptiveColor(light:dark:)` 按 `UIColor` trait 自动切换深浅色。
 
 ## 2. 表面、圆角与间距
 
 | Token | 值 | 说明 |
 |---|---|---|
-| `pageBackground` / `cardBackground` / `innerFill` | 系统语义色 | 页面分组底 / 卡片浮层 / 内嵌填充 |
+| `pageBackground` / `cardBackground` / `innerFill` | `#F4F5F8`→`#FFFFFF`→`#F0F2F7`（浅）/ `#0B0E14`→`#141923`→`#1C2331`（深） | 矿石白 / 曜石三层表面：页面画布 / 卡片浮层 / 内嵌填充 |
+| `cardBorder` / `cardShadow` | 浅：深蓝 6% / 4%；深：白 8% / 黑 32% | 卡片 0.5pt 细描边 + 微投影 |
 | `cardRadius` | 20pt | 大卡片：Hero 卡、主功能卡、餐次/汇总大卡 |
 | `innerRadius` | 14pt | 内嵌块 / 子卡 / 提示条 |
 | 胶囊 / 徽标 / 按钮 | `Capsule()` | 不再混用 14 / 12 / 11 / 10 多套圆角（10pt 仅保留给小控件） |
 | `cardPadding` / `innerPadding` / `sectionSpacing` | 16 / 12 / 14 | 卡片内边距 / 内嵌内边距 / 区块间距 |
-| `tabBarClearance` | 84pt | 所有 `NavigationStack` 压栈二级页滚动内容底部预留（`.appTabBarBottomInset()`） |
+| `tabBarClearance` | 16pt | 滚动内容底部呼吸留白（`.appTabBarBottomInset()`）；底部安全区由系统原生 TabView 自动下发 |
 
 ## 3. 控件
 
-- `.appCard()`：大卡片容器（20pt 连续圆角 + 16pt 内边距 + 卡片底色）。
+- `.appCard(padding:heroWash:)`：大卡片容器（20pt 连续圆角 + 16pt 内边距 + 卡片底色 + 0.5pt 细描边 + 微投影；`heroWash` 在顶部叠一层 6.5% 语义色光晕，用于各页 Hero 卡）。
 - `.appInnerCard(padding:fill:)`：内嵌块容器（14pt 连续圆角 + 12pt 内边距）。
 - `AppBadge(text:color:font:)`：胶囊徽标（语义色 14% 底 + 语义色文字）。
-- `AppTintedCapsuleButtonStyle(tint:)`：胶囊次按钮（浅底 + 语义色文字）。
+- 三层级胶囊按钮（全站唯一标准）：`AppPrimaryPillButtonStyle(tint:compact:)` 实心渐变主按钮（白字 + 同色柔影）/ `AppSecondaryPillButtonStyle(tint:compact:)` 语义色浅底次按钮（12% 底 + 24% 描边）/ `AppGhostPillButtonStyle(compact:)` 灰底幽灵按钮；`AppTintedCapsuleButtonStyle(tint:)` 保留给行内小胶囊。
+- `AppPageHeader`（`Sources/AppChrome.swift`）：全站统一紧凑玻璃页头 = 26pt 粗体标题 + 可选状态胶囊 `AppHeaderStatusPill` + 右侧玻璃工具胶囊（`AppHeaderIcon` 页内工具 + `AppHeaderToolDivider` + ⚙️ 设置按钮，`appGlassCapsule()` 在 iOS 26+ 用 `.glassEffect`，旧系统降级 `.ultraThinMaterial`）。⚙️ 通过环境值 `\.openAppSettings` 唤起设置 sheet，`\.hasSettingsAlert` 控制红点。
+- `AppSearchBar(text:placeholder:)`：36pt 胶囊搜索框（病史 & 语音备忘共用）。
+- 文字统一用 `.appFont(...)`（`Sources/AppFont.swift`），按根视图注入的 `\.appFontScale`（`FontSizeStore.scale`，默认 1.0）缩放。
 - 每块区域最多 1 个主按钮（填充）+ 1 个次按钮（轻描边/浅底），其余动作收进 `⋯` 菜单。
 
 ## 4. 宠物进食主页重设计
@@ -129,3 +135,20 @@
   - 时间轴：对话气泡卡 20pt 圆角 + 16 内边距（与另两标签外卡一致），当前播放句薄荷绿描边 + 5% 浅底；头部标星 28pt 热区 + 试听胶囊；底部「原始 dBFS · 置信度」+ 冷灰浅底「编辑」胶囊 + 钴蓝浅底「高敏重转」胶囊；长按菜单含标星 / 试听 / 编辑换人 / 纠正错词 / 高敏重转 / 复制。
 - **拾音台**：计时 Hero 卡 = 状态胶囊 + 薄荷绿「熄屏 / 切微信不断录」徽标 + 58pt 圆角等宽大计时 + 输入名 / 已标 N 处重点 + 重点时间点星标胶囊行；监听卡（双电平条 + 拾音模式 / 灵敏度分段）；实时草稿卡；底部常驻控制条统一 48pt 高胶囊（标重点琥珀浅底 / 暂停继续冷灰浅底 / 结束整理珊瑚红填充）。
 - **设置弹窗**：Form 按「核心引擎 / 模型 → 拾音与识别 → 词典与热词 → 系统与权限」四组；Toggle 与 Picker 统一 `.tint(brand)`；云端共用配置卡内嵌 14pt 圆角 + 状态胶囊；热词表与错词替换合并进「词典与热词」分组，各自带小标题与空态说明。
+
+
+## 11. UI 2.0 整体改版（方案 A · 2026-12-17）
+
+设计稿：`.zcode/design/overall-ui-redesign.html`（方案 A · 5 页签舒展栏 + 顶栏「设置」）。落地文件：`Sources/MouseMemoApp.swift`、`Sources/AppChrome.swift`、`Sources/AppTheme.swift`、`Sources/SettingsView.swift` 与 5 个页签根视图。
+
+- **底部导航**：改回系统原生 `TabView`，只保留 5 个高频页签，标签 2 字：待办 / 进食 / 遛狗 / 病史 / 语音；iOS 26+ 自动呈 Liquid Glass 悬浮胶囊并自动下发底部安全区，删除自绘 `AppTabBar` 与键盘隐藏逻辑。
+- **设置**：不再占页签；`SettingsView` 增加 `showsDoneButton`，作为 sheet 从各页签顶栏 ⚙️ 弹出（内嵌 `NavigationStack`，inline 标题 + 右上「完成」），`openAppSettings` / `hasSettingsAlert` 环境值统一驱动。
+- **统一页头**：5 个页签根页全部隐藏系统导航栏，改用 `AppPageHeader`：
+  - 今日待办：标题 + 完成比/状态胶囊；工具 `+`、`⋯`（刷新 / 打开系统提醒事项）+ ⚙️。
+  - 宠物进食：标题 + 达标区间/百分比胶囊；工具 汇总、宠物列表、进食项目 + ⚙️。
+  - 遛狗：标题 + 状态胶囊；工具 统计、更多菜单 + ⚙️。
+  - 宠物病史：标题 + 「N 诊 · M 单」医疗紫胶囊（无记录「暂无记录」）；工具 扫报告、`+` 菜单 + ⚙️。
+  - 语音备忘：标题 + 引擎状态胶囊（离线就绪 / 混合引擎就绪 / 引擎未就绪）；工具 导入外部音频（`.fileImporter`，UTType.audio）、语音设置 + ⚙️；`.searchable` 改为页头下方 `AppSearchBar`。
+- **空态统一**：无宠物空态页头仍保留（设置可达），按钮改 `AppPrimaryPillButtonStyle` / `AppSecondaryPillButtonStyle`。
+- **Hero 卡**：今日待办、宠物进食、遛狗、宠物病史、语音备忘主卡统一 `.appCard(heroWash:)` 顶部语义光晕；遛狗结束记录按钮改 `AppPrimaryPillButtonStyle(tint: coralRed)`。
+- **字体大小**：设置页新增「通用与小组件 → 字体大小」，全部文字经 `AppFont` / `.appFont()` 全局缩放（见 `docs/UI现状说明.md` §7）。

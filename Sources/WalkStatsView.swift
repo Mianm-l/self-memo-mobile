@@ -236,16 +236,16 @@ struct WalkStatsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(period == .week ? "近 7 天" : "近 30 天")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 if let change = changeText(currentSummary.totalDistanceM, previousSummary.totalDistanceM) {
                     Text("距离比上期 \(change)")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(currentSummary.totalDistanceM >= previousSummary.totalDistanceM ? Self.mintGreen : Self.amberOrange)
                 }
             }
             Text("合计 \(WalkActivityAnalyzer.distanceText(currentSummary.totalDistanceM)) · \(currentSummary.sessionCount) 次 · \(WalkFormat.duration(currentSummary.totalDuration))")
-                .font(.title3.weight(.semibold))
+                .appFont(.title3.weight(.semibold))
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 gridTile("次数", "\(currentSummary.sessionCount)")
                 gridTile("总时长", WalkFormat.duration(currentSummary.totalDuration))
@@ -255,7 +255,7 @@ struct WalkStatsView: View {
                 gridTile("峰值速度", currentSummary.peakSpeedMps > 0 ? String(format: "%.2f m/s", currentSummary.peakSpeedMps) : "—")
             }
             Text("只有手表和手机的记录计入中高强度和停留占比；补录的没有速度分区。没记录的日子不计次数和距离，标了「没遛」的按 0 计入日均。")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }
         .appCard()
@@ -264,11 +264,10 @@ struct WalkStatsView: View {
     private func gridTile(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
+                .appFont(.body.weight(.semibold).monospacedDigit())
         }
     }
 
@@ -285,9 +284,9 @@ struct WalkStatsView: View {
             session.speedHistogram.isEmpty ? nil : peakSpeedMps(session.speedHistogram)
         }.max() ?? 0
         return VStack(alignment: .leading, spacing: 12) {
-            Text("今天").font(.subheadline.weight(.bold))
+            Text("今天").appFont(.subheadline.weight(.bold))
             Text(sessions.isEmpty ? "还没有记录" : "合计 \(WalkActivityAnalyzer.distanceText(distance)) · \(sessions.count) 次 · \(WalkFormat.duration(duration))")
-                .font(.title3.weight(.semibold))
+                .appFont(.title3.weight(.semibold))
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 12) {
                 gridTile("总距离", WalkActivityAnalyzer.distanceText(distance))
                 gridTile("总时长", WalkFormat.duration(duration))
@@ -306,17 +305,17 @@ struct WalkStatsView: View {
                     coefficientStd: calorieFactors.coefficientStd
                 ) {
                     Text("\(subjectLabel) ≈ \(WalkEnergyBalance.walkKcalText(range: range)) · 粗估，不计入热量环")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 } else {
                     Text("补上体重后可估算消耗")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.tertiary)
                 }
             }
             if today?.status == .restDay {
                 Text("已标记这天没遛")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -333,7 +332,7 @@ struct WalkStatsView: View {
         let weekColumns = period == .month ? monthlyWeekBars(maxHeight: maxHeight) : nil
         return VStack(alignment: .leading, spacing: 10) {
             Text(period == .week ? "每日距离" : "每周距离")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             if period == .week {
                 HStack(alignment: .bottom, spacing: 6) {
                     ForEach(days, id: \.dayKey) { day in
@@ -347,9 +346,9 @@ struct WalkStatsView: View {
             if let baselineMedian, baselineMedian > 0 {
                 HStack(spacing: 4) {
                     Image(systemName: "line.diagonal")
-                        .font(.caption2)
+                        .appFont(.caption2)
                     Text("基线中位数 \(WalkActivityAnalyzer.distanceText(baselineMedian))（此前 4 周）")
-                        .font(.caption2)
+                        .appFont(.caption2)
                 }
                 .foregroundStyle(.secondary)
             }
@@ -366,7 +365,7 @@ struct WalkStatsView: View {
                     .frame(height: 16)
                     .overlay {
                         Text("没遛")
-                            .font(.system(size: 9))
+                            .appFont(.system(size: 9))
                             .foregroundStyle(.secondary)
                     }
             } else if day.distanceM > 0 {
@@ -375,7 +374,7 @@ struct WalkStatsView: View {
                     .frame(height: max(6, maxHeight * day.distanceM / maxDistance))
             }
             Text(PetFeedingStore.shortDayLabel(for: PetFeedingStore.date(fromDayKey: day.dayKey) ?? Date()))
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -413,11 +412,11 @@ struct WalkStatsView: View {
                                 .frame(height: max(6, maxHeight * week.distance / maxDistance))
                         } else {
                             Text("进行中")
-                                .font(.system(size: 9))
+                                .appFont(.system(size: 9))
                                 .foregroundStyle(.secondary)
                         }
                         Text(week.label)
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -426,7 +425,7 @@ struct WalkStatsView: View {
             .frame(height: maxHeight + 4)
             if let weeklyAverage {
                 Text("完整周平均 \(WalkActivityAnalyzer.distanceText(weeklyAverage))")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
@@ -454,10 +453,10 @@ struct WalkStatsView: View {
         }
         return VStack(alignment: .leading, spacing: 10) {
             Text("轨迹重叠")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             if projections.isEmpty {
                 Text("这段时期没有可画的路线。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 24)
@@ -486,15 +485,15 @@ struct WalkStatsView: View {
                 .frame(height: 240)
                 if let highlighted = sorted.first(where: { $0.session.id == highlightedRouteID }) {
                     Text("\(Self.noticeTime(highlighted.session.startedAt)) · \(WalkActivityAnalyzer.distanceText(highlighted.session.effectiveDistanceM)) · 点空白处取消")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     Button("查看这条记录") {
                         detailTarget = WalkHomeView.DetailTarget(id: highlighted.session.id)
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 } else {
                     Text("深浅按时间排，越近越深；点一条高亮，再点空白取消。只标最近一次的起点（绿）和终点（红）。")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -522,18 +521,18 @@ struct WalkStatsView: View {
         let colors: [WalkInsight.Level: Color] = [.blue: Self.cobaltBlue, .orange: Self.amberOrange, .red: Self.coralRed]
         return VStack(alignment: .leading, spacing: 10) {
             Text("提示")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             if insights.isEmpty {
                 Text("没有要提示的。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(insights) { insight in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(insight.title)
-                            .font(.caption.weight(.bold))
+                            .appFont(.caption.weight(.bold))
                         Text(insight.body)
-                            .font(.caption)
+                            .appFont(.caption)
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,10 +560,10 @@ struct WalkStatsView: View {
         let sessions = periodSessions.sorted { $0.startedAt > $1.startedAt }
         return VStack(alignment: .leading, spacing: 10) {
             Text("当日记录")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             if sessions.isEmpty {
                 Text("今天没有记录。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(sessions) { session in
@@ -590,7 +589,7 @@ struct WalkStatsView: View {
         let sessions = periodSessions.sorted { $0.startedAt > $1.startedAt }
         return VStack(alignment: .leading, spacing: 10) {
             Text("记录（\(sessions.count)）")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             ForEach(sessions) { session in
                 WalkSwipeableRow(
                     rowID: session.id,
@@ -614,11 +613,11 @@ struct WalkStatsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(WalkFormat.time(session.startedAt))
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                     AppBadge(text: session.source.label, color: AppTheme.deviceBadge)
                 }
                 Text("\(WalkFormat.duration(session.durationSeconds())) · \(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -627,7 +626,7 @@ struct WalkStatsView: View {
                 durationSeconds: session.durationSeconds()
             )
             Image(systemName: "chevron.right")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.tertiary)
         }
     }

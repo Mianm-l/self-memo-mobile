@@ -281,7 +281,7 @@ struct FeedingLogSheet: View {
                         }
                     } label: {
                         Text("\(pet.species.emoji) \(pet.name)")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(
@@ -310,7 +310,7 @@ struct FeedingLogSheet: View {
                             .fill(slot.color)
                             .frame(width: 7, height: 7)
                         Text(slot.label)
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -340,12 +340,12 @@ struct FeedingLogSheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(entry.foodName)
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                     .lineLimit(1)
                 FoodCategoryBadge(category: entry.category)
                 Spacer(minLength: 6)
                 Text("\(Int(editingNutrition.kcalPer100g.rounded())) kcal/100g")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
@@ -353,20 +353,20 @@ struct FeedingLogSheet: View {
             if diverges {
                 HStack(spacing: 6) {
                     Image(systemName: "clock.arrow.circlepath")
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                     Text(divergeText)
                         .lineLimit(2)
                     Spacer(minLength: 4)
                     if useCurrentNutrition {
                         Label("已重算", systemImage: "checkmark.circle.fill")
-                            .font(.caption2.weight(.bold))
+                            .appFont(.caption2.weight(.bold))
                             .foregroundStyle(AppTheme.success)
                     } else {
                         Button {
                             useCurrentNutrition = true
                         } label: {
                             Text("按当前值重算")
-                                .font(.caption2.weight(.bold))
+                                .appFont(.caption2.weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(AppTheme.brand.opacity(0.14), in: Capsule())
@@ -374,7 +374,7 @@ struct FeedingLogSheet: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(AppTheme.warning)
             }
         }
@@ -386,7 +386,7 @@ struct FeedingLogSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("单次识图食物信息（不入食物库）")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.success)
                 Spacer()
                 Menu {
@@ -407,7 +407,7 @@ struct FeedingLogSheet: View {
             }
 
             TextField("食物名称", text: $oneTimeFoodName)
-                .font(.subheadline.weight(.semibold))
+                .appFont(.subheadline.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
@@ -427,11 +427,11 @@ struct FeedingLogSheet: View {
     private func oneTimeNumberField(title: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
             TextField("0", text: text)
                 .keyboardType(.decimalPad)
-                .font(.caption.weight(.semibold).monospacedDigit())
+                .appFont(.caption.weight(.semibold).monospacedDigit())
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
@@ -445,7 +445,7 @@ struct FeedingLogSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("进食项目")
-                    .font(.caption.weight(.medium))
+                    .appFont(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Menu {
@@ -466,7 +466,7 @@ struct FeedingLogSheet: View {
                     }
                 } label: {
                     Text("+ 新项目")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                 }
             }
 
@@ -479,7 +479,7 @@ struct FeedingLogSheet: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(food.name)
-                                .font(.subheadline.weight(.bold))
+                                .appFont(.subheadline.weight(.bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
 
@@ -502,7 +502,7 @@ struct FeedingLogSheet: View {
                             }
 
                             Text("\(Int(nut.kcalPer100g.rounded())) kcal/100g · 蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g")
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -512,9 +512,9 @@ struct FeedingLogSheet: View {
                         HStack(spacing: 4) {
                             Text("切换")
                             Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                         }
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.brand)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -532,13 +532,13 @@ struct FeedingLogSheet: View {
             } else {
                 HStack {
                     Text("暂无进食项目，请先新建或拍照识别")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("拍照录入") {
                         newFoodTarget = .create(defaultSpecies: activePet?.species, defaultCategory: nil, autoScan: .camera)
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 }
                 .padding(14)
                 .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
@@ -548,7 +548,7 @@ struct FeedingLogSheet: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         Text("最近")
-                            .font(.caption2.weight(.medium))
+                            .appFont(.caption2.weight(.medium))
                             .foregroundStyle(.secondary)
                         ForEach(recentShortcutFoods) { item in
                             let isCurrent = item.id == selectedFood?.id
@@ -560,7 +560,7 @@ struct FeedingLogSheet: View {
                                         .fill(item.category.color)
                                         .frame(width: 6, height: 6)
                                     Text(item.name)
-                                        .font(.caption.weight(.medium))
+                                        .appFont(.caption.weight(.medium))
                                         .lineLimit(1)
                                 }
                                 .padding(.horizontal, 10)
@@ -581,17 +581,17 @@ struct FeedingLogSheet: View {
 
             HStack(spacing: 10) {
                 Image(systemName: "camera.viewfinder")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .foregroundStyle(AppTheme.success)
                     .frame(width: 32, height: 32)
                     .background(AppTheme.success.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("拍照识食 · 单次记入")
-                        .font(.caption.weight(.bold))
+                        .appFont(.caption.weight(.bold))
                         .foregroundStyle(.primary)
                     Text("识别类型、估克重算大卡，不加进「进食项目」")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
 
@@ -608,7 +608,7 @@ struct FeedingLogSheet: View {
                 .buttonStyle(.borderedProminent)
                 .tint(AppTheme.success)
                 .controlSize(.small)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
 
                 Button("选图") {
                     isKeyboardActive = false
@@ -620,7 +620,7 @@ struct FeedingLogSheet: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
             }
             .padding(12)
             .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
@@ -641,7 +641,7 @@ struct FeedingLogSheet: View {
                     adjustGrams(by: -5)
                 } label: {
                     Text("-5")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                         .frame(width: 40, height: 36)
                         .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -649,19 +649,19 @@ struct FeedingLogSheet: View {
 
                 TextField("0", text: $gramsText)
                     .keyboardType(.decimalPad)
-                    .font(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).monospacedDigit())
                     .multilineTextAlignment(.center)
                     .focused($isKeyboardActive)
 
                 Text("g")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
 
                 Button {
                     adjustGrams(by: 5)
                 } label: {
                     Text("+5")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                         .frame(width: 40, height: 36)
                         .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -672,7 +672,7 @@ struct FeedingLogSheet: View {
 
             HStack {
                 Text("快捷计量")
-                    .font(.caption.weight(.medium))
+                    .appFont(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
             }
@@ -685,7 +685,7 @@ struct FeedingLogSheet: View {
                             isKeyboardActive = false
                         } label: {
                             Text("补缺口 \(PetFeedingStore.formatGrams(fillGrams))g (差\(Int(remainingDeficitKcal.rounded()))kcal)")
-                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .appFont(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(AppTheme.brand)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
@@ -704,7 +704,7 @@ struct FeedingLogSheet: View {
                             isKeyboardActive = false
                         } label: {
                             Text("常用 \(label) (\(PetFeedingStore.formatGrams(food.servingGrams))g)")
-                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .appFont(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(AppTheme.success)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
@@ -726,7 +726,7 @@ struct FeedingLogSheet: View {
                         isKeyboardActive = false
                     } label: {
                         Text("\(Int(preset))g")
-                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .appFont(.caption.weight(.semibold).monospacedDigit())
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(
@@ -747,10 +747,10 @@ struct FeedingLogSheet: View {
     private var noteInputSection: some View {
         HStack {
             Text("备注")
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(.secondary)
             TextField("可选（如：拌温水、撕成丝）", text: $note)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .multilineTextAlignment(.trailing)
                 .focused($isKeyboardActive)
         }
@@ -767,10 +767,10 @@ struct FeedingLogSheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(petName.isEmpty ? "本次计算热量" : "本次计算热量 (\(petName))")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(m.kcal)) kcal")
-                    .font(.title3.weight(.bold).monospacedDigit())
+                    .appFont(.title3.weight(.bold).monospacedDigit())
                     .foregroundStyle(AppTheme.brand)
             }
             HStack {
@@ -778,7 +778,7 @@ struct FeedingLogSheet: View {
                 Spacer()
                 Text("\(Int(m.kcalPer100g.rounded()))/100g")
             }
-            .font(.caption.monospacedDigit())
+            .appFont(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
 
             if targetKcal > 0 {
@@ -811,7 +811,7 @@ struct FeedingLogSheet: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(statusColor)
                 }
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
             }
         }
         .padding(14)
@@ -849,7 +849,7 @@ struct FeedingLogSheet: View {
                 commitAction()
             } label: {
                 Text("记入 \(petName) 的\(mealSlot.label)（\(kcalInt) kcal）")
-                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .appFont(.subheadline.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -1133,9 +1133,9 @@ struct FoodPickerFloatingSheet: View {
             HStack(spacing: 4) {
                 Text(isRecommended ? (pet?.species.emoji ?? "🐾") : "🐾")
                 Text(isRecommended ? "\(pet?.species.shortLabel ?? "")用" : "全部")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .appFont(.system(size: 9, weight: .bold))
             }
             .foregroundStyle(isRecommended ? AppTheme.brand : .secondary)
             .padding(.horizontal, 10)
@@ -1191,14 +1191,14 @@ struct FoodPickerFloatingSheet: View {
                     .frame(width: 8, height: 8)
             } else {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             Text(title)
-                .font(.caption.weight(.bold))
+                .appFont(.caption.weight(.bold))
                 .foregroundStyle(color ?? .secondary)
             Text("(\(count))")
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Spacer()
         }
@@ -1216,7 +1216,7 @@ struct FoodPickerFloatingSheet: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(food.name)
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
@@ -1246,7 +1246,7 @@ struct FoodPickerFloatingSheet: View {
                             Text("· \(food.servingLabel.isEmpty ? "1份" : food.servingLabel) \(PetFeedingStore.formatGrams(food.servingGrams))g")
                         }
                     }
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
@@ -1255,7 +1255,7 @@ struct FoodPickerFloatingSheet: View {
 
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.title3)
+                        .appFont(.title3)
                         .foregroundStyle(AppTheme.brand)
                 }
             }

@@ -300,7 +300,7 @@ struct FoodPhotoQuickLogSheet: View {
                         selectedPetID = pet.id
                     } label: {
                         Text("\(pet.species.emoji) \(pet.name)")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(
@@ -329,7 +329,7 @@ struct FoodPhotoQuickLogSheet: View {
                             .fill(slot.color)
                             .frame(width: 7, height: 7)
                         Text(slot.label)
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -357,7 +357,7 @@ struct FoodPhotoQuickLogSheet: View {
                         .fill(visionStore.isConfiguredAndEnabled ? Self.mintGreen : Self.cobaltBlue)
                         .frame(width: 7, height: 7)
                     Text(visionStore.statusSummaryText)
-                        .font(.caption.weight(.medium))
+                        .appFont(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -367,7 +367,7 @@ struct FoodPhotoQuickLogSheet: View {
                 Button(visionStore.hasAPIKey ? "模型设置" : "配置大模型 →") {
                     showingVisionSettings = true
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(Self.cobaltBlue)
             }
 
@@ -413,7 +413,7 @@ struct FoodPhotoQuickLogSheet: View {
 
                         HStack(spacing: 6) {
                             TextField("补充提示（如：半块鸡胸、碗12cm）", text: $userHint)
-                                .font(.caption)
+                                .appFont(.caption)
                                 .textFieldStyle(.roundedBorder)
                                 .focused($isKeyboardActive)
 
@@ -423,7 +423,7 @@ struct FoodPhotoQuickLogSheet: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .disabled(isRecognizing)
                         }
                     }
@@ -435,7 +435,7 @@ struct FoodPhotoQuickLogSheet: View {
                             launchCamera()
                         } label: {
                             Label("拍照识食", systemImage: "camera.fill")
-                                .font(.subheadline.weight(.semibold))
+                                .appFont(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 4)
                         }
@@ -446,7 +446,7 @@ struct FoodPhotoQuickLogSheet: View {
                             showingPhotoPicker = true
                         } label: {
                             Label("相册选图", systemImage: "photo.on.rectangle")
-                                .font(.subheadline.weight(.semibold))
+                                .appFont(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 4)
                         }
@@ -455,14 +455,14 @@ struct FoodPhotoQuickLogSheet: View {
                     }
 
                     Text("拍下食物（可连同电子秤或包装一起拍），自动识别品类、估算克重并计算大卡；仅本次单次记入，不加进「进食项目」库。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
 
                     if draftItems.isEmpty {
                         Button("不拍照，直接手动录一条单次食物") {
                             draftItems = [EditableRecognizedDraft()]
                         }
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(Self.cobaltBlue)
                     }
                 }
@@ -470,7 +470,7 @@ struct FoodPhotoQuickLogSheet: View {
 
             if let cameraMessage {
                 Label(cameraMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(Self.amberOrange)
             }
         }
@@ -485,9 +485,9 @@ struct FoodPhotoQuickLogSheet: View {
             ProgressView()
             VStack(alignment: .leading, spacing: 2) {
                 Text(visionStore.isConfiguredAndEnabled ? "正在调用视觉大模型识别食物与估重…" : "正在本地离线识别食物与秤面克重…")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                 Text("完成后可直接微调克重、热量或拆分多份食物")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -501,15 +501,15 @@ struct FoodPhotoQuickLogSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: result.engine.isOnline ? "sparkles" : "iphone")
-                    .font(.caption.weight(.bold))
+                    .appFont(.caption.weight(.bold))
                     .foregroundStyle(result.engine.isOnline ? Self.mintGreen : Self.cobaltBlue)
                 Text(result.engine.badgeTitle)
-                    .font(.caption.weight(.bold))
+                    .appFont(.caption.weight(.bold))
                     .foregroundStyle(result.engine.isOnline ? Self.mintGreen : Self.cobaltBlue)
 
                 if let scale = result.detectedScaleGrams {
                     Text("读取克重 \(PetFeedingStore.formatGrams(scale))g")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .appFont(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Self.mintGreen)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -522,34 +522,34 @@ struct FoodPhotoQuickLogSheet: View {
                     Button("识别文字") {
                         showingRawOCRText = true
                     }
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                 }
             }
 
             Text(result.summaryText)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
 
             if let fallback = result.fallbackReason {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "wifi.exclamationmark")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Self.amberOrange)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("在线识图失败，已自动降级纯本地识别：\(fallback)")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         HStack(spacing: 12) {
                             if let image = capturedImage {
                                 Button("重试在线") {
                                     Task { await runRecognition(on: image, preferOnline: true) }
                                 }
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                             }
                             Button("检查模型设置") {
                                 showingVisionSettings = true
                             }
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                         }
                     }
                 }
@@ -559,13 +559,13 @@ struct FoodPhotoQuickLogSheet: View {
             } else if !result.engine.isOnline && !visionStore.isConfiguredAndEnabled {
                 HStack {
                     Text("需要看图直接估重或拆分多菜？可配置视觉大模型 API")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("去配置") {
                         showingVisionSettings = true
                     }
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(Self.cobaltBlue)
                 }
             }
@@ -575,7 +575,7 @@ struct FoodPhotoQuickLogSheet: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                     Text(warning)
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(.red)
                 }
                 .padding(10)
@@ -593,7 +593,7 @@ struct FoodPhotoQuickLogSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("识别食物清单（可微调/拆分）")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
@@ -602,7 +602,7 @@ struct FoodPhotoQuickLogSheet: View {
                     }
                 } label: {
                     Label("拆分/加一项", systemImage: "plus.circle.fill")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                 }
             }
 
@@ -619,11 +619,11 @@ struct FoodPhotoQuickLogSheet: View {
             // 顶部标题、分类选择器与删除按钮
             HStack(spacing: 8) {
                 Text(draftItems.count > 1 ? "食物 \(index + 1)" : "识别食物")
-                    .font(.caption.weight(.bold))
+                    .appFont(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
 
                 Text(item.confidenceLabel)
-                    .font(.caption2.weight(.medium))
+                    .appFont(.caption2.weight(.medium))
                     .foregroundStyle(Self.cobaltBlue)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -647,7 +647,7 @@ struct FoodPhotoQuickLogSheet: View {
                     HStack(spacing: 3) {
                         FoodCategoryBadge(category: item.category)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
+                            .appFont(.system(size: 8, weight: .bold))
                             .foregroundStyle(item.category.color)
                     }
                 }
@@ -659,7 +659,7 @@ struct FoodPhotoQuickLogSheet: View {
                         }
                     } label: {
                         Image(systemName: "trash")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.red)
                     }
                     .buttonStyle(.plain)
@@ -673,7 +673,7 @@ struct FoodPhotoQuickLogSheet: View {
                     updateItem(id: item.id) { $0.name = newVal }
                 }
             ))
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
@@ -681,7 +681,7 @@ struct FoodPhotoQuickLogSheet: View {
 
             if !item.reason.isEmpty {
                 Text(item.reason)
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
 
@@ -689,7 +689,7 @@ struct FoodPhotoQuickLogSheet: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("克重 (g)")
-                        .font(.caption2.weight(.medium))
+                        .appFont(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 6) {
@@ -697,7 +697,7 @@ struct FoodPhotoQuickLogSheet: View {
                             adjustGrams(id: item.id, delta: -5)
                         } label: {
                             Text("-5")
-                                .font(.caption.weight(.bold).monospacedDigit())
+                                .appFont(.caption.weight(.bold).monospacedDigit())
                                 .frame(width: 30, height: 32)
                                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
                         }
@@ -708,19 +708,19 @@ struct FoodPhotoQuickLogSheet: View {
                             set: { updateGrams(id: item.id, text: $0) }
                         ))
                         .keyboardType(.decimalPad)
-                        .font(.headline.weight(.bold).monospacedDigit())
+                        .appFont(.headline.weight(.bold).monospacedDigit())
                         .multilineTextAlignment(.center)
                         .focused($isKeyboardActive)
 
                         Text("g")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
 
                         Button {
                             adjustGrams(id: item.id, delta: 5)
                         } label: {
                             Text("+5")
-                                .font(.caption.weight(.bold).monospacedDigit())
+                                .appFont(.caption.weight(.bold).monospacedDigit())
                                 .frame(width: 30, height: 32)
                                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
                         }
@@ -733,7 +733,7 @@ struct FoodPhotoQuickLogSheet: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("本份热量 (kcal)")
-                        .font(.caption2.weight(.medium))
+                        .appFont(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 4) {
@@ -742,13 +742,13 @@ struct FoodPhotoQuickLogSheet: View {
                             set: { updateTotalKcal(id: item.id, text: $0) }
                         ))
                         .keyboardType(.decimalPad)
-                        .font(.headline.weight(.bold).monospacedDigit())
+                        .appFont(.headline.weight(.bold).monospacedDigit())
                         .foregroundStyle(Self.cobaltBlue)
                         .multilineTextAlignment(.trailing)
                         .focused($isKeyboardActive)
 
                         Text("kcal")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 10)
@@ -768,7 +768,7 @@ struct FoodPhotoQuickLogSheet: View {
                             isKeyboardActive = false
                         } label: {
                             Text("\(Int(g))g")
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .appFont(.caption2.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
                                 .background(
@@ -786,7 +786,7 @@ struct FoodPhotoQuickLogSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("每100g: \(Int(item.parsedKcalPer100g.rounded())) kcal · 蛋白 \(PetFeedingStore.formatDecimal(item.parsedProteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(item.parsedFatPct))g · 碳水 \(PetFeedingStore.formatDecimal(item.parsedCarbPct))g")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer()
@@ -795,7 +795,7 @@ struct FoodPhotoQuickLogSheet: View {
                             updateItem(id: item.id) { $0.isMacroExpanded.toggle() }
                         }
                     }
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(Self.cobaltBlue)
                 }
 
@@ -837,7 +837,7 @@ struct FoodPhotoQuickLogSheet: View {
             if item.confidenceLabel != "高" && !candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("快速替换常见食物（仅用于本次计算）")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -848,7 +848,7 @@ struct FoodPhotoQuickLogSheet: View {
                                     isKeyboardActive = false
                                 } label: {
                                     Text("\(cand.name) · \(Int(cand.kcalPer100g))")
-                                        .font(.caption2.weight(.medium))
+                                        .appFont(.caption2.weight(.medium))
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 5)
                                         .background(
@@ -873,12 +873,12 @@ struct FoodPhotoQuickLogSheet: View {
     private func compactDecimalField(title: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             TextField("0", text: text)
                 .keyboardType(.decimalPad)
-                .font(.caption.weight(.semibold).monospacedDigit())
+                .appFont(.caption.weight(.semibold).monospacedDigit())
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
@@ -893,10 +893,10 @@ struct FoodPhotoQuickLogSheet: View {
     private var noteInputSection: some View {
         HStack {
             Text("备注")
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(.secondary)
             TextField("可选（如：拍照单次记入 / 临时加餐）", text: $sharedNote)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .multilineTextAlignment(.trailing)
                 .focused($isKeyboardActive)
         }
@@ -915,10 +915,10 @@ struct FoodPhotoQuickLogSheet: View {
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(petName.isEmpty ? "本次单次进食合计" : "本次单次进食合计 (\(petName))")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(m.kcal)) kcal")
-                    .font(.title3.weight(.bold).monospacedDigit())
+                    .appFont(.title3.weight(.bold).monospacedDigit())
                     .foregroundStyle(Self.cobaltBlue)
             }
 
@@ -927,7 +927,7 @@ struct FoodPhotoQuickLogSheet: View {
                 Spacer()
                 Text("蛋白 \(PetFeedingStore.formatDecimal(m.proteinG))g · 脂肪 \(PetFeedingStore.formatDecimal(m.fatG))g · 碳水 \(PetFeedingStore.formatDecimal(m.carbG))g")
             }
-            .font(.caption.monospacedDigit())
+            .appFont(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
 
             if targetKcal > 0 {
@@ -956,11 +956,11 @@ struct FoodPhotoQuickLogSheet: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(statusColor)
                 }
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
             }
 
             Label("仅本次单次记入进食记录，不会添加到「进食项目」库", systemImage: "checkmark.shield")
-                .font(.caption2.weight(.semibold))
+                .appFont(.caption2.weight(.semibold))
                 .foregroundStyle(Self.mintGreen)
                 .padding(.top, 2)
         }
@@ -981,7 +981,7 @@ struct FoodPhotoQuickLogSheet: View {
                 commitOneTimeLogs()
             } label: {
                 Text("单次记入 \(petName) 的\(mealSlot.label)（\(kcalInt) kcal）")
-                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .appFont(.subheadline.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -990,7 +990,7 @@ struct FoodPhotoQuickLogSheet: View {
 
             if !canSubmit && !isRecognizing && !draftItems.isEmpty {
                 Text("请确保每项食物都已填写名称且克重大于 0g")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
@@ -1019,7 +1019,7 @@ struct FoodPhotoQuickLogSheet: View {
         NavigationStack {
             ScrollView {
                 Text(recognitionResult?.rawOCRText ?? "暂无识别文本")
-                    .font(.footnote.monospaced())
+                    .appFont(.footnote.monospaced())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding()

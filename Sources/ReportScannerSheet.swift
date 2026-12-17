@@ -372,17 +372,17 @@ struct ReportScannerSheet: View {
                     .fill(state == .pending ? Color(uiColor: .tertiarySystemFill) : AppTheme.soft(tint, opacity: 0.16))
                 if state == .done {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .heavy))
+                        .appFont(.system(size: 9, weight: .heavy))
                         .foregroundStyle(tint)
                 } else {
                     Text("\(index)")
-                        .font(.system(size: 10, weight: .bold))
+                        .appFont(.system(size: 10, weight: .bold))
                         .foregroundStyle(tint)
                 }
             }
             .frame(width: 20, height: 20)
             Text(title)
-                .font(.caption2.weight(state == .current ? .bold : .semibold))
+                .appFont(.caption2.weight(state == .current ? .bold : .semibold))
                 .foregroundStyle(state == .pending ? Color.secondary : Color.primary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -405,7 +405,7 @@ struct ReportScannerSheet: View {
                     Image(systemName: "checkmark.circle.fill")
                     Text(saveButtonTitle)
                 }
-                .font(.subheadline.weight(.semibold))
+                .appFont(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
@@ -432,9 +432,9 @@ struct ReportScannerSheet: View {
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: "doc.viewfinder")
-                            .font(.title3)
+                            .appFont(.title3)
                         Text(capturedImages.isEmpty ? "拍照扫描" : "加拍一页")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -452,9 +452,9 @@ struct ReportScannerSheet: View {
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: "photo.on.rectangle.angled")
-                            .font(.title3)
+                            .appFont(.title3)
                         Text("相册多选")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
@@ -473,9 +473,9 @@ struct ReportScannerSheet: View {
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: "doc.richtext")
-                            .font(.title3)
+                            .appFont(.title3)
                         Text("导入 PDF")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
@@ -494,7 +494,7 @@ struct ReportScannerSheet: View {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("正在纯本地离线识别报告表头、指标与诊断印象…")
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -519,7 +519,7 @@ struct ReportScannerSheet: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(
                                         Text("P\(index + 1)")
-                                            .font(.caption2.weight(.bold))
+                                            .appFont(.caption2.weight(.bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 2)
@@ -536,7 +536,7 @@ struct ReportScannerSheet: View {
                                     rebuildDraftFromCache()
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .font(.caption)
+                                        .appFont(.caption)
                                         .foregroundStyle(.white, Color.black.opacity(0.65))
                                 }
                                 .offset(x: 4, y: -4)
@@ -551,7 +551,7 @@ struct ReportScannerSheet: View {
                 Button("查看大图 / PDF") {
                     showingPreviewGallery = true
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
 
                 Spacer()
 
@@ -559,7 +559,7 @@ struct ReportScannerSheet: View {
                     Button("查看 OCR 原文") {
                         showingRawTextSheet = true
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 }
             }
         } header: {
@@ -570,14 +570,14 @@ struct ReportScannerSheet: View {
     private func statusBannerSection(message: String, isError: Bool) -> some View {
         Section {
             Label(message, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundStyle(isError ? AppTheme.danger : AppTheme.success)
 
             if !rawOCRText.isEmpty && capturedImages.isEmpty {
                 Button("查看 OCR 原文") {
                     showingRawTextSheet = true
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
             }
         }
     }
@@ -587,7 +587,7 @@ struct ReportScannerSheet: View {
             if feedingStore.pets.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("尚未建立宠物档案，请先按识别信息一键创建宠物。")
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(.secondary)
                     Button("按报告信息创建宠物\(detectedPetName.isEmpty ? "" : "「\(detectedPetName)」")") {
                         createPetFromDetectedInfo()
@@ -604,7 +604,7 @@ struct ReportScannerSheet: View {
 
                 if !detectedPetName.isEmpty || !detectedPetInfo.isEmpty {
                     Text("报告表头识别：\(detectedPetName.isEmpty ? "未标昵称" : detectedPetName) \(detectedPetInfo.isEmpty ? "" : "· \(detectedPetInfo)")")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -617,11 +617,11 @@ struct ReportScannerSheet: View {
                                     "匹配《\(mergeCandidate.report.title)》· \(PetMedicalStore.formatDateTime(mergeCandidate.report.reportDate))",
                                     systemImage: "doc.on.doc.fill"
                                 )
-                                .font(.caption.weight(.medium))
+                                .appFont(.caption.weight(.medium))
                                 .foregroundStyle(AppTheme.brand)
 
                                 Text("命中规则：\(mergeCandidate.matchReason) · \(Self.mergePreviewDetailText(mergeCandidate.stats))")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -634,7 +634,7 @@ struct ReportScannerSheet: View {
                                 "将归并入：\(PetMedicalStore.formatDate(mergeTarget.visitDate)) · \(mergeTarget.hospitalName.isEmpty ? mergeTarget.title : mergeTarget.hospitalName)",
                                 systemImage: "arrow.triangle.merge"
                             )
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(AppTheme.brand)
                         }
                     }
@@ -709,7 +709,7 @@ struct ReportScannerSheet: View {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.displayTitle)
-                                    .font(.subheadline.weight(.medium))
+                                    .appFont(.subheadline.weight(.medium))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 HStack(spacing: 6) {
@@ -720,7 +720,7 @@ struct ReportScannerSheet: View {
                                         Text("· \(item.conclusion)")
                                     }
                                 }
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                             }
 
@@ -728,10 +728,10 @@ struct ReportScannerSheet: View {
 
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(item.unit.isEmpty ? item.valueText : "\(item.valueText) \(item.unit)")
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
+                                    .appFont(.subheadline.weight(.bold).monospacedDigit())
                                     .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .primary)
                                 Text(item.flag.shortBadge)
-                                    .font(.caption2.weight(.semibold))
+                                    .appFont(.caption2.weight(.semibold))
                                     .foregroundStyle(item.flag.color)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
@@ -748,7 +748,7 @@ struct ReportScannerSheet: View {
                 }
             } else {
                 Text("暂未识别出表格指标，若为化验单可手动补录或重新清晰拍摄。")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
             }
 
@@ -767,19 +767,19 @@ struct ReportScannerSheet: View {
             ForEach(Array(impressions.enumerated()), id: \.offset) { idx, _ in
                 HStack(alignment: .top, spacing: 8) {
                     Text("印象 \(idx + 1)")
-                        .font(.caption.weight(.bold))
+                        .appFont(.caption.weight(.bold))
                         .foregroundStyle(AppTheme.warning)
                         .padding(.top, 4)
                     TextField("诊断印象", text: Binding(
                         get: { impressions[idx] },
                         set: { impressions[idx] = $0 }
                     ), axis: .vertical)
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     Button {
                         impressions.remove(at: idx)
                     } label: {
                         Image(systemName: "trash")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.red)
                     }
                     .buttonStyle(.plain)
@@ -802,7 +802,7 @@ struct ReportScannerSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(finding.organOrRegion.isEmpty ? "所见 \(idx + 1)" : finding.organOrRegion)
-                            .font(.caption.weight(.bold))
+                            .appFont(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Toggle("标为异常", isOn: Binding(
@@ -816,7 +816,7 @@ struct ReportScannerSheet: View {
                         get: { findings[idx].content },
                         set: { findings[idx].content = $0 }
                     ), axis: .vertical)
-                    .font(.footnote)
+                    .appFont(.footnote)
                 }
                 .swipeActions(edge: .trailing) {
                     Button("删除", role: .destructive) {
@@ -843,7 +843,7 @@ struct ReportScannerSheet: View {
                             get: { clinicalHints[idx] },
                             set: { clinicalHints[idx] = $0 }
                         ), axis: .vertical)
-                        .font(.caption)
+                        .appFont(.caption)
                     }
                 }
             }
@@ -861,7 +861,7 @@ struct ReportScannerSheet: View {
         NavigationStack {
             ScrollView {
                 Text(rawOCRText.isEmpty ? "暂无识别文本" : rawOCRText)
-                    .font(.footnote.monospaced())
+                    .appFont(.footnote.monospaced())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding()
@@ -1378,7 +1378,7 @@ struct AttachmentPreviewGallerySheet: View {
                                     HStack(spacing: 8) {
                                         if items.count > 1 {
                                             Text("\(selectedIndex + 1) / \(items.count)")
-                                                .font(.caption.weight(.semibold).monospacedDigit())
+                                                .appFont(.caption.weight(.semibold).monospacedDigit())
                                                 .foregroundStyle(.white.opacity(0.9))
                                                 .padding(.horizontal, 8)
                                                 .padding(.vertical, 3)
@@ -1386,7 +1386,7 @@ struct AttachmentPreviewGallerySheet: View {
                                         }
                                         if let createdAt = item.createdAt {
                                             Text(PetMedicalStore.formatDateTime(createdAt))
-                                                .font(.caption2.monospacedDigit())
+                                                .appFont(.caption2.monospacedDigit())
                                                 .foregroundStyle(.white.opacity(0.75))
                                         }
                                         Spacer()
@@ -1394,7 +1394,7 @@ struct AttachmentPreviewGallerySheet: View {
 
                                     if !cleanCaption.isEmpty {
                                         Text(cleanCaption)
-                                            .font(.subheadline)
+                                            .appFont(.subheadline)
                                             .foregroundStyle(.white)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }

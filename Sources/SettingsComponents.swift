@@ -9,7 +9,7 @@ struct SettingsIconTile: View {
 
     var body: some View {
         Image(systemName: icon)
-            .font(.system(size: 14, weight: .semibold))
+            .appFont(.system(size: 14, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: 28, height: 28)
             .background(
@@ -26,7 +26,7 @@ struct SettingsStatusText: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.monospacedDigit())
+            .appFont(.caption.monospacedDigit())
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -51,12 +51,12 @@ struct SettingsRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.body)
+                    .appFont(.body)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -70,7 +70,7 @@ struct SettingsRow: View {
 
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -93,7 +93,7 @@ struct SettingsNoticeCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
+                    .appFont(.system(size: 13, weight: .semibold))
                     .foregroundStyle(tint)
                     .frame(width: 26, height: 26)
                     .background(
@@ -102,7 +102,7 @@ struct SettingsNoticeCard: View {
                     )
 
                 Text(title)
-                    .font(.footnote.weight(.semibold))
+                    .appFont(.footnote.weight(.semibold))
                     .foregroundStyle(.primary)
 
                 Spacer(minLength: 8)
@@ -116,13 +116,13 @@ struct SettingsNoticeCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
                     Text(message)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let footer {
                     Text(footer)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -149,18 +149,18 @@ struct SheetStepHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("\(step)")
-                .font(.caption2.weight(.bold).monospacedDigit())
+                .appFont(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(tint)
                 .frame(width: 18, height: 18)
                 .background(AppTheme.soft(tint), in: Circle())
 
             Text(title)
-                .font(.footnote.weight(.semibold))
+                .appFont(.footnote.weight(.semibold))
                 .foregroundStyle(.primary)
 
             if let subtitle {
                 Text(subtitle)
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -178,10 +178,10 @@ struct SheetResultBanner: View {
         let tint = isError ? AppTheme.danger : AppTheme.success
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
+                .appFont(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
             Text(message)
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

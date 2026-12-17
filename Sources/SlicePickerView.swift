@@ -38,7 +38,7 @@ struct SlicePickerView: View {
                             "App Group 不可用，切片无法与小组件共享。使用免费 Apple ID 通过 AltStore 侧载时，系统通常会移除 App Group 权限。",
                             systemImage: "exclamationmark.triangle"
                         )
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(.orange)
                     }
 
@@ -49,7 +49,7 @@ struct SlicePickerView: View {
                         HStack(spacing: 8) {
                             ProgressView()
                             Text("正在加载桌面截图...")
-                                .font(.footnote)
+                                .appFont(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -62,7 +62,7 @@ struct SlicePickerView: View {
 
                     if let message {
                         Text(message)
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(messageIsError ? Color.red : Color.green)
                     }
                 }
@@ -90,13 +90,13 @@ struct SlicePickerView: View {
     private var guideSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("使用方法")
-                .font(.headline)
+                .appFont(.headline)
             Text(
                 "1. 回到桌面长按空白处进入抖动编辑态，滑到最右侧空白页截一张全屏图\n" +
                 "2. 选择「组件尺寸」和对应的「桌面定位」（如左上 / 中 / 下），无需手动拖框\n" +
                 "3. 保存后长按桌面小组件 → 编辑 → 背景样式选「透明」（多组件时再选对应「透明定位」）"
             )
-            .font(.footnote)
+            .appFont(.footnote)
             .foregroundStyle(.secondary)
         }
         .padding(12)
@@ -141,18 +141,18 @@ struct SlicePickerView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("1. 选择组件尺寸")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                 familySelectorRow
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("2. 选择桌面定位")
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                     Spacer()
                     HStack(spacing: 4) {
                         Text("模拟内容")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         Toggle("模拟内容", isOn: $showWidgetOverlayPreview)
                             .labelsHidden()
@@ -176,18 +176,18 @@ struct SlicePickerView: View {
                 Image(systemName: layout.isExactPreset ? "checkmark.seal.fill" : "aspectratio")
                     .foregroundStyle(layout.isExactPreset ? .green : .blue)
                 Text("截图 \(Int(layout.pixelWidth))×\(Int(layout.pixelHeight)) px")
-                    .font(.caption.weight(.medium).monospacedDigit())
+                    .appFont(.caption.weight(.medium).monospacedDigit())
                 Text("·")
                     .foregroundStyle(.secondary)
                 Text(layout.usesLiveWidgetSize ? "已同步实机组件尺寸" : (layout.isExactPreset ? "精准机型网格" : "自适应比例网格"))
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
             }
 
             if layout.pixelWidth >= layout.pixelHeight {
                 Label("检测到当前图片不是竖屏截图，请更换为竖屏桌面空白页截图", systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.orange)
             }
 
@@ -211,7 +211,7 @@ struct SlicePickerView: View {
                     VStack(spacing: 2) {
                         HStack(spacing: 4) {
                             Text(fam.label)
-                                .font(.footnote.weight(.semibold))
+                                .appFont(.footnote.weight(.semibold))
                             if hasSaved {
                                 Circle()
                                     .fill(Color.green)
@@ -219,7 +219,7 @@ struct SlicePickerView: View {
                             }
                         }
                         Text(fam.gridSpec)
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -329,23 +329,23 @@ struct SlicePickerView: View {
             VStack(spacing: 2) {
                 HStack(spacing: 4) {
                     Text(slot.label)
-                        .font(.footnote.weight(.semibold))
+                        .appFont(.footnote.weight(.semibold))
                     if isDefault {
                         Text("默认")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .appFont(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(Color.green, in: Capsule())
                     } else if isSaved {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.green)
                     }
                 }
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -417,7 +417,7 @@ struct SlicePickerView: View {
                                 .frame(width: rect.width, height: rect.height)
                                 .overlay {
                                     Text(slot.label)
-                                        .font(.caption2.weight(.semibold))
+                                        .appFont(.caption2.weight(.semibold))
                                         .foregroundStyle(Color.white.opacity(0.88))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
@@ -451,7 +451,7 @@ struct SlicePickerView: View {
                     }
                     .overlay(alignment: .topTrailing) {
                         Text("\(activeFamily.label) · \(activeSlot.label)")
-                            .font(.system(size: 10, weight: .bold))
+                            .appFont(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
@@ -480,10 +480,10 @@ struct SlicePickerView: View {
                     .fill(AppTheme.brand)
                     .frame(width: 6, height: 6)
                 Text("今日待办")
-                    .font(.system(size: compact ? 9 : 11, weight: .bold))
+                    .appFont(.system(size: compact ? 9 : 11, weight: .bold))
                 Spacer()
                 Text("3")
-                    .font(.system(size: compact ? 8.5 : 10, weight: .bold).monospacedDigit())
+                    .appFont(.system(size: compact ? 8.5 : 10, weight: .bold).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
@@ -494,7 +494,7 @@ struct SlicePickerView: View {
                     .strokeBorder(AppTheme.brand, lineWidth: 1.2)
                     .frame(width: 9, height: 9)
                 Text("透明背景已对齐预览")
-                    .font(.system(size: compact ? 9 : 10.5))
+                    .appFont(.system(size: compact ? 9 : 10.5))
                     .lineLimit(1)
             }
             if !compact {
@@ -506,7 +506,7 @@ struct SlicePickerView: View {
                         )
                         .frame(width: 9, height: 9)
                     Text("壁纸边界自然衔接")
-                        .font(.system(size: 10.5))
+                        .appFont(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -582,7 +582,7 @@ struct SlicePickerView: View {
             }
 
             Text("提示：「保存此定位」会设为该尺寸的默认透明位置；「生成全部定位」一次裁出全部 12 个位置，多组件可在桌面分别指定「透明定位」。")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }
     }
@@ -595,7 +595,7 @@ struct SlicePickerView: View {
                         "裁切区域: X \(Int(activeCropPx.minX))  Y \(Int(activeCropPx.minY))  " +
                         "W \(Int(activeCropPx.width))  H \(Int(activeCropPx.height)) px"
                     )
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     Spacer()
                 }
@@ -605,17 +605,17 @@ struct SlicePickerView: View {
                         ? "实机同步：已读取 WidgetKit 真实渲染尺寸"
                         : "实机同步：尚未读取到实机渲染尺寸（添加任意小组件到桌面后自动同步）"
                 )
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
 
                 HStack(spacing: 10) {
                     Text("偏移: 水平 \(Int(nudgePt.width)) pt · 垂直 \(Int(nudgePt.height)) pt")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                     Spacer()
                     Button("归零") {
                         nudgePt = .zero
                     }
-                    .font(.caption)
+                    .appFont(.caption)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(nudgePt == .zero)
@@ -630,7 +630,7 @@ struct SlicePickerView: View {
             }
             .padding(.top, 8)
         }
-        .font(.subheadline)
+        .appFont(.subheadline)
         .padding(12)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
@@ -655,7 +655,7 @@ struct SlicePickerView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("已保存的切片")
-                    .font(.headline)
+                    .appFont(.headline)
                 Spacer()
                 if hasAnySavedSlice {
                     Button("清空全部", role: .destructive) {
@@ -664,13 +664,13 @@ struct SlicePickerView: View {
                         message = "已清空全部透明切片"
                         messageIsError = false
                     }
-                    .font(.caption)
+                    .appFont(.caption)
                 }
             }
 
             if !hasAnySavedSlice {
                 Text("暂无已保存的透明切片")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(TransparentWidgetFamily.allCases) { fam in
@@ -698,7 +698,7 @@ struct SlicePickerView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("\(family.fullTitle) (\(family.gridSpec))")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                 Spacer()
                 Button("移除", role: .destructive) {
                     TransparentBackgroundStore.remove(familyRawValue: family.rawValue)
@@ -706,7 +706,7 @@ struct SlicePickerView: View {
                     message = "已移除 \(family.fullTitle) 的全部切片"
                     messageIsError = false
                 }
-                .font(.caption)
+                .appFont(.caption)
             }
 
             if !slots.isEmpty {
@@ -724,13 +724,13 @@ struct SlicePickerView: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: isDef ? "checkmark.circle.fill" : "circle")
-                                        .font(.caption)
+                                        .appFont(.caption)
                                         .foregroundStyle(isDef ? .green : .secondary)
                                     Text(slot.label)
-                                        .font(.caption.weight(.medium))
+                                        .appFont(.caption.weight(.medium))
                                     if isDef {
                                         Text("默认")
-                                            .font(.system(size: 9.5, weight: .bold))
+                                            .appFont(.system(size: 9.5, weight: .bold))
                                             .foregroundStyle(.green)
                                     }
                                 }
@@ -755,7 +755,7 @@ struct SlicePickerView: View {
                 }
             } else if hasLegacy {
                 Text("旧版单切片（建议重新按定位生成以获得更精准对齐）")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }

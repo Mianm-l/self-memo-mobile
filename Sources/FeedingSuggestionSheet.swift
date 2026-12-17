@@ -125,17 +125,17 @@ struct FeedingSuggestionSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text("\(activePet.species.emoji) \(activePet.name)")
-                            .font(.subheadline.weight(.bold))
+                            .appFont(.subheadline.weight(.bold))
                         if let badge = PetFeedingStore.dateBadgeText(for: store.selectedDate) {
                             Text(badge)
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         }
                     }
                     Text("\(dayLabel)已摄入 \(consumedInt) / 目标 \(targetInt) kcal")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
@@ -143,12 +143,12 @@ struct FeedingSuggestionSheet: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(advice.hasDeficit ? "缺口 \(deficitInt) kcal" : "已达标")
-                        .font(.title3.weight(.bold).monospacedDigit())
+                        .appFont(.title3.weight(.bold).monospacedDigit())
                         .foregroundStyle(advice.hasDeficit ? Self.cobaltBlue : Self.mintGreen)
 
                     if advice.hasDeficit && splitOption != .full {
                         Text("本顿按 \(effectiveInt) kcal 匹配")
-                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .appFont(.caption2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(Self.mintGreen)
                     }
                 }
@@ -164,9 +164,9 @@ struct FeedingSuggestionSheet: View {
                         } label: {
                             VStack(spacing: 2) {
                                 Text(option.shortLabel)
-                                    .font(.caption.weight(.semibold))
+                                    .appFont(.caption.weight(.semibold))
                                 Text("\(optionKcal) kcal")
-                                    .font(.caption2.monospacedDigit())
+                                    .appFont(.caption2.monospacedDigit())
                                     .foregroundStyle(isSelected ? Self.cobaltBlue : .secondary)
                             }
                             .frame(maxWidth: .infinity)
@@ -189,7 +189,7 @@ struct FeedingSuggestionSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("记入餐次")
-                    .font(.caption2.weight(.medium))
+                    .appFont(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 8) {
@@ -203,7 +203,7 @@ struct FeedingSuggestionSheet: View {
                                     .fill(slot.color)
                                     .frame(width: 7, height: 7)
                                 Text(slot.label)
-                                    .font(.caption.weight(.semibold))
+                                    .appFont(.caption.weight(.semibold))
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
@@ -231,7 +231,7 @@ struct FeedingSuggestionSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("按已有进食项目匹配")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
@@ -239,7 +239,7 @@ struct FeedingSuggestionSheet: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(includeAllSpecies ? "🐾 全部物种" : "\(activePet.species.emoji) 仅\(activePet.species.shortLabel)用+通用")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .foregroundStyle(includeAllSpecies ? .secondary : Self.cobaltBlue)
                     .padding(.horizontal, 10)
@@ -268,27 +268,27 @@ struct FeedingSuggestionSheet: View {
     private var allergyBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: includeAllergyMatches ? "exclamationmark.triangle.fill" : "shield.checkmark.fill")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(includeAllergyMatches ? Self.amberOrange : Self.mintGreen)
 
             if includeAllergyMatches {
                 Text("当前已包含忌口关键词项目，喂食前请核对配料")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("恢复避开") {
                     includeAllergyMatches = false
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
             } else {
                 Text("已自动避开含忌口词的项目（\(advice.skippedAllergyItems.count) 项）")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("仍要查看") {
                     includeAllergyMatches = true
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
             }
         }
         .padding(.horizontal, 12)
@@ -304,13 +304,13 @@ struct FeedingSuggestionSheet: View {
     private var comboSectionHeader: some View {
         HStack(spacing: 6) {
             Image(systemName: "sparkles")
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(Self.cobaltBlue)
             Text("推荐组合搭配")
-                .font(.caption.weight(.bold))
+                .appFont(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
             Text("2 项互补")
-                .font(.caption2.weight(.medium))
+                .appFont(.caption2.weight(.medium))
                 .foregroundStyle(Self.cobaltBlue)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
@@ -333,7 +333,7 @@ struct FeedingSuggestionSheet: View {
                 )
                 Spacer()
                 Text("合计 \(Int(combo.totalKcal.rounded())) kcal")
-                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .appFont(.subheadline.weight(.bold).monospacedDigit())
                     .foregroundStyle(Self.cobaltBlue)
             }
 
@@ -348,10 +348,10 @@ struct FeedingSuggestionSheet: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("+蛋白 \(PetFeedingStore.formatDecimal(combo.proteinG))g · +脂肪 \(PetFeedingStore.formatDecimal(combo.fatG))g")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Text("记入后当日达 \(projectedPct)%")
-                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .appFont(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(projectedPct >= 90 && projectedPct <= 110 ? Self.mintGreen : .secondary)
                 }
 
@@ -370,7 +370,7 @@ struct FeedingSuggestionSheet: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .controlSize(.small)
             }
         }
@@ -386,10 +386,10 @@ struct FeedingSuggestionSheet: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(allocation.food.name)
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text(allocation.food.category.label)
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
 
@@ -399,14 +399,14 @@ struct FeedingSuggestionSheet: View {
                 HStack(spacing: 4) {
                     if let hint = allocation.servingHint {
                         Text(hint)
-                            .font(.caption.weight(.medium))
+                            .appFont(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     Text("\(PetFeedingStore.formatGrams(allocation.grams))g")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                 }
                 Text("\(Int(allocation.kcal.rounded())) kcal")
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -417,13 +417,13 @@ struct FeedingSuggestionSheet: View {
     private var singleSectionHeader: some View {
         HStack(spacing: 6) {
             Image(systemName: "scalemass")
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             Text("单品直接补齐")
-                .font(.caption.weight(.bold))
+                .appFont(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
             Text("(\(advice.singleSuggestions.count))")
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Spacer()
         }
@@ -438,7 +438,7 @@ struct FeedingSuggestionSheet: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(suggestion.food.name)
-                        .font(.subheadline.weight(.bold))
+                        .appFont(.subheadline.weight(.bold))
                         .lineLimit(1)
 
                     TagFlowLayout(spacing: 5, lineSpacing: 4) {
@@ -468,7 +468,7 @@ struct FeedingSuggestionSheet: View {
                     }
 
                     Text("\(Int(suggestion.food.nutrition.kcalPer100g.rounded())) kcal/100g · +蛋白 \(PetFeedingStore.formatDecimal(suggestion.proteinG))g · +脂肪 \(PetFeedingStore.formatDecimal(suggestion.fatG))g")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -477,14 +477,14 @@ struct FeedingSuggestionSheet: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(PetFeedingStore.formatGrams(suggestion.grams))g")
-                        .font(.title3.weight(.bold).monospacedDigit())
+                        .appFont(.title3.weight(.bold).monospacedDigit())
                     if let hint = suggestion.servingHint {
                         Text(hint)
-                            .font(.caption2.weight(.medium))
+                            .appFont(.caption2.weight(.medium))
                             .foregroundStyle(Self.mintGreen)
                     }
                     Text("\(Int(suggestion.kcal.rounded())) kcal")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Self.cobaltBlue)
                 }
             }
@@ -493,7 +493,7 @@ struct FeedingSuggestionSheet: View {
 
             HStack(spacing: 8) {
                 Text("记入后当日达 \(projectedPct)%")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(projectedPct >= 90 && projectedPct <= 110 ? Self.mintGreen : .secondary)
 
                 Spacer()
@@ -506,7 +506,7 @@ struct FeedingSuggestionSheet: View {
                     onCustomizeSingle(food, grams, targetSlot)
                 }
                 .buttonStyle(.bordered)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .controlSize(.small)
 
                 Button("记入\(mealSlot.label)") {
@@ -521,7 +521,7 @@ struct FeedingSuggestionSheet: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .controlSize(.small)
             }
         }

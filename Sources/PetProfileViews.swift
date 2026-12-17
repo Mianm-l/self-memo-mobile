@@ -99,21 +99,21 @@ struct PetManagerSheet: View {
             } label: {
                 HStack(spacing: 10) {
                     Text(pet.species.emoji)
-                        .font(.title2)
+                        .appFont(.title2)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(pet.name)
-                                .font(.subheadline.weight(.bold))
+                                .appFont(.subheadline.weight(.bold))
                                 .foregroundStyle(.primary)
                             Text("\(pet.species.shortLabel) · \(PetFeedingStore.formatDecimal(pet.weightKg))kg")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         }
                         Text("当日已摄入 \(Int(summary.totalKcal.rounded())) / \(Int(pet.dailyTargetKcal.rounded())) kcal (\(pct)%)")
-                            .font(.caption.monospacedDigit())
+                            .appFont(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -129,7 +129,7 @@ struct PetManagerSheet: View {
             Button("编辑") {
                 editorTarget = .edit(pet)
             }
-            .font(.caption.weight(.semibold))
+            .appFont(.caption.weight(.semibold))
             .buttonStyle(.bordered)
             .controlSize(.small)
         }
@@ -250,9 +250,9 @@ struct PetEditorSheet: View {
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("\(WeightFormat.kg(pet.weightKg)) kg")
-                                    .font(.body.weight(.semibold).monospacedDigit())
+                                    .appFont(.body.weight(.semibold).monospacedDigit())
                                 Text("按体重记录自动更新")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Button("记体重") {
@@ -285,10 +285,10 @@ struct PetEditorSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("RER ≈ \(Int(estimatedRER.rounded())) kcal")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                             Text("建议每日 \(Int(estimatedMER.rounded())) kcal")
-                                .font(.subheadline.weight(.semibold))
+                                .appFont(.subheadline.weight(.semibold))
                         }
                         .monospacedDigit()
                         Spacer()

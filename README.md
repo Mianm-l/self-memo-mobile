@@ -1,6 +1,6 @@
 # self-memo-mobile(随手备忘)
 
-只装在自己 iPhone 上的原生工具 App。App 有 6 个页签:**今日待办**、**宠物进食**、**遛狗**、**宠物病史**、**语音备忘**和**设置**,另带桌面小组件、锁屏小组件和锁屏实时活动。
+只装在自己 iPhone 上的原生工具 App。底部 5 个页签:**今日待办**、**宠物进食**、**遛狗**、**宠物病史**、**语音备忘**(系统原生 TabView,2 字短标签);**设置**收在各页签顶栏右上角 ⚙️ 弹窗进入。另带桌面小组件、锁屏小组件和锁屏实时活动。
 
 数据全部存在本机。默认不联网,只有在设置里主动配置并启用大模型接口后,才会把照片或音频发给所配的云端服务。
 
@@ -104,7 +104,9 @@
   - 提取要点和行动项。
 - **导入与分享**:可以导入外部音频,结果可以复制为 Markdown 分享。
 
-### 设置(第 6 页签)
+### 设置(各页签顶栏右上角 ⚙️ 弹窗)
+
+- 入口:5 个页签统一使用紧凑玻璃页头 `AppPageHeader`(26pt 标题 + 状态胶囊 + 页内工具 + ⚙️),点 ⚙️ 以 sheet 打开设置,右上角「完成」关闭。
 
 - **全量导出 / 导入**:在「设置 → 数据与备份」里。
   - 导出:把进食、病史、语音 3 个模块打成一个 `.zip`,按模块分目录。
@@ -118,6 +120,7 @@
 - **单独备份**:喂食和病史可以各自单独备份。
 - 导出进食报告 PDF。
 - 小组件透明背景。
+- **字体大小**:「设置 → 通用与小组件 → 字体大小」,参考微信样式:上方气泡实时预览,下方滑块按 `FontSizeConfig` 动态生成刻度并标注具体 pt(默认 12pt–24pt,标准 17pt),也可自定义区间内任意 pt;完成后全局生效并持久化到 UserDefaults,取消不保存。
 - 云端模型设置,见下一节。
 - 数据文件损坏而被留档,或者保存失败时,提示也显示在这一页顶部。
 
@@ -187,8 +190,11 @@ self-memo-mobile/
 ├── project.yml                        # XcodeGen:主 App、MemoWidget 扩展(含两个 target 共用的文件清单)、单元测试;Test 配置是测试版
 ├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
-│   ├── MouseMemoApp.swift             # 入口:6 个页签、自绘 6 项底部标签栏(绕开系统 5 页签上限)与外部文件/URL 分发
-│   ├── AppTheme.swift                 # 全局 Design Token(语义色/圆角/间距/底部安全区)与 appCard、AppBadge 等通用样式(两个 target 共用)
+│   ├── MouseMemoApp.swift             # 入口:5 个页签系统原生 TabView、设置 sheet 唤起与外部文件/URL 分发
+│   ├── AppChrome.swift                # 全站统一紧凑玻璃页头 AppPageHeader(标题+状态胶囊+工具胶囊+⚙️)、AppSearchBar 与设置环境值
+│   ├── AppTheme.swift                 # 全局 Design Token 2.0(自适应语义色/矿石白与曜石表面/圆角/间距)与 appCard、AppBadge、三层级胶囊按钮(两个 target 共用)
+│   ├── AppFont.swift                  # 可缩放字体 AppFont 与 .appFont() 修饰器,按全局倍率解析字号(两个 target 共用,小组件默认 1.0)
+│   ├── FontSizeSettings / FontSizeSettingsView   # 字体大小配置(区间/标准值/动态刻度)、持久化 Store 与微信样式预览 + 滑块页
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView / ToggleLiveActivityIntent   # 今日待办、实时活动、快捷指令
 │   ├── PetFeeding* / Feeding* / Food* / NutritionLabelOCR / PetWeight*   # 宠物进食:档案、记录、识图、体重、建议、报告 PDF
 │   ├── PetMedical* / Medical* / LabTrend* / ReportScanner* / MedicineBoxOCR   # 宠物病史:病历、报告扫描识别、趋势、PDF

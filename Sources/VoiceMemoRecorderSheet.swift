@@ -74,7 +74,7 @@ struct VoiceMemoRecorderSheet: View {
                         .fill(statusColor)
                         .frame(width: 8, height: 8)
                     Text(paused ? "已暂停" : "正在录音")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(statusColor)
                 }
                 .padding(.horizontal, 10)
@@ -84,7 +84,7 @@ struct VoiceMemoRecorderSheet: View {
                 Spacer(minLength: 6)
 
                 Label("熄屏 / 切微信不断录", systemImage: "checkmark.shield.fill")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(Self.mintGreen)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -94,7 +94,7 @@ struct VoiceMemoRecorderSheet: View {
             }
 
             Text(VoiceMemoRecord.formatClock(recorder.elapsedSeconds))
-                .font(.system(size: 58, weight: .bold, design: .rounded).monospacedDigit())
+                .appFont(.system(size: 58, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(paused ? Color.secondary : Self.coralRed)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
@@ -102,7 +102,7 @@ struct VoiceMemoRecorderSheet: View {
 
             HStack(spacing: 6) {
                 Image(systemName: "mic.fill")
-                    .font(.caption2)
+                    .appFont(.caption2)
                 Text(recorder.activeInputName)
                     .lineLimit(1)
                 if !recorder.markedTimestamps.isEmpty {
@@ -112,7 +112,7 @@ struct VoiceMemoRecorderSheet: View {
                         .monospacedDigit()
                 }
             }
-            .font(.caption)
+            .appFont(.caption)
             .foregroundStyle(.secondary)
 
             if !recorder.markedTimestamps.isEmpty {
@@ -124,9 +124,9 @@ struct VoiceMemoRecorderSheet: View {
                         ForEach(recorder.markedTimestamps, id: \.self) { ts in
                             HStack(spacing: 3) {
                                 Image(systemName: "star.fill")
-                                    .font(.system(size: 8, weight: .bold))
+                                    .appFont(.system(size: 8, weight: .bold))
                                 Text(VoiceMemoRecord.formatClock(ts))
-                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .appFont(.caption2.weight(.semibold).monospacedDigit())
                             }
                             .foregroundStyle(Self.amberOrange)
                             .padding(.horizontal, 8)
@@ -143,7 +143,7 @@ struct VoiceMemoRecorderSheet: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Self.amberOrange)
                     Text(notice)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -155,7 +155,7 @@ struct VoiceMemoRecorderSheet: View {
 
             if let err = recorder.errorMessage {
                 Text(err)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(Self.coralRed)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -167,18 +167,18 @@ struct VoiceMemoRecorderSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("弱声增强实时监听")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                 Spacer(minLength: 6)
                 if recorder.appliedBoostDB >= 3.0 {
                     Text(String(format: "提亮 +%.0f dB", recorder.appliedBoostDB))
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .appFont(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Self.mintGreen)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(AppTheme.soft(Self.mintGreen, opacity: 0.12), in: Capsule())
                 } else {
                     Text("Measurement 无门限")
-                        .font(.caption2.weight(.medium))
+                        .appFont(.caption2.weight(.medium))
                         .foregroundStyle(Self.cobaltBlue)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -203,7 +203,7 @@ struct VoiceMemoRecorderSheet: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("拾音模式")
-                    .font(.caption2.weight(.medium))
+                    .appFont(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                 Picker("拾音模式", selection: Binding(
                     get: { recorder.preset },
@@ -216,7 +216,7 @@ struct VoiceMemoRecorderSheet: View {
                 .pickerStyle(.segmented)
 
                 Text("弱声灵敏度")
-                    .font(.caption2.weight(.medium))
+                    .appFont(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                 Picker("弱声灵敏度", selection: Binding(
                     get: { recorder.sensitivity },
@@ -236,7 +236,7 @@ struct VoiceMemoRecorderSheet: View {
         let normalized = CGFloat(min(max((db + 60.0) / 52.0, 0.03), 1.0))
         return HStack(spacing: 10) {
             Text(label)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(width: 56, alignment: .leading)
 
@@ -253,7 +253,7 @@ struct VoiceMemoRecorderSheet: View {
             .frame(height: 8)
 
             Text(String(format: "%.0f dB", db))
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 48, alignment: .trailing)
         }
@@ -263,16 +263,16 @@ struct VoiceMemoRecorderSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("实时草稿")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                 Spacer(minLength: 6)
                 Text(VoiceOfflineTranscriber.isOnDeviceChineseReady ? "纯本地实时预览" : "待下载离线听写包")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             if recorder.liveDraftLines.isEmpty {
                 Text("说话停顿约 1 秒后这里会出现端侧草稿；熄屏或切到微信时会静默保留完整录音，结束后再统一精细分人转写。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,11 +283,11 @@ struct VoiceMemoRecorderSheet: View {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 Text(VoiceMemoRecord.formatClock(line.timestamp))
-                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .appFont(.caption2.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(Self.cobaltBlue)
                                 if line.isSoftVoice {
                                     Text(String(format: "弱声捞起 +%.0fdB", line.boostDB))
-                                        .font(.caption2.weight(.medium).monospacedDigit())
+                                        .appFont(.caption2.weight(.medium).monospacedDigit())
                                         .foregroundStyle(Self.amberOrange)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
@@ -295,7 +295,7 @@ struct VoiceMemoRecorderSheet: View {
                                 }
                             }
                             Text(line.text)
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                                 .lineSpacing(2)
                                 .foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -315,7 +315,7 @@ struct VoiceMemoRecorderSheet: View {
         VStack(spacing: 8) {
             if bookmarkFlash {
                 Label("已标记当前时间点，整理时优先置顶到要点", systemImage: "star.fill")
-                    .font(.caption.weight(.medium))
+                    .appFont(.caption.weight(.medium))
                     .foregroundStyle(Self.amberOrange)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
@@ -394,7 +394,7 @@ private struct VoiceRecorderSoftButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 12)
             .padding(.vertical, 13)
@@ -409,7 +409,7 @@ private struct VoiceRecorderPrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 13)

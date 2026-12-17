@@ -123,7 +123,7 @@ struct MedicalReportDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Label(report.category.label, systemImage: report.category.systemImage)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(report.category.color)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -132,7 +132,7 @@ struct MedicalReportDetailView: View {
                 Spacer()
 
                 Text(report.summaryBadgeText)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(report.hasAnyAbnormality ? AppTheme.danger : AppTheme.success)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -143,7 +143,7 @@ struct MedicalReportDetailView: View {
             }
 
             Text(report.title)
-                .font(.title3.weight(.bold))
+                .appFont(.title3.weight(.bold))
 
             VStack(alignment: .leading, spacing: 4) {
                 metaRow(label: "检测时间", value: PetMedicalStore.formatDateTime(report.reportDate))
@@ -168,11 +168,11 @@ struct MedicalReportDetailView: View {
     private func metaRow(label: String, value: String) -> some View {
         HStack {
             Text(label)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(width: 64, alignment: .leading)
             Text(value)
-                .font(.caption.weight(.medium))
+                .appFont(.caption.weight(.medium))
                 .foregroundStyle(.primary)
             Spacer()
         }
@@ -182,12 +182,12 @@ struct MedicalReportDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("检查印象 / 诊断结论", systemImage: "exclamationmark.bubble.fill")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                     .foregroundStyle(Color(hex: "#D97706"))
                 Spacer()
                 if let tagSavedFeedback {
                     Text(tagSavedFeedback)
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(AppTheme.success)
                 }
             }
@@ -195,11 +195,11 @@ struct MedicalReportDetailView: View {
             ForEach(Array(report.impressions.enumerated()), id: \.offset) { idx, impression in
                 HStack(alignment: .top, spacing: 8) {
                     Text("\(idx + 1).")
-                        .font(.caption.weight(.bold).monospacedDigit())
+                        .appFont(.caption.weight(.bold).monospacedDigit())
                         .foregroundStyle(Color(hex: "#D97706"))
                         .padding(.top, 2)
                     Text(impression)
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     if let pet {
@@ -208,7 +208,7 @@ struct MedicalReportDetailView: View {
                             addChronicTag(impression, to: pet)
                         } label: {
                             Text(alreadyAdded ? "已关注" : "+ 关注")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -241,7 +241,7 @@ struct MedicalReportDetailView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("检验指标明细")
-                    .font(.headline)
+                    .appFont(.headline)
                 Spacer()
                 if abnormalCount > 0 {
                     Picker("筛选", selection: $showAbnormalOnly) {
@@ -295,7 +295,7 @@ struct MedicalReportDetailView: View {
                             )
                         } label: {
                             Image(systemName: isTracked ? "star.fill" : "star")
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                                 .foregroundStyle(isTracked ? AppTheme.warning : Color.secondary.opacity(0.45))
                                 .frame(width: 28, height: 28)
                                 .contentShape(Rectangle())
@@ -314,11 +314,11 @@ struct MedicalReportDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(item.displayTitle)
-                            .font(.subheadline.weight(.medium))
+                            .appFont(.subheadline.weight(.medium))
                             .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .primary)
                         if showTrendHint {
                             Image(systemName: "chart.xyaxis.line")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.tertiary)
                         }
                     }
@@ -335,7 +335,7 @@ struct MedicalReportDetailView: View {
                                 .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .secondary)
                         }
                     }
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 }
 
@@ -344,16 +344,16 @@ struct MedicalReportDetailView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(item.valueText)
-                            .font(.headline.weight(.bold).monospacedDigit())
+                            .appFont(.headline.weight(.bold).monospacedDigit())
                             .foregroundStyle(item.flag.isAbnormal ? item.flag.color : .primary)
                         if !item.unit.isEmpty {
                             Text(item.unit)
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     Text(item.flag.shortBadge)
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(item.flag.color)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
@@ -373,7 +373,7 @@ struct MedicalReportDetailView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             Text("检查所见")
-                .font(.headline)
+                .appFont(.headline)
 
             ForEach(Array(cleanedFindings.enumerated()), id: \.offset) { idx, item in
                 if idx > 0 { Divider() }
@@ -381,12 +381,12 @@ struct MedicalReportDetailView: View {
                     HStack(spacing: 6) {
                         if !item.indexNumber.isEmpty {
                             Text("\(item.indexNumber).")
-                                .font(.caption.weight(.bold).monospacedDigit())
+                                .appFont(.caption.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         if !item.organOrRegion.isEmpty {
                             Text(item.organOrRegion)
-                                .font(.caption.weight(.bold))
+                                .appFont(.caption.weight(.bold))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(
@@ -397,7 +397,7 @@ struct MedicalReportDetailView: View {
                         }
                         ForEach(item.measurements, id: \.self) { size in
                             Text(size)
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .appFont(.caption2.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
@@ -405,13 +405,13 @@ struct MedicalReportDetailView: View {
                         Spacer()
                         if item.isAbnormal {
                             Text("关注")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .foregroundStyle(AppTheme.danger)
                         }
                     }
 
                     Text(item.content)
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .foregroundStyle(.primary)
                 }
                 .padding(.vertical, 2)
@@ -426,7 +426,7 @@ struct MedicalReportDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(report.clinicalHints.enumerated()), id: \.offset) { idx, hint in
                         Text(hint)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if idx < report.clinicalHints.count - 1 {
@@ -436,7 +436,7 @@ struct MedicalReportDetailView: View {
                 }
                 .padding(.top, 6)
             }
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
         }
         .appCard()
     }
@@ -444,9 +444,9 @@ struct MedicalReportDetailView: View {
     private func noteCard(_ note: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("个人备注")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             Text(note)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -461,13 +461,13 @@ struct MedicalReportDetailView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("原始报告与扫描件")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 if !report.rawOCRText.isEmpty {
                     Button("查看 OCR 原文") {
                         showingRawText = true
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 }
             }
 
@@ -485,7 +485,7 @@ struct MedicalReportDetailView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(
                                         Text("第\(index + 1)页")
-                                            .font(.caption2.weight(.semibold))
+                                            .appFont(.caption2.weight(.semibold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
@@ -504,18 +504,18 @@ struct MedicalReportDetailView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "doc.richtext.fill")
-                            .font(.title2)
+                            .appFont(.title2)
                             .foregroundStyle(AppTheme.brand)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(pdfAtt.caption.isEmpty ? "原始 PDF 报告" : pdfAtt.caption)
-                                .font(.subheadline.weight(.semibold))
+                                .appFont(.subheadline.weight(.semibold))
                             Text("点击查看全部页面与超声/分布图")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .padding(10)
@@ -524,7 +524,7 @@ struct MedicalReportDetailView: View {
                 .buttonStyle(.plain)
             } else {
                 Text("未附加原图或 PDF 文件")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -546,7 +546,7 @@ struct MedicalReportDetailView: View {
         NavigationStack {
             ScrollView {
                 Text(rawText)
-                    .font(.footnote.monospaced())
+                    .appFont(.footnote.monospaced())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding()
@@ -612,7 +612,7 @@ struct IndicatorRangeBar: View {
                 Spacer()
                 Text("高")
             }
-            .font(.system(size: 9, weight: .medium))
+            .appFont(.system(size: 9, weight: .medium))
             .foregroundStyle(.tertiary)
         }
     }
@@ -830,7 +830,7 @@ struct MedicalVisitEditorSheet: View {
                 if let syncBanner {
                     Section {
                         Label(syncBanner, systemImage: "checkmark.circle.fill")
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(AppTheme.success)
                     }
                 }
@@ -1035,19 +1035,19 @@ struct MedicalVisitEditorSheet: View {
                 .buttonStyle(.bordered)
                 .disabled(remainingSymptomPhotoSlots == 0 || isLoadingSymptomPhotos)
             }
-            .font(.caption.weight(.semibold))
+            .appFont(.caption.weight(.semibold))
             .controlSize(.small)
 
             if isLoadingSymptomPhotos {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("正在处理症状图片…")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             } else if let symptomPhotoNotice {
                 Label(symptomPhotoNotice, systemImage: "exclamationmark.circle")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppTheme.warning)
             }
 
@@ -1075,7 +1075,7 @@ struct MedicalVisitEditorSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(
                             Text("\(idx + 1)")
-                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .appFont(.caption2.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
@@ -1088,16 +1088,16 @@ struct MedicalVisitEditorSheet: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         TextField("添加该图片备注（如：左耳红肿、呕吐物）", text: $draft.caption, axis: .vertical)
-                            .font(.subheadline)
+                            .appFont(.subheadline)
                             .lineLimit(1...3)
 
                         HStack(spacing: 4) {
                             Text(PetMedicalStore.formatDateTime(draft.createdAt))
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .foregroundStyle(.tertiary)
                             if draft.existingAttachment != nil && draft.previewImage == nil {
                                 Text("· 原图未在当前设备")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.orange)
                             }
                         }
@@ -1111,7 +1111,7 @@ struct MedicalVisitEditorSheet: View {
                         }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.title3)
+                            .appFont(.title3)
                             .foregroundStyle(.secondary)
                             .padding(.top, 2)
                     }
@@ -1125,7 +1125,7 @@ struct MedicalVisitEditorSheet: View {
                 Text("当前症状图片")
                 Spacer()
                 Text("\(symptomDrafts.count)/\(MedicalVisit.maxSymptomPhotos) 张")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(symptomDrafts.count >= MedicalVisit.maxSymptomPhotos ? AppTheme.warning : .secondary)
             }
         } footer: {
@@ -1165,14 +1165,14 @@ struct MedicalVisitEditorSheet: View {
                 .buttonStyle(.bordered)
                 .disabled(isScanningPreventiveBox)
             }
-            .font(.caption.weight(.semibold))
+            .appFont(.caption.weight(.semibold))
             .controlSize(.small)
 
             if isScanningPreventiveBox {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("正在离线识别药盒品牌、规格与适用体重…")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             } else if let preventiveScanMessage {
@@ -1181,14 +1181,14 @@ struct MedicalVisitEditorSheet: View {
                         preventiveScanMessage,
                         systemImage: preventiveScanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(preventiveScanIsError ? Color.red : AppTheme.success)
 
                     if !preventiveRawOCR.isEmpty {
                         Button("查看药盒识别原文") {
                             showingPreventiveRawOCR = true
                         }
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .buttonStyle(.borderless)
                     }
                 }
@@ -1253,7 +1253,7 @@ struct MedicalVisitEditorSheet: View {
                 HStack {
                     if let listName = preventiveReminderList {
                         Label("已写入「\(listName)」", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(AppTheme.success)
                     }
                     Spacer()
@@ -1299,21 +1299,21 @@ struct MedicalVisitEditorSheet: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(med.displayNameWithBrand)
-                                    .font(.subheadline.weight(.semibold))
+                                    .appFont(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
                                 if !med.summaryLine.isEmpty {
                                     Text(med.summaryLine)
-                                        .font(.caption)
+                                        .appFont(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 // 拼好了再给 Text：内联三目加拼接会让类型检查器超时
                                 let periodLine: String = medicationDayText(med.startDate) + "起"
                                 Text(periodLine)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                 if !med.activeIngredient.isEmpty {
                                     Text("成分：\(med.activeIngredient)")
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -1355,7 +1355,7 @@ struct MedicalVisitEditorSheet: View {
                             in: range,
                             displayedComponents: .date
                         )
-                        .font(.caption)
+                        .appFont(.caption)
                         .datePickerStyle(.compact)
                     }
                 }
@@ -1394,7 +1394,7 @@ struct MedicalVisitEditorSheet: View {
                 }
                 .buttonStyle(.bordered)
             }
-            .font(.caption.weight(.semibold))
+            .appFont(.caption.weight(.semibold))
             .controlSize(.small)
         } header: {
             Text("用药记录（点击条目可修改品牌与计量）")
@@ -1427,7 +1427,7 @@ struct MedicalVisitEditorSheet: View {
                 HStack {
                     if let listName = followUpReminderList {
                         Label("已写入「\(listName)」", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(AppTheme.success)
                     }
                     Spacer()
@@ -1454,7 +1454,7 @@ struct MedicalVisitEditorSheet: View {
 
     private func quickOffsetButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
-            .font(.caption.weight(.medium))
+            .appFont(.caption.weight(.medium))
             .buttonStyle(.bordered)
             .controlSize(.mini)
     }
@@ -1599,7 +1599,7 @@ struct MedicalVisitEditorSheet: View {
         NavigationStack {
             ScrollView {
                 Text(text.isEmpty ? "暂无识别文本" : text)
-                    .font(.footnote.monospaced())
+                    .appFont(.footnote.monospaced())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding()
@@ -1880,14 +1880,14 @@ struct MedicationEntryEditorSheet: View {
                         .buttonStyle(.bordered)
                         .disabled(isRecognizing)
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .controlSize(.small)
 
                     if isRecognizing {
                         HStack(spacing: 8) {
                             ProgressView()
                             Text("正在离线识别药盒品牌、规格与剂量…")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } else if let scanMessage {
@@ -1896,14 +1896,14 @@ struct MedicationEntryEditorSheet: View {
                                 scanMessage,
                                 systemImage: scanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                             )
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(scanIsError ? Color.red : AppTheme.success)
 
                             if !rawOCRText.isEmpty {
                                 Button("查看识别原文") {
                                     showingRawOCR = true
                                 }
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .buttonStyle(.borderless)
                             }
                         }
@@ -1958,7 +1958,7 @@ struct MedicationEntryEditorSheet: View {
                                 Button(preset) {
                                     frequency = preset
                                 }
-                                .font(.caption2.weight(.medium))
+                                .appFont(.caption2.weight(.medium))
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
                             }
@@ -2048,7 +2048,7 @@ struct MedicationEntryEditorSheet: View {
                 NavigationStack {
                     ScrollView {
                         Text(rawOCRText.isEmpty ? "暂无识别文本" : rawOCRText)
-                            .font(.footnote.monospaced())
+                            .appFont(.footnote.monospaced())
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                             .padding()
@@ -2199,7 +2199,7 @@ struct CreateSystemReminderSheet: View {
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(.red)
                     }
                 }
@@ -2324,14 +2324,14 @@ struct PetHealthTagsEditorSheet: View {
                             Spacer()
                             if let spec = parsed.specimenLabel {
                                 Text(spec)
-                                    .font(.caption2.weight(.semibold))
+                                    .appFont(.caption2.weight(.semibold))
                                     .foregroundStyle(Color(hex: "#0EA5E9"))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
                             } else if info.title != info.shortCode {
                                 Text(info.shortCode)
-                                    .font(.caption.monospaced())
+                                    .appFont(.caption.monospaced())
                                     .foregroundStyle(.secondary)
                             }
                         }

@@ -288,7 +288,7 @@ struct VoiceMemoDetailView: View {
         .overlay(alignment: .bottom) {
             if let toastMessage {
                 Text(toastMessage)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -457,7 +457,7 @@ struct VoiceMemoDetailView: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(memo.title)
-                        .font(.title3.weight(.bold))
+                        .appFont(.title3.weight(.bold))
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -471,7 +471,7 @@ struct VoiceMemoDetailView: View {
                         Text(badge.text)
                             .foregroundStyle(badge.color)
                     }
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
@@ -483,7 +483,7 @@ struct VoiceMemoDetailView: View {
                     editingTitle = true
                 } label: {
                     Image(systemName: "pencil.circle.fill")
-                        .font(.title3)
+                        .appFont(.title3)
                         .foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -514,7 +514,7 @@ struct VoiceMemoDetailView: View {
                             .fill(Self.cobaltBlue)
                             .frame(width: 44, height: 44)
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 17, weight: .bold))
+                            .appFont(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .offset(x: player.isPlaying ? 0 : 1.5)
                     }
@@ -537,7 +537,7 @@ struct VoiceMemoDetailView: View {
                         Spacer()
                         Text(VoiceMemoRecord.formatClock(player.duration > 0 ? player.duration : memo.duration))
                     }
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 }
 
@@ -545,7 +545,7 @@ struct VoiceMemoDetailView: View {
                     player.cycleRate()
                 } label: {
                     Text(String(format: "%.2gx", player.playbackRate))
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Self.cobaltBlue)
                         .frame(minWidth: 42)
                         .padding(.horizontal, 6)
@@ -573,7 +573,7 @@ struct VoiceMemoDetailView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                     Text(err)
                 }
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(Self.coralRed)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -587,7 +587,7 @@ struct VoiceMemoDetailView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 Text("说话人")
-                    .font(.caption2.weight(.medium))
+                    .appFont(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.trailing, 2)
 
@@ -601,14 +601,14 @@ struct VoiceMemoDetailView: View {
                                 .frame(width: 7, height: 7)
                             if sp.isPriority {
                                 Image(systemName: "star.fill")
-                                    .font(.system(size: 9))
+                                    .appFont(.system(size: 9))
                                     .foregroundStyle(Self.amberOrange)
                             }
                             Text(sp.name)
-                                .font(.caption.weight(.medium))
+                                .appFont(.caption.weight(.medium))
                                 .lineLimit(1)
                             Image(systemName: "pencil")
-                                .font(.system(size: 9, weight: .semibold))
+                                .appFont(.system(size: 9, weight: .semibold))
                                 .opacity(0.55)
                         }
                         .foregroundStyle(sp.color)
@@ -639,11 +639,11 @@ struct VoiceMemoDetailView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text(stage)
-                    .font(.subheadline.weight(.medium))
+                    .appFont(.subheadline.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 Text("\(Int((clamped * 100).rounded()))%")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .appFont(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Self.cobaltBlue)
             }
             ProgressView(value: clamped)
@@ -661,13 +661,13 @@ struct VoiceMemoDetailView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Self.amberOrange)
                 Text(memo.processingState == .needsOfflineModel ? "端侧离线语言包未就绪" : "部分转写遇到问题")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }
 
             if !memo.statusNote.isEmpty {
                 Text(memo.statusNote)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -717,10 +717,10 @@ struct VoiceMemoDetailView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles.rectangle.stack")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(Self.cobaltBlue)
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -729,7 +729,7 @@ struct VoiceMemoDetailView: View {
                         modernBannerExpanded.toggle()
                     }
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(Self.cobaltBlue)
                 .buttonStyle(.plain)
 
@@ -737,7 +737,7 @@ struct VoiceMemoDetailView: View {
                     dismissedModernBanner = true
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
+                        .appFont(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
@@ -753,7 +753,7 @@ struct VoiceMemoDetailView: View {
                             ? "当前使用系统基础分段引擎，长录音停顿易被截断且字数偏少。下载 226MB SenseVoice 离线大模型（完全本地运行），或在设置里直接共用「宠物进食」已配置的云端 Key，可显著提升完整度。"
                             : "当前机器支持苹果官方全新离线长语音模型（仅下载系统模型，录音仍严格不出手机），升级后错词更少、全文断句更自然。"
                     )
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -762,7 +762,7 @@ struct VoiceMemoDetailView: View {
                             ProgressView(value: min(max(dl.fraction, 0), 1))
                                 .tint(Self.cobaltBlue)
                             Text(dl.status)
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -868,10 +868,10 @@ struct VoiceMemoDetailView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Self.mintGreen)
                 Text("检测到词错修改：「\(suggestion.wrong)」→「\(suggestion.right)」")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
             }
             Text("是否把本条纪要其余位置的「\(suggestion.wrong)」一并改掉，并记住到全局自动纠错词典？")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -912,7 +912,7 @@ struct VoiceMemoDetailView: View {
                     HStack(spacing: 6) {
                         ForEach(memo.keywords, id: \.self) { kw in
                             Text("#\(kw)")
-                                .font(.caption.weight(.medium))
+                                .appFont(.caption.weight(.medium))
                                 .foregroundStyle(Self.cobaltBlue)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
@@ -932,9 +932,9 @@ struct VoiceMemoDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("讲话要点与结论")
-                    .font(.headline)
+                    .appFont(.headline)
                 Text("\(memo.keyPoints.count) 条")
-                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .appFont(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(AppTheme.deviceBadge)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -962,7 +962,7 @@ struct VoiceMemoDetailView: View {
 
             if memo.keyPoints.isEmpty {
                 Text("暂无提取要点，可切到「时间轴」手动标星重点句，或检查转写内容。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
             } else {
@@ -982,7 +982,7 @@ struct VoiceMemoDetailView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(point.category.label)
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(categoryColor)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -990,14 +990,14 @@ struct VoiceMemoDetailView: View {
 
                 if !point.speakerName.isEmpty {
                     Text(point.speakerName)
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(speakerColor)
                         .lineLimit(1)
                 }
 
                 if point.isManualStar {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 10))
+                        .appFont(.system(size: 10))
                         .foregroundStyle(Self.amberOrange)
                         .accessibilityLabel("手动重点标记")
                 }
@@ -1014,9 +1014,9 @@ struct VoiceMemoDetailView: View {
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 8, weight: .bold))
+                                .appFont(.system(size: 8, weight: .bold))
                             Text(VoiceMemoRecord.formatClock(ts))
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .appFont(.caption2.weight(.semibold).monospacedDigit())
                         }
                         .foregroundStyle(Self.cobaltBlue)
                         .padding(.horizontal, 7)
@@ -1029,7 +1029,7 @@ struct VoiceMemoDetailView: View {
             }
 
             Text(point.text)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .lineSpacing(2)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1046,17 +1046,17 @@ struct VoiceMemoDetailView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("待办清单")
-                            .font(.headline)
+                            .appFont(.headline)
                         if memo.pendingActionCount > 0 {
                             Text("剩 \(memo.pendingActionCount)")
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .appFont(.caption2.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Self.amberOrange)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(AppTheme.soft(Self.amberOrange, opacity: 0.12), in: Capsule())
                         } else if !memo.actionItems.isEmpty {
                             Text("已清")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .foregroundStyle(Self.mintGreen)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
@@ -1064,7 +1064,7 @@ struct VoiceMemoDetailView: View {
                         }
                     }
                     Text("仅在本条纪要内勾选，不写入提醒事项")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
@@ -1078,7 +1078,7 @@ struct VoiceMemoDetailView: View {
 
             if memo.actionItems.isEmpty {
                 Text("未自动检出明确行动项，可点右上角「添加」自行记一条。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 2)
             } else {
@@ -1098,7 +1098,7 @@ struct VoiceMemoDetailView: View {
                 store.toggleActionItem(memoID: memo.id, itemID: item.id)
             } label: {
                 Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 21, weight: .regular))
+                    .appFont(.system(size: 21, weight: .regular))
                     .foregroundStyle(item.isDone ? Self.mintGreen : Self.cobaltBlue)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
@@ -1108,8 +1108,8 @@ struct VoiceMemoDetailView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title)
-                    .font(.subheadline)
                     .strikethrough(item.isDone)
+                    .appFont(.subheadline)
                     .foregroundStyle(item.isDone ? .secondary : .primary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1133,7 +1133,7 @@ struct VoiceMemoDetailView: View {
                             } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "play.fill")
-                                        .font(.system(size: 8, weight: .bold))
+                                        .appFont(.system(size: 8, weight: .bold))
                                     Text(VoiceMemoRecord.formatClock(ts))
                                         .monospacedDigit()
                                 }
@@ -1142,7 +1142,7 @@ struct VoiceMemoDetailView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -1154,7 +1154,7 @@ struct VoiceMemoDetailView: View {
                 store.deleteActionItem(memoID: memo.id, itemID: item.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
@@ -1193,10 +1193,10 @@ struct VoiceMemoDetailView: View {
             } else if fullTextMode == .plain {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("长按文字可自由拖选复制片段；点上方「编辑全文」可直接校对")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                     Text(fullText)
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .lineSpacing(6)
                         .foregroundStyle(.primary)
                         .textSelection(.enabled)
@@ -1213,9 +1213,9 @@ struct VoiceMemoDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("全文转文字")
-                    .font(.headline)
+                    .appFont(.headline)
                 Text("共 \(fullText.count) 字")
-                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .appFont(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Self.cobaltBlue)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -1255,10 +1255,10 @@ struct VoiceMemoDetailView: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 TextField("在全文中搜索关键词...", text: $fullTextSearch)
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 if !fullTextSearch.isEmpty {
@@ -1266,7 +1266,7 @@ struct VoiceMemoDetailView: View {
                         fullTextSearch = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
@@ -1295,13 +1295,13 @@ struct VoiceMemoDetailView: View {
             Text(searchQuery.isEmpty
                  ? "已自动高亮识别出的决策与要点句；点击句子试听，长按可标星、纠错或复制"
                  : "已筛选包含「\(searchQuery)」的句子，共 \(matchedCount) 句")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
 
             if paragraphViews.isEmpty {
                 Text("没有找到包含该关键词的句子，换个词试试。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 24)
@@ -1310,7 +1310,7 @@ struct VoiceMemoDetailView: View {
                 ForEach(paragraphViews) { paragraph in
                     VStack(alignment: .leading, spacing: 8) {
                         Text("第 \(paragraph.id + 1) 段")
-                            .font(.caption2.weight(.semibold))
+                            .appFont(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
 
                         ForEach(Array(paragraph.sentences.enumerated()), id: \.offset) { _, sentence in
@@ -1339,7 +1339,7 @@ struct VoiceMemoDetailView: View {
             if let highlight {
                 HStack(spacing: 6) {
                     Text(highlight.isManualStar ? "★ 重点语句" : highlight.category.label)
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(highlightColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -1348,18 +1348,18 @@ struct VoiceMemoDetailView: View {
                     if let ts = timestamp {
                         HStack(spacing: 3) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 7, weight: .bold))
+                                .appFont(.system(size: 7, weight: .bold))
                             Text(VoiceMemoRecord.formatClock(ts))
                                 .monospacedDigit()
                         }
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                     }
                 }
             }
 
             Text(sentence)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .lineSpacing(5)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1433,7 +1433,7 @@ struct VoiceMemoDetailView: View {
     private func actionPill(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(tint)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
@@ -1491,14 +1491,14 @@ struct VoiceMemoDetailView: View {
             if !memo.utterances.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "hand.tap")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                     Text("点击气泡定位播放；长按可标星、纠错或高敏重转")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 6)
                     Text("共 \(memo.utterances.count) 句")
-                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .appFont(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 4)
@@ -1542,17 +1542,17 @@ struct VoiceMemoDetailView: View {
                     .fill(color)
                     .frame(width: 8, height: 8)
                 Text(speaker?.name ?? "说话人")
-                    .font(.caption.weight(.bold))
+                    .appFont(.caption.weight(.bold))
                     .foregroundStyle(color)
                     .lineLimit(1)
 
                 Text(VoiceMemoRecord.formatClock(utt.startTime))
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
 
                 if utt.isSoftVoice {
                     Text(String(format: "弱声 +%.0fdB", max(6.0, utt.appliedBoostDB)))
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .appFont(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Self.amberOrange)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -1565,7 +1565,7 @@ struct VoiceMemoDetailView: View {
                     store.toggleUtteranceStar(memoID: memo.id, utteranceID: utt.id)
                 } label: {
                     Image(systemName: utt.isStarred ? "star.fill" : "star")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(utt.isStarred ? Self.amberOrange : Color.secondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
@@ -1581,7 +1581,7 @@ struct VoiceMemoDetailView: View {
                     )
                 } label: {
                     Label(isCurrentlyPlaying ? "播放中" : "试听", systemImage: isCurrentlyPlaying ? "speaker.wave.2.fill" : "play.fill")
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(playTint)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
@@ -1591,7 +1591,7 @@ struct VoiceMemoDetailView: View {
             }
 
             Text(utt.text.isEmpty ? "（未识别出清晰字词，可点下方「高敏重转」或用弱声增强试听后补充）" : utt.text)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .lineSpacing(3)
                 .foregroundStyle(utt.text.isEmpty ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1607,7 +1607,7 @@ struct VoiceMemoDetailView: View {
 
             HStack(spacing: 8) {
                 Text(utteranceMetaText(utt))
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
@@ -1771,7 +1771,7 @@ private struct VoiceMemoPrimaryCapsuleStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.caption.weight(.semibold))
+            .appFont(.caption.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -1788,7 +1788,7 @@ private struct VoiceMemoSoftCapsuleStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.caption.weight(.semibold))
+            .appFont(.caption.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -1983,20 +1983,20 @@ private struct VoiceFullTranscriptEditorSheet: View {
             VStack(spacing: 0) {
                 HStack {
                     Text("修改后将自动重新提炼「讲话要点与结论」")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("整理断句排版") {
                         draftText = VoiceTranscriptCorrector.formatFullTranscriptParagraphs(draftText)
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .background(AppTheme.cardBackground)
 
                 TextEditor(text: $draftText)
-                    .font(.body)
+                    .appFont(.body)
                     .padding(12)
             }
             .navigationTitle("编辑全文转文字")
@@ -2059,7 +2059,7 @@ private struct VoiceQuickWordReplaceSheet: View {
 
                     if !wrongText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text("当前纪要内共命中 \(matchCount) 处")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(matchCount > 0 ? AppTheme.success : .secondary)
                     }
                 }

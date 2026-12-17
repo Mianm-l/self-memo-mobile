@@ -130,7 +130,7 @@ struct PetWeightTrendView: View {
                         selectedPetID = item.id
                     } label: {
                         Text(item.name)
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .appFont(.subheadline.weight(isSelected ? .semibold : .regular))
                             .lineLimit(1)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -158,13 +158,13 @@ struct PetWeightTrendView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(analysis.effective.usesProfileFallback ? "档案体重（尚无称重记录）" : "有效体重")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(WeightFormat.kg(effectiveKg))
-                            .font(.system(size: 34, weight: .bold).monospacedDigit())
+                            .appFont(.system(size: 34, weight: .bold).monospacedDigit())
                         Text("kg")
-                            .font(.subheadline.weight(.medium))
+                            .appFont(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -188,7 +188,7 @@ struct PetWeightTrendView: View {
 
     private func trendBadge(_ trend: WeightTrend, color: Color) -> some View {
         Text(trendBadgeText(trend))
-            .font(.caption.weight(.semibold).monospacedDigit())
+            .appFont(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(color)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -210,22 +210,22 @@ struct PetWeightTrendView: View {
             let changeKg = currentKg - previousKg
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(changeKg <= 0 ? "↓" : "↑") \(WeightFormat.kg(abs(changeKg))) kg")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .appFont(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(color)
                 Text("较上周 \(WeightFormat.signedPct(changePct))")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         } else {
             Text("本周与上周各记满 3 次后给出趋势结论")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
         }
 
         let fasted = analysis.recentFastedReadings(limit: 6)
         if let first = fasted.first, let last = fasted.last, fasted.count >= 2 {
             Text("最近 \(fasted.count) 次空腹读数 \(WeightFormat.kg(first.entry.weightKg)) → \(WeightFormat.kg(last.entry.weightKg)) kg")
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }
@@ -258,13 +258,13 @@ struct PetWeightTrendView: View {
     private func statCell(label: String, value: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .appFont(.subheadline.weight(.semibold).monospacedDigit())
             if !detail.isEmpty {
                 Text(detail)
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -304,9 +304,9 @@ struct PetWeightTrendView: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("按 \(WeightFormat.kg(analysis.effective.value)) kg 体重，每日所需约 \(Int(suggestedKcal)) kcal")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                     Text("当前目标 \(Int(target.rounded())) kcal · 相差 \(WeightFormat.pct(diffRatio * 100))")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -330,7 +330,7 @@ struct PetWeightTrendView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("体重记录")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 Picker("范围", selection: $range) {
                     ForEach(ChartRange.allCases) { item in
@@ -346,7 +346,7 @@ struct PetWeightTrendView: View {
 
             if visible.isEmpty {
                 Text("这个范围内还没有称重记录")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
             } else {
@@ -502,7 +502,7 @@ struct PetWeightTrendView: View {
     private func annotationLabel(_ reading: WeightReadingAnalysis) -> some View {
         let color = reading.verdict.color
         return Text(reading.verdict.label)
-            .font(.caption2.weight(.semibold))
+            .appFont(.caption2.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -513,13 +513,13 @@ struct PetWeightTrendView: View {
     private var legendRow: some View {
         HStack(spacing: 12) {
             WeightLegendItem(style: .dot, color: Self.cobaltBlue, label: "空腹")
-                .font(.caption2)
+                .appFont(.caption2)
             WeightLegendItem(style: .ring, color: Self.amberOrange, label: "餐后")
-                .font(.caption2)
+                .appFont(.caption2)
             WeightLegendItem(style: .dash, color: Self.mintGreen, label: "有效体重")
-                .font(.caption2)
+                .appFont(.caption2)
             WeightLegendItem(style: .band, color: Self.mintGreen, label: "波动带")
-                .font(.caption2)
+                .appFont(.caption2)
             Spacer(minLength: 0)
         }
     }
@@ -530,18 +530,18 @@ struct PetWeightTrendView: View {
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(WeightFormat.dateTime(reading.entry.measuredAt)) · \(reading.context.condition.label)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .appFont(.caption.weight(.semibold).monospacedDigit())
                     .lineLimit(1)
                 Text("\(reading.conditionDetailText) · \(selectedDeltaText(reading))")
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             Text("\(WeightFormat.kg(reading.entry.weightKg)) kg")
-                .font(.subheadline.weight(.bold).monospacedDigit())
+                .appFont(.subheadline.weight(.bold).monospacedDigit())
             Text(reading.verdict.label)
-                .font(.caption2.weight(.semibold))
+                .appFont(.caption2.weight(.semibold))
                 .foregroundStyle(color)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
@@ -550,7 +550,7 @@ struct PetWeightTrendView: View {
                 selectedDate = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -576,10 +576,10 @@ struct PetWeightTrendView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(Self.cobaltBlue)
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -590,7 +590,7 @@ struct PetWeightTrendView: View {
                             .frame(width: 5, height: 5)
                             .padding(.top, 6)
                         Text(line)
-                            .font(.caption.monospacedDigit())
+                            .appFont(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -655,10 +655,10 @@ struct PetWeightTrendView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("历次称重")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
                 Text("共 \(all.count) 次")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
@@ -676,7 +676,7 @@ struct PetWeightTrendView: View {
                     showAllHistory = true
                 } label: {
                     Text("显示全部 \(all.count) 次")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -699,10 +699,10 @@ struct PetWeightTrendView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(WeightFormat.dateTime(reading.entry.measuredAt))
-                        .font(.subheadline.weight(.medium).monospacedDigit())
+                        .appFont(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(.primary)
                     Text("\(reading.conditionDetailText) · \(reading.verdict.label) · \(reading.weightText)")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -711,15 +711,15 @@ struct PetWeightTrendView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(WeightFormat.kg(reading.entry.weightKg)) kg")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(.primary)
                     Text(historyDetailText(reading, trend: trend))
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(color)
                 }
 
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
             }
             .padding(.vertical, 10)
@@ -755,16 +755,16 @@ struct PetWeightTrendView: View {
     private func emptyCard(pet: PetProfile) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("还没有称重记录")
-                .font(.subheadline.weight(.semibold))
+                .appFont(.subheadline.weight(.semibold))
             Text("连续记录后，这里会给出「真的瘦了 / 真的胖了 / 只是吃撑了」的判断，并按最新体重更新每日所需。")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 logTarget = .create(petID: pet.id)
             } label: {
                 Text("记第一次体重")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

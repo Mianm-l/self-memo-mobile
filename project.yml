@@ -139,6 +139,7 @@ targets:
       - Resources
       - path: Sources/TodoRowView.swift
       - path: Sources/AppTheme.swift
+      - path: Sources/AppFont.swift
       - path: Sources/RemindersStore.swift
       - path: Sources/TransparentBackgroundStore.swift
       - path: Sources/MemoActivityAttributes.swift

@@ -122,10 +122,10 @@ struct PetMedicalBackupSheet: View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text("存储位置")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         Text(medicalStore.storageLocationDescription)
-                            .font(.caption)
+                            .appFont(.caption)
                     }
                 } header: {
                     SheetStepHeader(step: 1, title: "当前本地数据", subtitle: "备份范围：宠物病史全量")
@@ -165,17 +165,17 @@ struct PetMedicalBackupSheet: View {
                         HStack(spacing: 8) {
                             ProgressView()
                             Text("正在打包病史记录与附件文件…")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } else if let packedFullBackup {
                         HStack {
                             Label("已生成完整备份", systemImage: "checkmark.circle.fill")
-                                .font(.footnote.weight(.semibold))
+                                .appFont(.footnote.weight(.semibold))
                                 .foregroundStyle(AppTheme.success)
                             Spacer()
                             Text("\(packedFullBackup.attachmentCount) 个附件 · \(packedFullBackup.sizeDescription)")
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
 
@@ -208,7 +208,7 @@ struct PetMedicalBackupSheet: View {
                         HStack(spacing: 8) {
                             ProgressView()
                             Text("正在解析备份文件…")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }

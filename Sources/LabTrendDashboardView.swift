@@ -350,16 +350,16 @@ struct LabTrendDashboardView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.footnote.weight(.semibold))
+                    .appFont(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                 TextField("搜索指标名称或缩写，如 cCRP / WBC…", text: $searchText)
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                 if !searchText.isEmpty {
                     Button {
                         searchText = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
@@ -399,7 +399,7 @@ struct LabTrendDashboardView: View {
             selectedSpecimenKey = specimenKey
         } label: {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(isSelected ? AppTheme.brand : .primary)
                 .padding(.horizontal, 13)
                 .frame(height: 32)
@@ -438,12 +438,12 @@ struct LabTrendDashboardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Text(series.displayName)
-                        .font(.subheadline.weight(.bold))
+                        .appFont(.subheadline.weight(.bold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if !series.specimenLabel.isEmpty {
                         Text(series.specimenLabel)
-                            .font(.caption2.weight(.semibold))
+                            .appFont(.caption2.weight(.semibold))
                             .foregroundStyle(Color(hex: "#0EA5E9"))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
@@ -456,13 +456,13 @@ struct LabTrendDashboardView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(latest?.valueText ?? "—")
-                                .font(.title2.weight(.bold).monospacedDigit())
+                                .appFont(.title2.weight(.bold).monospacedDigit())
                                 .foregroundStyle(isAbnormal ? (latest?.flag.color ?? .primary) : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             if let latest, !latest.unit.isEmpty {
                                 Text(latest.unit)
-                                    .font(.caption.weight(.medium))
+                                    .appFont(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -473,13 +473,13 @@ struct LabTrendDashboardView: View {
 
                         if let delta = series.deltaText {
                             Text(delta)
-                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .appFont(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(AppTheme.brand)
                                 .lineLimit(1)
                         }
 
                         Text("共 \(series.points.count) 次记录" + (latest.map { " · 最近 \(PetMedicalStore.formatShortDate($0.date))" } ?? ""))
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -503,7 +503,7 @@ struct LabTrendDashboardView: View {
                 )
             } label: {
                 Image(systemName: isTracked ? "star.fill" : "star")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(isTracked ? AppTheme.warning : Color.secondary.opacity(0.55))
                     .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
@@ -610,10 +610,10 @@ struct LabTrendSeriesDetailView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
                         Text(series.displayName)
-                            .font(.headline)
+                            .appFont(.headline)
                         if !series.specimenLabel.isEmpty {
                             Text(series.specimenLabel)
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .foregroundStyle(Color(hex: "#0EA5E9"))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
@@ -629,13 +629,13 @@ struct LabTrendSeriesDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let latest = series.latestPoint {
                             Text(latest.valueText)
-                                .font(.system(size: 34, weight: .bold).monospacedDigit())
+                                .appFont(.system(size: 34, weight: .bold).monospacedDigit())
                                 .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                             if !latest.unit.isEmpty {
                                 Text(latest.unit)
-                                    .font(.subheadline.weight(.medium))
+                                    .appFont(.subheadline.weight(.medium))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -643,10 +643,10 @@ struct LabTrendSeriesDetailView: View {
                         if let delta = series.deltaText {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("较上次")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                 Text(delta)
-                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .appFont(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(AppTheme.brand)
                                     .lineLimit(1)
                             }
@@ -655,7 +655,7 @@ struct LabTrendSeriesDetailView: View {
 
                     if let latest = series.latestPoint, !latest.referenceText.isEmpty {
                         Text("参考范围：\(latest.referenceText) \(series.unit)")
-                            .font(.caption.monospacedDigit())
+                            .appFont(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
 
@@ -664,7 +664,7 @@ struct LabTrendSeriesDetailView: View {
 
                     if series.points.count == 1 {
                         Text("当前仅有 1 次检测记录，后续复查录入同一指标后将自动连成趋势折线。")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -673,7 +673,7 @@ struct LabTrendSeriesDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
                         Text("历次检测明细")
-                            .font(.headline)
+                            .appFont(.headline)
                         AppBadge(text: "\(series.points.count) 次", color: AppTheme.deviceBadge)
                     }
 
@@ -689,25 +689,25 @@ struct LabTrendSeriesDetailView: View {
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(PetMedicalStore.formatDateTime(point.date))
-                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .appFont(.caption.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(.primary)
                                     Text([point.hospitalName, point.reportTitle, point.specimenLabel].filter { !$0.isEmpty }.joined(separator: " · "))
-                                        .font(.caption)
+                                        .appFont(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                     if !point.conclusion.isEmpty {
                                         Text(point.conclusion)
-                                            .font(.caption2)
+                                            .appFont(.caption2)
                                             .foregroundStyle(point.flag.color)
                                     }
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 2) {
                                     Text(point.unit.isEmpty ? point.valueText : "\(point.valueText) \(point.unit)")
-                                        .font(.subheadline.weight(.bold).monospacedDigit())
+                                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                                         .foregroundStyle(point.flag.isAbnormal ? point.flag.color : .primary)
                                     Text(point.flag.shortBadge)
-                                        .font(.caption2.weight(.semibold))
+                                        .appFont(.caption2.weight(.semibold))
                                         .foregroundStyle(point.flag.color)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 1.5)
@@ -821,7 +821,7 @@ struct LabTrendChartView: View {
                 .annotation(position: .top, spacing: 4) {
                     if !compact || series.points.count <= 5 {
                         Text(point.valueText)
-                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .appFont(.caption2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(point.flag.isAbnormal ? point.flag.color : .secondary)
                     }
                 }

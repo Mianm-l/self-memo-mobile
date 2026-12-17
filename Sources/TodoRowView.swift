@@ -20,7 +20,7 @@ struct TodoRowView: View {
         let circleSize: CGFloat = lockScreen ? 12 : (compact ? 14 : (liveActivity ? 16 : 18))
         let lineWidth: CGFloat = lockScreen ? 1.2 : (compact ? 1.4 : 1.7)
         let checkFontSize: CGFloat = lockScreen ? 7 : (compact ? 8 : (liveActivity ? 9 : 10))
-        let titleFont: Font = (lockScreen || compact) ? .system(size: 12) : .system(size: 14)
+        let titleFont: AppFont = (lockScreen || compact) ? .system(size: 12) : .system(size: 14)
         let spacing: CGFloat = (lockScreen || compact) ? 6 : 8
         let displayTitle = (listPrefix.map { $0.isEmpty ? title : "[\($0)] \(title)" }) ?? title
 
@@ -34,15 +34,15 @@ struct TodoRowView: View {
                     .strokeBorder(strokeColor, lineWidth: lineWidth)
                 if done {
                     Image(systemName: "checkmark")
-                        .font(.system(size: checkFontSize, weight: .bold))
+                        .appFont(.system(size: checkFontSize, weight: .bold))
                         .foregroundStyle(lockScreen ? AnyShapeStyle(.secondary) : AnyShapeStyle(AppTheme.success))
                 }
             }
             .frame(width: circleSize, height: circleSize)
 
             Text(displayTitle)
-                .font(titleFont)
                 .strikethrough(done, color: .secondary)
+                .appFont(titleFont)
                 .lineLimit(1)
                 .foregroundStyle(done ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
 
@@ -60,7 +60,7 @@ struct TodoRowView: View {
     private func timeBadge(_ text: String) -> some View {
         if isOverdue {
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
+                .appFont(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.warning)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -68,7 +68,7 @@ struct TodoRowView: View {
                 .lineLimit(1)
         } else {
             Text(text)
-                .font(.system(size: 12))
+                .appFont(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }

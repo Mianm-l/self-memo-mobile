@@ -81,35 +81,7 @@ struct TodayView: View {
                     listView
                 }
             }
-            .navigationTitle("今日待办")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if status == .fullAccess || status == .writeOnly {
-                        Button {
-                            quickCreateTarget = QuickCreateTarget(initialListID: selectedListID)
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("新建今日待办")
-                    }
-
-                    Menu {
-                        Button {
-                            Task { await reload() }
-                        } label: {
-                            Label("立即刷新", systemImage: "arrow.clockwise")
-                        }
-
-                        Button {
-                            openSystemReminders()
-                        } label: {
-                            Label("打开系统提醒事项", systemImage: "checklist")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $quickCreateTarget) { target in
                 QuickCreateReminderSheet(
                     listOptions: listOptions,
@@ -273,20 +245,76 @@ struct TodayView: View {
         }
     }
 
+    // MARK: - Unified Compact Header
+
+    private var headerStatusInfo: (text: String, color: Color) {
+        guard status == .fullAccess || status == .writeOnly else {
+            return ("需要权限", AppTheme.warning)
+        }
+        let stats = scopedStats
+        let total = stats.pending + stats.completed
+        if total == 0 {
+            return ("无待办", AppTheme.success)
+        }
+        if stats.pending == 0 {
+            return ("已清空", AppTheme.success)
+        }
+        return ("\(stats.completed)/\(total)", stats.overdue > 0 ? AppTheme.warning : AppTheme.brand)
+    }
+
+    private var pageHeader: some View {
+        let info = headerStatusInfo
+        return AppPageHeader(
+            title: "今日待办",
+            statusText: info.text,
+            statusColor: info.color
+        ) {
+            if status == .fullAccess || status == .writeOnly {
+                Button {
+                    quickCreateTarget = QuickCreateTarget(initialListID: selectedListID)
+                } label: {
+                    AppHeaderIcon(systemName: "plus")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("新建今日待办")
+
+                AppHeaderToolDivider()
+            }
+
+            Menu {
+                Button {
+                    Task { await reload() }
+                } label: {
+                    Label("立即刷新", systemImage: "arrow.clockwise")
+                }
+
+                Button {
+                    openSystemReminders()
+                } label: {
+                    Label("打开系统提醒事项", systemImage: "checklist")
+                }
+            } label: {
+                AppHeaderIcon(systemName: "ellipsis")
+            }
+            .accessibilityLabel("更多操作")
+        }
+    }
+
     // MARK: - Main Layout
 
     private var listView: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                pageHeader
                 heroCard
 
                 if let loadError {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10, weight: .semibold))
+                            .appFont(.system(size: 10, weight: .semibold))
                             .padding(.top, 1.5)
                         Text("读取失败：\(loadError)")
-                            .font(.footnote.weight(.medium))
+                            .appFont(.footnote.weight(.medium))
                     }
                     .foregroundStyle(AppTheme.danger)
                     .padding(.horizontal, 12)
@@ -346,11 +374,11 @@ struct TodayView: View {
 
                     if isPositive {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 16, weight: .bold))
+                            .appFont(.system(size: 16, weight: .bold))
                             .foregroundStyle(AppTheme.success)
                     } else {
                         Text("\(pct)%")
-                            .font(.system(size: 12, weight: .bold).monospacedDigit())
+                            .appFont(.system(size: 12, weight: .bold).monospacedDigit())
                             .foregroundStyle(.primary)
                     }
                 }
@@ -359,14 +387,14 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Text(dateInfo.solar)
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(AppTheme.brand)
                             .lineLimit(1)
                         Text("·")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.tertiary)
                         Text(dateInfo.lunar)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer(minLength: 4)
@@ -392,8 +420,7 @@ struct TodayView: View {
                 liveActivityBar
             }
         }
-        .padding(AppTheme.cardPadding)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(heroWash: isPositive ? AppTheme.success : AppTheme.brand)
     }
 
     @ViewBuilder
@@ -401,7 +428,7 @@ struct TodayView: View {
         if hasNothing {
             // 无待办：中性灰胶囊，与「已清空」的薄荷绿区分
             Text("无待办")
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -410,9 +437,9 @@ struct TodayView: View {
         } else if isAllDone {
             HStack(spacing: 3) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .appFont(.system(size: 9, weight: .bold))
                 Text("已清空")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
             }
             .foregroundStyle(AppTheme.success)
             .padding(.horizontal, 8)
@@ -421,7 +448,7 @@ struct TodayView: View {
             .fixedSize()
         } else {
             Text("\(completed)/\(total)")
-                .font(.caption.weight(.semibold).monospacedDigit())
+                .appFont(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -434,18 +461,18 @@ struct TodayView: View {
     private func statusLine(stats: (pending: Int, completed: Int, overdue: Int), total: Int, isAllDone: Bool) -> some View {
         if total == 0 {
             Text("今天暂无待办")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
         } else if isAllDone {
             Text("今日待办已全部清空")
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
                 .foregroundStyle(AppTheme.success)
                 .lineLimit(1)
         } else {
             HStack(spacing: 6) {
                 Text("还剩 \(stats.pending) 项待办")
-                    .font(.headline.weight(.bold))
+                    .appFont(.headline.weight(.bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -453,9 +480,9 @@ struct TodayView: View {
                     // 超时统一归入暖琥珀警示语义
                     HStack(spacing: 3) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 9, weight: .semibold))
+                            .appFont(.system(size: 9, weight: .semibold))
                         Text("\(stats.overdue) 项已超时")
-                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .appFont(.caption.weight(.semibold).monospacedDigit())
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
@@ -481,7 +508,7 @@ struct TodayView: View {
                     } label: {
                         TodayChip(title: "全部", accent: AppTheme.brand, isSelected: allSelected) {
                             Text("\(totalAllPending)")
-                                .font(.caption.weight(.bold).monospacedDigit())
+                                .appFont(.caption.weight(.bold).monospacedDigit())
                                 .foregroundStyle(allSelected ? AppTheme.brand : .secondary)
                         }
                     }
@@ -503,11 +530,11 @@ struct TodayView: View {
                         ) {
                             if group.pending.isEmpty {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .appFont(.system(size: 10, weight: .bold))
                                     .foregroundStyle(AppTheme.success)
                             } else {
                                 Text("\(group.pending.count)")
-                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .appFont(.caption.weight(.bold).monospacedDigit())
                                     .foregroundStyle(isSelected ? group.readableColor : .secondary)
                             }
                         }
@@ -540,7 +567,7 @@ struct TodayView: View {
                     .fill(pinnedName != nil ? AppTheme.success : Color.secondary.opacity(0.45))
                     .frame(width: 7, height: 7)
                 Text(pinnedName.map { "锁屏已挂起 · \($0)" } ?? "锁屏实时活动未挂起")
-                    .font(.caption.weight(.medium))
+                    .appFont(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -572,7 +599,7 @@ struct TodayView: View {
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease.circle")
-                            .font(.system(size: 16, weight: .medium))
+                            .appFont(.system(size: 16, weight: .medium))
                             .foregroundStyle(.secondary)
                             .frame(width: 26, height: 26)
                             .contentShape(Rectangle())
@@ -598,10 +625,10 @@ struct TodayView: View {
             if let notice = liveActivityNotice {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10, weight: .semibold))
+                        .appFont(.system(size: 10, weight: .semibold))
                         .padding(.top, 1)
                     Text(notice.text)
-                        .font(.caption2.weight(.medium))
+                        .appFont(.caption2.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
@@ -632,9 +659,9 @@ struct TodayView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: mode == .grouped ? "square.grid.2x2" : "list.bullet")
-                                .font(.system(size: 11, weight: .semibold))
+                                .appFont(.system(size: 11, weight: .semibold))
                             Text(mode.rawValue)
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                         }
                         .foregroundStyle(active ? .primary : .secondary)
                         .padding(.horizontal, 12)
@@ -664,9 +691,9 @@ struct TodayView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: showCompleted ? "eye" : "eye.slash")
-                            .font(.system(size: 11, weight: .medium))
+                            .appFont(.system(size: 11, weight: .medium))
                         Text("已完成 \(scopedStats.completed)")
-                            .font(.caption.weight(.medium).monospacedDigit())
+                            .appFont(.caption.weight(.medium).monospacedDigit())
                     }
                     .foregroundStyle(showCompleted ? Color.secondary : AppTheme.brand)
                     .padding(.horizontal, 12)
@@ -695,7 +722,7 @@ struct TodayView: View {
                     .frame(width: 4, height: 18)
 
                 Text(group.listName)
-                    .font(.headline.weight(.bold))
+                    .appFont(.headline.weight(.bold))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
@@ -703,9 +730,9 @@ struct TodayView: View {
                 if allDone {
                     HStack(spacing: 3) {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 10, weight: .semibold))
+                            .appFont(.system(size: 10, weight: .semibold))
                         Text("已清空")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .foregroundStyle(AppTheme.success)
                     .padding(.horizontal, 8)
@@ -714,7 +741,7 @@ struct TodayView: View {
                     .fixedSize()
                 } else {
                     Text("剩 \(group.pending.count)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(group.readableColor)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -726,7 +753,7 @@ struct TodayView: View {
                     quickCreateTarget = QuickCreateTarget(initialListID: group.listID)
                 } label: {
                     Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 20))
+                        .appFont(.system(size: 20))
                         .foregroundStyle(group.readableColor)
                         .contentShape(Rectangle())
                 }
@@ -767,7 +794,7 @@ struct TodayView: View {
             if showCompleted, !group.completed.isEmpty {
                 HStack(spacing: 8) {
                     Text("已完成 \(group.completed.count)")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .appFont(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                     VStack { Divider() }
                 }
@@ -800,7 +827,7 @@ struct TodayView: View {
             }
         }
         .padding(.bottom, 6)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(padding: 0)
     }
 
     // MARK: - Unified Agenda Section (Calendar-style)
@@ -813,17 +840,17 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "calendar")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .foregroundStyle(AppTheme.brand)
                 Text("今日日程")
-                    .font(.headline.weight(.bold))
+                    .appFont(.headline.weight(.bold))
                 Spacer()
                 if pending.isEmpty {
                     HStack(spacing: 3) {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 10, weight: .semibold))
+                            .appFont(.system(size: 10, weight: .semibold))
                         Text("已清空")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                     }
                     .foregroundStyle(AppTheme.success)
                     .padding(.horizontal, 8)
@@ -831,7 +858,7 @@ struct TodayView: View {
                     .background(AppTheme.soft(AppTheme.success), in: Capsule())
                 } else {
                     Text("\(pending.count) 项待办")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(AppTheme.brand)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -850,7 +877,7 @@ struct TodayView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(AppTheme.success)
                     Text("今天所有待办均已完成")
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 14)
@@ -880,20 +907,20 @@ struct TodayView: View {
             }
         }
         .padding(.bottom, 6)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(padding: 0)
 
         if showCompleted, !completed.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .foregroundStyle(AppTheme.success)
                     Text("已完成")
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(completed.count) 项")
-                        .font(.caption.weight(.medium).monospacedDigit())
+                        .appFont(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 14)
@@ -927,7 +954,7 @@ struct TodayView: View {
                 }
             }
             .padding(.bottom, 6)
-            .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+            .appCard(padding: 0)
         }
     }
 
@@ -938,14 +965,14 @@ struct TodayView: View {
                     .fill(AppTheme.soft(AppTheme.success, opacity: 0.14))
                     .frame(width: 72, height: 72)
                 Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 32))
+                    .appFont(.system(size: 32))
                     .foregroundStyle(AppTheme.success)
             }
             VStack(spacing: 6) {
                 Text("今天没有待办")
-                    .font(.headline.weight(.bold))
+                    .appFont(.headline.weight(.bold))
                 Text("只显示截止于今天或今天应执行的重复提醒；点击右上角 + 可快速添加今日待办。")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
@@ -983,7 +1010,7 @@ struct TodayView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 34)
         .padding(.horizontal, 16)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(padding: 0)
     }
 
     /// 权限空态：居中留白 + 明确主次按钮
@@ -996,50 +1023,47 @@ struct TodayView: View {
         secondaryTitle: String? = nil,
         secondaryAction: (() -> Void)? = nil
     ) -> some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(AppTheme.soft(AppTheme.brand, opacity: 0.12))
-                    .frame(width: 72, height: 72)
-                Image(systemName: icon)
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(AppTheme.brand)
-            }
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(.headline.weight(.bold))
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 28)
-            }
-            VStack(spacing: 8) {
-                Button(primaryTitle, action: primaryAction)
-                    .buttonStyle(
-                        TodayPrimaryPillButtonStyle(
-                            tint: AppTheme.brand,
-                            font: .subheadline.weight(.semibold),
-                            horizontalPadding: 18,
-                            verticalPadding: 10
-                        )
-                    )
-                if let secondaryTitle, let secondaryAction {
-                    Button(secondaryTitle, action: secondaryAction)
-                        .buttonStyle(
-                            TodaySecondaryPillButtonStyle(
-                                font: .subheadline.weight(.semibold),
-                                horizontalPadding: 18,
-                                verticalPadding: 10
-                            )
-                        )
+        VStack(spacing: 0) {
+            pageHeader
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+            Spacer()
+
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.soft(AppTheme.brand, opacity: 0.12))
+                        .frame(width: 72, height: 72)
+                    Image(systemName: icon)
+                        .appFont(.system(size: 30, weight: .medium))
+                        .foregroundStyle(AppTheme.brand)
                 }
+                VStack(spacing: 6) {
+                    Text(title)
+                        .appFont(.headline.weight(.bold))
+                    Text(message)
+                        .appFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                }
+                VStack(spacing: 8) {
+                    Button(primaryTitle, action: primaryAction)
+                        .buttonStyle(AppPrimaryPillButtonStyle())
+                    if let secondaryTitle, let secondaryAction {
+                        Button(secondaryTitle, action: secondaryAction)
+                            .buttonStyle(AppSecondaryPillButtonStyle())
+                    }
+                }
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
+            .padding(.horizontal, 16)
+
+            Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 48)
-        .padding(.horizontal, 16)
+        .background(AppTheme.pageBackground)
     }
 
     // MARK: - Date Formatting
@@ -1111,7 +1135,7 @@ private struct TodayTaskRow: View {
                     Circle()
                         .strokeBorder(AppTheme.success, lineWidth: 1.7)
                     Image(systemName: "checkmark")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .appFont(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(AppTheme.success)
                 } else {
                     Circle()
@@ -1122,8 +1146,8 @@ private struct TodayTaskRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
-                    .font(.system(size: 15.5, weight: done ? .regular : .medium))
                     .strikethrough(done, color: .secondary)
+                    .appFont(.system(size: 15.5, weight: done ? .regular : .medium))
                     .foregroundStyle(done ? .secondary : .primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -1153,7 +1177,7 @@ private struct TodayTaskRow: View {
                         .fill(item.readableColor)
                         .frame(width: 5, height: 5)
                     Text(item.listName)
-                        .font(.system(size: 11, weight: .semibold))
+                        .appFont(.system(size: 11, weight: .semibold))
                         .foregroundStyle(item.readableColor)
                         .lineLimit(1)
                 }
@@ -1166,9 +1190,9 @@ private struct TodayTaskRow: View {
             if let recurrence = item.recurrenceLabel {
                 HStack(spacing: 2.5) {
                     Image(systemName: "repeat")
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .appFont(.system(size: 9.5, weight: .semibold))
                     Text(recurrence)
-                        .font(.system(size: 11, weight: .medium))
+                        .appFont(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -1176,7 +1200,7 @@ private struct TodayTaskRow: View {
 
             if !notesText.isEmpty {
                 Text(notesText)
-                    .font(.system(size: 11.5))
+                    .appFont(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -1188,7 +1212,7 @@ private struct TodayTaskRow: View {
         if item.isOverdue {
             // 逾期统一暖琥珀警示，醒目但不刺眼
             Text(text)
-                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .appFont(.system(size: 11.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(AppTheme.warning)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -1197,7 +1221,7 @@ private struct TodayTaskRow: View {
                 .fixedSize()
         } else {
             Text(text)
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .appFont(.system(size: 12, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
@@ -1237,7 +1261,7 @@ private struct TodayChip<Trailing: View>: View {
                     .frame(width: 7, height: 7)
             }
             Text(title)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             trailing
@@ -1259,13 +1283,13 @@ private struct TodayChip<Trailing: View>: View {
 /// 主操作胶囊按钮：语义色填充 + 白字
 private struct TodayPrimaryPillButtonStyle: ButtonStyle {
     var tint: Color = AppTheme.brand
-    var font: Font = .caption.weight(.semibold)
+    var font: AppFont = .caption.weight(.semibold)
     var horizontalPadding: CGFloat = 12
     var verticalPadding: CGFloat = 6
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(font)
+            .appFont(font)
             .foregroundStyle(.white)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
@@ -1276,13 +1300,13 @@ private struct TodayPrimaryPillButtonStyle: ButtonStyle {
 
 /// 次操作胶囊按钮：浅灰底 + 主文字色，与主按钮形成一级/二级层次
 private struct TodaySecondaryPillButtonStyle: ButtonStyle {
-    var font: Font = .caption.weight(.semibold)
+    var font: AppFont = .caption.weight(.semibold)
     var horizontalPadding: CGFloat = 12
     var verticalPadding: CGFloat = 6
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(font)
+            .appFont(font)
             .foregroundStyle(.primary)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
@@ -1369,7 +1393,7 @@ private struct QuickCreateReminderSheet: View {
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(AppTheme.danger)
                     }
                 }

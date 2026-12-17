@@ -121,14 +121,14 @@ struct PetWeightCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("体重", systemImage: "scalemass")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.brand)
                 Spacer()
                 NavigationLink {
                     PetWeightTrendView(store: store, initialPetID: pet.id)
                 } label: {
                     Text("趋势详情 →")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.brand)
                 }
             }
@@ -158,9 +158,9 @@ struct PetWeightCard: View {
         HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(WeightFormat.kg(analysis.effective.value))
-                    .font(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).monospacedDigit())
                 Text("kg")
-                    .font(.subheadline.weight(.medium))
+                    .appFont(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
             }
 
@@ -182,7 +182,7 @@ struct PetWeightCard: View {
     private func trendPill(_ trend: WeightTrend) -> some View {
         let color = trendColor(trend.direction)
         return Text(trendPillText(trend))
-            .font(.caption2.weight(.semibold).monospacedDigit())
+            .appFont(.caption2.weight(.semibold).monospacedDigit())
             .foregroundStyle(color)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -231,7 +231,7 @@ struct PetWeightCard: View {
         parts.append("每日目标 \(Int(pet.dailyTargetKcal.rounded())) kcal")
 
         return Text(parts.joined(separator: " · "))
-            .font(.caption.monospacedDigit())
+            .appFont(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -281,14 +281,14 @@ struct PetWeightCard: View {
     private func legendRow(recentCount: Int) -> some View {
         HStack(spacing: 10) {
             WeightLegendItem(style: .dot, color: AppTheme.brand, label: "空腹称重")
-                .font(.caption2)
+                .appFont(.caption2)
             WeightLegendItem(style: .ring, color: AppTheme.warning, label: "餐后称重")
-                .font(.caption2)
+                .appFont(.caption2)
             WeightLegendItem(style: .dash, color: AppTheme.success, label: "有效体重")
-                .font(.caption2)
+                .appFont(.caption2)
             Spacer(minLength: 4)
             Text("近 14 天 · \(recentCount) 次")
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }
@@ -300,13 +300,13 @@ struct PetWeightCard: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text("\(WeightFormat.dateTime(reading.entry.measuredAt)) · \(reading.context.condition.label)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .appFont(.caption.weight(.semibold).monospacedDigit())
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Text("\(WeightFormat.kg(reading.entry.weightKg)) kg")
-                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .appFont(.subheadline.weight(.bold).monospacedDigit())
                 Text(reading.verdict.label)
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(color)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -314,7 +314,7 @@ struct PetWeightCard: View {
             }
 
             Text(latestNoteText(reading, trend: trend))
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -373,9 +373,9 @@ struct PetWeightCard: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("体重已变化，按 \(WeightFormat.kg(analysis.effective.value)) kg 建议每日 \(Int(suggested)) kcal")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                     Text("当前目标 \(Int(target.rounded())) kcal · 相差 \(WeightFormat.pct(diffRatio * 100))")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -397,12 +397,12 @@ struct PetWeightCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(PetFeedingStore.formatDecimal(pet.weightKg))
-                    .font(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).monospacedDigit())
                 Text("kg")
-                    .font(.subheadline.weight(.medium))
+                    .appFont(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text("档案体重")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -419,7 +419,7 @@ struct PetWeightCard: View {
             }
 
             Text("记一次体重后，开始按空腹 / 餐后判断真假变化，并用最新体重配每日所需。")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

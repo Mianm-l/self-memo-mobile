@@ -35,29 +35,7 @@ struct PetFeedingView: View {
                     feedingScrollView(for: pet)
                 }
             }
-            .navigationTitle("宠物进食")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    NavigationLink {
-                        FeedingSummaryView(store: store)
-                    } label: {
-                        Label("汇总", systemImage: "chart.bar.xaxis")
-                    }
-                    .disabled(store.pets.isEmpty)
-
-                    Button {
-                        showingPetManager = true
-                    } label: {
-                        Label("宠物", systemImage: "pawprint")
-                    }
-
-                    NavigationLink {
-                        FoodLibraryView(store: store)
-                    } label: {
-                        Label("进食项目", systemImage: "slider.horizontal.3")
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingPetManager) {
                 PetManagerSheet(store: store)
             }
@@ -105,26 +83,90 @@ struct PetFeedingView: View {
         }
     }
 
+    // MARK: - Unified Compact Header
+
+    private var feedingHeader: some View {
+        let status = headerStatusInfo
+        return AppPageHeader(
+            title: "宠物进食",
+            statusText: status.text,
+            statusColor: status.color
+        ) {
+            if !store.pets.isEmpty {
+                NavigationLink {
+                    FeedingSummaryView(store: store)
+                } label: {
+                    AppHeaderIcon(systemName: "chart.bar.xaxis")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("进食汇总")
+
+                AppHeaderToolDivider()
+            }
+
+            Button {
+                showingPetManager = true
+            } label: {
+                AppHeaderIcon(systemName: "pawprint")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("宠物列表")
+
+            AppHeaderToolDivider()
+
+            NavigationLink {
+                FoodLibraryView(store: store)
+            } label: {
+                AppHeaderIcon(systemName: "slider.horizontal.3")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设定进食项目")
+        }
+    }
+
+    private var headerStatusInfo: (text: String?, color: Color) {
+        guard let pet = store.activePet else { return (nil, AppTheme.neutralData) }
+        let summary = store.summary(for: pet.id, on: store.selectedDate)
+        let target = Swift.max(1, pet.dailyTargetKcal)
+        let ratio = summary.totalKcal / target
+        let pct = Int((ratio * 100).rounded())
+        if summary.totalKcal <= 0 {
+            return ("待记录", AppTheme.neutralData)
+        }
+        if ratio >= 0.90 && ratio <= 1.10 {
+            return ("达标区间", AppTheme.success)
+        }
+        if ratio > 1.10 {
+            return ("超出目标", AppTheme.warning)
+        }
+        return ("\(pct)%", AppTheme.brand)
+    }
+
     // MARK: - Empty State
 
     private var emptyPetsView: some View {
-        ContentUnavailableView {
-            Label("还没有添加宠物", systemImage: "pawprint.fill")
-        } description: {
-            Text("支持同时记录多只猫咪和狗狗的每日进食，按营养比例或单一原料自动算热量")
-        } actions: {
-            Button("添加第一只宠物") {
-                directPetEditorTarget = .create
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(AppTheme.brand)
+        VStack(spacing: 0) {
+            feedingHeader
+                .padding(.horizontal)
+                .padding(.top, 8)
 
-            Button("从备份导入") {
-                showingBackupSheet = true
+            ContentUnavailableView {
+                Label("还没有添加宠物", systemImage: "pawprint.fill")
+            } description: {
+                Text("支持同时记录多只猫咪和狗狗的每日进食，按营养比例或单一原料自动算热量")
+            } actions: {
+                Button("添加第一只宠物") {
+                    directPetEditorTarget = .create
+                }
+                .buttonStyle(AppPrimaryPillButtonStyle())
+
+                Button("从备份导入") {
+                    showingBackupSheet = true
+                }
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
-            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.pageBackground)
     }
 
@@ -135,6 +177,7 @@ struct PetFeedingView: View {
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                feedingHeader
                 petSwitcherStrip(activePet: pet)
                 dateSwitcherBar
 
@@ -184,12 +227,12 @@ struct PetFeedingView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Text("\(pet.species.emoji) \(pet.name)")
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                             Circle()
                                 .fill(dotColor)
                                 .frame(width: 6, height: 6)
                             Text("\(pct)%")
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(isSelected ? .primary : .secondary)
                         }
                         .padding(.horizontal, 11)
@@ -209,7 +252,7 @@ struct PetFeedingView: View {
                     directPetEditorTarget = .create
                 } label: {
                     Label("添加", systemImage: "plus")
-                        .font(.caption.weight(.medium))
+                        .appFont(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -231,7 +274,7 @@ struct PetFeedingView: View {
                 store.shiftSelectedDate(by: -1)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .frame(width: 32, height: 28)
             }
             .buttonStyle(.plain)
@@ -243,10 +286,10 @@ struct PetFeedingView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(PetFeedingStore.displayDateTitle(for: store.selectedDate))
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                     if let badge = PetFeedingStore.dateBadgeText(for: store.selectedDate) {
                         Text(badge)
-                            .font(.caption2.weight(.semibold))
+                            .appFont(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(
@@ -262,7 +305,7 @@ struct PetFeedingView: View {
                 Button("回今天") {
                     store.selectToday()
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(AppTheme.brand)
             }
 
@@ -272,7 +315,7 @@ struct PetFeedingView: View {
                 store.shiftSelectedDate(by: 1)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .frame(width: 32, height: 28)
                     .foregroundStyle(store.isTodaySelected ? Color.secondary.opacity(0.35) : Color.primary)
             }
@@ -285,6 +328,11 @@ struct PetFeedingView: View {
             AppTheme.cardBackground,
             in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                .strokeBorder(AppTheme.cardBorder, lineWidth: 0.5)
+        )
+        .shadow(color: AppTheme.cardShadow, radius: 6, x: 0, y: 2)
     }
 
     // MARK: - Stale Nutrition Banner
@@ -296,15 +344,15 @@ struct PetFeedingView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.warning)
                 Text("\(count) 条进食记录仍按旧营养数据计算")
-                    .font(.caption.weight(.medium))
+                    .appFont(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
                 Text("按最新数据重算 →")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.brand)
             }
             .padding(.horizontal, 14)
@@ -341,7 +389,7 @@ struct PetFeedingView: View {
                         .stroke(AppTheme.brand, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(pct)%")
-                        .font(.system(size: 16, weight: .bold).monospacedDigit())
+                        .appFont(.system(size: 16, weight: .bold).monospacedDigit())
                 }
                 .frame(width: 86, height: 86)
                 .accessibilityElement(children: .ignore)
@@ -349,19 +397,19 @@ struct PetFeedingView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("已摄入 / 目标")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(Int(summary.totalKcal.rounded()))")
-                            .font(.title.weight(.bold).monospacedDigit())
+                            .appFont(.title.weight(.bold).monospacedDigit())
                         Text("/ \(Int(target.rounded())) kcal")
-                            .font(.footnote.weight(.medium).monospacedDigit())
+                            .appFont(.footnote.weight(.medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     Text(status.text)
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(status.color)
                         .lineLimit(1)
                 }
@@ -381,7 +429,7 @@ struct PetFeedingView: View {
             Divider()
 
             Text(heroFooterText(for: pet, summary: summary))
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
@@ -394,30 +442,17 @@ struct PetFeedingView: View {
                     )
                 } label: {
                     Label("拍照识食", systemImage: "camera.viewfinder")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppTheme.brand)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(AppTheme.soft(AppTheme.brand, opacity: 0.10), in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(AppTheme.soft(AppTheme.brand, opacity: 0.28), lineWidth: 1)
-                        )
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.success))
 
                 Button {
                     logSheetTarget = .create(petID: pet.id, mealSlot: defaultMealSlotForCurrentTime())
                 } label: {
                     Text("+ 记一笔")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(AppTheme.brand, in: Capsule())
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppPrimaryPillButtonStyle())
 
                 Menu {
                     if canCopyPreviousDay {
@@ -448,7 +483,7 @@ struct PetFeedingView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .background(AppTheme.innerFill, in: Circle())
@@ -457,7 +492,7 @@ struct PetFeedingView: View {
                 .accessibilityLabel("更多记录方式")
             }
         }
-        .appCard()
+        .appCard(heroWash: AppTheme.brand)
     }
 
     private func macroCapsule(label: String, dotColor: Color?) -> some View {
@@ -468,7 +503,7 @@ struct PetFeedingView: View {
                     .frame(width: 6, height: 6)
             }
             Text(label)
-                .font(.caption.weight(.medium).monospacedDigit())
+                .appFont(.caption.weight(.medium).monospacedDigit())
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -506,15 +541,15 @@ struct PetFeedingView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "sparkles")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(AppTheme.success)
                         Text("\(store.isTodaySelected ? "今日" : "当日")已接近目标（还可补 \(Int(advice.dailyDeficitKcal.rounded())) kcal）")
-                            .font(.caption.weight(.medium).monospacedDigit())
+                            .appFont(.caption.weight(.medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer()
                         Text("补餐建议 →")
-                            .font(.caption.weight(.semibold))
+                            .appFont(.caption.weight(.semibold))
                             .foregroundStyle(AppTheme.brand)
                     }
                     .padding(.horizontal, 14)
@@ -544,10 +579,10 @@ struct PetFeedingView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
-                    .font(.caption.weight(.bold))
+                    .appFont(.caption.weight(.bold))
                     .foregroundStyle(AppTheme.brand)
                 Text("\(dayLabel)缺口喂食建议")
-                    .font(.subheadline.weight(.bold))
+                    .appFont(.subheadline.weight(.bold))
                 AppBadge(text: "缺口 \(deficitInt) kcal", color: .secondary)
 
                 Spacer()
@@ -555,7 +590,7 @@ struct PetFeedingView: View {
                 Button("全部方案 →") {
                     suggestionSheetPet = pet
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(AppTheme.brand)
             }
 
@@ -574,13 +609,13 @@ struct PetFeedingView: View {
                 Divider()
                 HStack {
                     Text("暂无匹配\(pet.species.shortLabel)用的进食项目")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("查看或筛选") {
                         suggestionSheetPet = pet
                     }
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.brand)
                 }
             }
@@ -608,12 +643,12 @@ struct PetFeedingView: View {
                             .fill(suggestion.food.category.color)
                             .frame(width: 6, height: 6)
                         Text(suggestion.food.name)
-                            .font(.subheadline.weight(.semibold))
+                            .appFont(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         if let tag = suggestion.reasonTags.first {
                             Text(tag)
-                                .font(.caption2.weight(.medium))
+                                .appFont(.caption2.weight(.medium))
                                 .foregroundStyle(AppTheme.success)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
@@ -623,7 +658,7 @@ struct PetFeedingView: View {
 
                     let servingSuffix = suggestion.servingHint.map { " (\($0))" } ?? ""
                     Text("建议 \(PetFeedingStore.formatGrams(suggestion.grams))g\(servingSuffix) · 约 \(Int(suggestion.kcal.rounded())) kcal")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -659,11 +694,11 @@ struct PetFeedingView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Text("\(combo.primary.food.name) + \(combo.secondary.food.name)")
-                            .font(.subheadline.weight(.semibold))
+                            .appFont(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Text(combo.subtitleTag)
-                            .font(.caption2.weight(.medium))
+                            .appFont(.caption2.weight(.medium))
                             .foregroundStyle(AppTheme.brand)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
@@ -672,7 +707,7 @@ struct PetFeedingView: View {
 
                     let pHint = combo.primary.servingHint.map { "\($0)/" } ?? ""
                     Text("\(pHint)\(PetFeedingStore.formatGrams(combo.primary.grams))g + \(PetFeedingStore.formatGrams(combo.secondary.grams))g · 约 \(Int(combo.totalKcal.rounded())) kcal")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -709,7 +744,7 @@ struct PetFeedingView: View {
                     .fill(slot.color)
                     .frame(width: 10, height: 10)
                 Text(slot.label)
-                    .font(.headline)
+                    .appFont(.headline)
 
                 if !entries.isEmpty {
                     AppBadge(text: "\(PetFeedingStore.formatGrams(mealGrams))g · \(Int(mealKcal.rounded())) kcal", color: .secondary)
@@ -729,7 +764,7 @@ struct PetFeedingView: View {
             if entries.isEmpty {
                 // 录入入口只保留头部「＋ 记一笔」胶囊，空态行不再重复放按钮
                 Text("暂无\(slot.label)记录")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 2)
             } else {
@@ -753,7 +788,7 @@ struct PetFeedingView: View {
                         .fill(MealSlot.snack.color)
                         .frame(width: 8, height: 8)
                     Text("加餐 / 零食（暂无）")
-                        .font(.caption.weight(.medium))
+                        .appFont(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer()
                     MealQuickAddPill(title: "记加餐")
@@ -784,10 +819,10 @@ struct PetFeedingView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(entry.foodName)
-                            .font(.subheadline.weight(.semibold))
+                            .appFont(.subheadline.weight(.semibold))
                             .lineLimit(1)
                         Text(entry.isOneTime ? "单次识图" : entry.mode.badgeLabel)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(entry.isOneTime ? AppTheme.success : .secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
@@ -798,7 +833,7 @@ struct PetFeedingView: View {
 
                         if store.isNutritionStale(entry) {
                             Image(systemName: "clock.arrow.circlepath")
-                                .font(.caption2.weight(.semibold))
+                                .appFont(.caption2.weight(.semibold))
                                 .foregroundStyle(AppTheme.warning)
                         }
                     }
@@ -810,7 +845,7 @@ struct PetFeedingView: View {
                                 .lineLimit(1)
                         }
                     }
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 }
 
@@ -818,9 +853,9 @@ struct PetFeedingView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(entry.kcal.rounded())) kcal")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                     Text("\(PetFeedingStore.formatGrams(entry.grams))g")
-                        .font(.caption.weight(.medium).monospacedDigit())
+                        .appFont(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -851,9 +886,9 @@ struct PetFeedingView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(pet.name) · 近 7 天热量趋势")
-                        .font(.caption.weight(.bold))
+                        .appFont(.caption.weight(.bold))
                     Text("目标 \(Int(target.rounded())) kcal")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -861,7 +896,7 @@ struct PetFeedingView: View {
                     FeedingSummaryView(store: store, initialGranularity: .week)
                 } label: {
                     Text("日/周/月汇总 →")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.brand)
                 }
             }
@@ -892,7 +927,7 @@ struct PetFeedingView: View {
                                     )
                             }
                             Text(PetFeedingStore.shortDayLabel(for: item.date))
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .fontWeight(isSelected ? .bold : .regular)
                                 .foregroundStyle(isSelected ? .primary : .secondary)
                         }
@@ -990,9 +1025,9 @@ private struct MealQuickAddPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "plus")
-                .font(.system(size: 10, weight: .heavy))
+                .appFont(.system(size: 10, weight: .heavy))
             Text(title)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
         }
         .foregroundStyle(tint)
         .padding(.horizontal, 11)

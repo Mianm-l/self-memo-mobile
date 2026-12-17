@@ -219,9 +219,9 @@ struct PetWeightEntrySheet: View {
     private var petHeader: some View {
         HStack(spacing: 6) {
             Text("\(pet.species.emoji) \(pet.name)")
-                .font(.subheadline.weight(.semibold))
+                .appFont(.subheadline.weight(.semibold))
             Text("\(pet.species.shortLabel) · 系数 \(factorText)")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
         }
@@ -239,11 +239,11 @@ struct PetWeightEntrySheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 TextField("0.00", text: $weightText)
                     .keyboardType(.decimalPad)
-                    .font(.system(size: 30, weight: .bold).monospacedDigit())
+                    .appFont(.system(size: 30, weight: .bold).monospacedDigit())
                     .multilineTextAlignment(.trailing)
                     .focused($focusedField, equals: .weight)
                 Text("kg")
-                    .font(.subheadline.weight(.semibold))
+                    .appFont(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
@@ -263,7 +263,7 @@ struct PetWeightEntrySheet: View {
             action()
         } label: {
             Text(title)
-                .font(.subheadline.weight(.bold).monospacedDigit())
+                .appFont(.subheadline.weight(.bold).monospacedDigit())
                 .foregroundStyle(.primary)
                 .frame(width: 52, height: 32)
                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
@@ -291,15 +291,15 @@ struct PetWeightEntrySheet: View {
         return HStack(spacing: 8) {
             holdField(title: "人 + 宠", text: $holdTotalText, field: .holdTotal)
             Image(systemName: "minus")
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             holdField(title: "人", text: $holdPersonText, field: .holdPerson)
             Image(systemName: "equal")
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if let diff = diff, diff > 0 {
                 Text(WeightFormat.kg(diff))
-                    .font(.title3.weight(.bold).monospacedDigit())
+                    .appFont(.title3.weight(.bold).monospacedDigit())
                 Button("填入") {
                     weightText = WeightFormat.kg(diff)
                     focusedField = nil
@@ -308,7 +308,7 @@ struct PetWeightEntrySheet: View {
                 .controlSize(.small)
             } else {
                 Text("kg")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.tertiary)
             }
         }
@@ -319,11 +319,11 @@ struct PetWeightEntrySheet: View {
     private func holdField(title: String, text: Binding<String>, field: Field) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
             TextField("0.00", text: text)
                 .keyboardType(.decimalPad)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .appFont(.subheadline.weight(.semibold).monospacedDigit())
                 .focused($focusedField, equals: field)
         }
         .frame(maxWidth: .infinity)
@@ -339,7 +339,7 @@ struct PetWeightEntrySheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 Text("快捷")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 if let lastKg = lastWeightKg {
                     chip("上次 \(WeightFormat.kg(lastKg))") {
@@ -368,7 +368,7 @@ struct PetWeightEntrySheet: View {
             action()
         } label: {
             Text(title)
-                .font(.caption.weight(.semibold).monospacedDigit())
+                .appFont(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Self.cobaltBlue)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 6)
@@ -387,7 +387,7 @@ struct PetWeightEntrySheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("称重条件")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                 Spacer()
                 DatePicker(
                     "",
@@ -399,7 +399,7 @@ struct PetWeightEntrySheet: View {
             }
 
             Text(automaticReasonText(model.autoContext))
-                .font(.caption2.monospacedDigit())
+                .appFont(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -416,7 +416,7 @@ struct PetWeightEntrySheet: View {
                     condition = buildModel().autoContext.condition
                 } label: {
                     Text("已手动指定 · 恢复自动判断")
-                        .font(.caption2.weight(.semibold))
+                        .appFont(.caption2.weight(.semibold))
                         .foregroundStyle(Self.cobaltBlue)
                 }
                 .buttonStyle(.plain)
@@ -452,10 +452,10 @@ struct PetWeightEntrySheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("实时解读")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 Spacer()
                 Text(verdict.label)
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(color)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -466,23 +466,23 @@ struct PetWeightEntrySheet: View {
             if let baselineKg = model.baselineKg, let deltaKg = parsedWeight.map({ $0 - baselineKg }) {
                 let deltaPct = baselineKg > 0 ? deltaKg / baselineKg * 100.0 : 0
                 Text("比有效体重 \(WeightFormat.kg(baselineKg)) kg \(deltaKg >= 0 ? "高" : "低") \(WeightFormat.kg(abs(deltaKg))) kg（\(WeightFormat.signedPct(deltaPct))）")
-                    .font(.subheadline.monospacedDigit())
+                    .appFont(.subheadline.monospacedDigit())
             } else {
                 Text("这是第一条体重记录")
-                    .font(.subheadline.monospacedDigit())
+                    .appFont(.subheadline.monospacedDigit())
             }
 
             Text(verdictExplanation(model, verdict: verdict))
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Divider()
 
             Text(verdictHeadline(verdict))
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
             Text(verdictFooter(model, verdict: verdict))
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -495,10 +495,10 @@ struct PetWeightEntrySheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("实时解读")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 Spacer()
                 Text("待输入")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -506,7 +506,7 @@ struct PetWeightEntrySheet: View {
             }
 
             Text(emptyVerdictHint(model.baselineKg))
-                .font(.subheadline.monospacedDigit())
+                .appFont(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -574,25 +574,25 @@ struct PetWeightEntrySheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("每日所需")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                 Text("保存后有效体重 \(WeightFormat.kg(model.effectiveKg)) kg × \(factorText)")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text("\(model.suggestedKcal)")
-                    .font(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).monospacedDigit())
                     .foregroundStyle(Self.cobaltBlue)
                 Text("kcal/日")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Text("RER \(model.rerKcal)")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
                 Text("当前目标 \(currentTarget)")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
@@ -601,12 +601,12 @@ struct PetWeightEntrySheet: View {
             if model.showsTargetSync {
                 Toggle(isOn: targetSyncBinding) {
                     Text("同步更新每日目标 \(currentTarget) → \(model.suggestedKcal)")
-                        .font(.subheadline.monospacedDigit())
+                        .appFont(.subheadline.monospacedDigit())
                 }
                 .tint(Self.mintGreen)
             } else {
                 Text("与当前目标仅差 \(abs(model.suggestedKcal - currentTarget)) kcal，无需调整")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -619,10 +619,10 @@ struct PetWeightEntrySheet: View {
     private var noteSection: some View {
         HStack {
             Text("备注")
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(.secondary)
             TextField("选填（如：医院称重）", text: $note)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .multilineTextAlignment(.trailing)
                 .focused($focusedField, equals: .note)
         }
@@ -637,7 +637,7 @@ struct PetWeightEntrySheet: View {
             save(model: model)
         } label: {
             Text(editingEntry == nil ? "保存体重" : "保存修改")
-                .font(.body.weight(.semibold))
+                .appFont(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(

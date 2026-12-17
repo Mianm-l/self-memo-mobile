@@ -89,7 +89,7 @@ struct VoiceMemoSettingsSheet: View {
                 }
             }
             Text(draftSettings.preferredEngineMode.descriptionText)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
 
             statusRow(
@@ -105,11 +105,11 @@ struct VoiceMemoSettingsSheet: View {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(prog.status)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 6)
                         Text("\(Int((prog.fraction * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
+                            .appFont(.caption.monospacedDigit())
                             .foregroundStyle(Self.cobaltBlue)
                     }
                     ProgressView(value: min(max(prog.fraction, 0), 1))
@@ -133,14 +133,14 @@ struct VoiceMemoSettingsSheet: View {
                         VoiceSenseVoiceEngine.deleteModel()
                         Task { await refreshStatuses() }
                     }
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(Self.coralRed)
                 }
             }
 
             if let senseVoiceError {
                 Text(senseVoiceError)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(Self.coralRed)
             }
 
@@ -168,7 +168,7 @@ struct VoiceMemoSettingsSheet: View {
 
                 if let cloudTestMessage {
                     Text(cloudTestMessage)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(cloudTestOK ? Self.mintGreen : Self.coralRed)
                 }
             }
@@ -189,7 +189,7 @@ struct VoiceMemoSettingsSheet: View {
                 }
             }
             Text(draftSettings.defaultPreset.summaryDescription)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
 
             Picker("弱声捞取灵敏度", selection: $draftSettings.defaultSensitivity) {
@@ -219,7 +219,7 @@ struct VoiceMemoSettingsSheet: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text("热词表 · 同音自动拉回")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 8) {
@@ -233,13 +233,13 @@ struct VoiceMemoSettingsSheet: View {
 
                 if draftSettings.customHotwords.isEmpty {
                     Text("暂无自定义热词，加入常提专有名词可触发同音自动拉回")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(draftSettings.customHotwords, id: \.self) { word in
                         HStack(spacing: 8) {
                             Text(word)
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                             Spacer(minLength: 6)
                             Button(role: .destructive) {
                                 draftSettings.customHotwords.removeAll { $0 == word }
@@ -257,14 +257,14 @@ struct VoiceMemoSettingsSheet: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("「错词 → 正词」自动替换")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 6) {
                     TextField("常错词（如：玉算）", text: $newWrongWord)
                         .textInputAutocapitalization(.never)
                     Image(systemName: "arrow.right")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     TextField("正确词（如：预算）", text: $newRightWord)
                         .textInputAutocapitalization(.never)
@@ -279,7 +279,7 @@ struct VoiceMemoSettingsSheet: View {
 
                 if draftSettings.wordCorrections.isEmpty {
                     Text("暂无错词纠偏规则；在详情页改错字后也可一键记住到此处。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(draftSettings.wordCorrections) { rule in
@@ -288,7 +288,7 @@ struct VoiceMemoSettingsSheet: View {
                                 .foregroundStyle(.secondary)
                                 .strikethrough()
                             Image(systemName: "arrow.right")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                             Text(rule.right)
                                 .fontWeight(.medium)
@@ -343,7 +343,7 @@ struct VoiceMemoSettingsSheet: View {
 
             if let appleDownloadMessage {
                 Text(appleDownloadMessage)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -405,10 +405,10 @@ struct VoiceMemoSettingsSheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text("共用识图模型配置：\(preset.label)")
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                 Spacer(minLength: 6)
                 Text(keyReady ? "Key 已就绪" : "未填 Key")
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2.weight(.semibold))
                     .foregroundStyle(statusTint)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -416,18 +416,18 @@ struct VoiceMemoSettingsSheet: View {
             }
             if keyReady {
                 Text("地址：\(ep.baseURL)")
-                    .font(.caption2.monospaced())
+                    .appFont(.caption2.monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text("文本模型：\(ep.llmModel.isEmpty ? "默认" : ep.llmModel)")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                 Text(asrSupportText)
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             } else {
                 Text("尚未在「宠物进食 → 食物拍照识图 → 模型设置」填写 API Key，去那边填一次即可两边共用。")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(Self.amberOrange)
             }
         }
@@ -536,7 +536,7 @@ struct VoiceMemoSettingsSheet: View {
             Text(title)
             Spacer(minLength: 8)
             Text(value)
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .multilineTextAlignment(.trailing)
                 .foregroundStyle(ok ? Self.mintGreen : Self.amberOrange)
         }

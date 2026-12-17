@@ -262,7 +262,7 @@ struct FoodLibraryView: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.name)
-                        .font(.subheadline.weight(.bold))
+                        .appFont(.subheadline.weight(.bold))
                         .lineLimit(1)
 
                     TagFlowLayout(spacing: 5, lineSpacing: 4) {
@@ -282,7 +282,7 @@ struct FoodLibraryView: View {
                     }
 
                     Text(macroText)
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -291,10 +291,10 @@ struct FoodLibraryView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(nut.kcalPer100g.rounded())) kcal")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .appFont(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(AppTheme.brand)
                     Text("每 100g")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -306,11 +306,11 @@ struct FoodLibraryView: View {
                     let label = item.servingLabel.isEmpty ? "1份" : item.servingLabel
                     let kcal = nut.kcalPer100g * item.servingGrams / 100.0
                     Text("常用：\(label) (\(PetFeedingStore.formatGrams(item.servingGrams))g = \(Int(kcal.rounded())) kcal)")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
                     Text(item.note.isEmpty ? "按克重称量" : item.note)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -328,7 +328,7 @@ struct FoodLibraryView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .controlSize(.small)
             }
         }
@@ -549,14 +549,14 @@ struct FoodEditorSheet: View {
                 .buttonStyle(.bordered)
                 .disabled(isRecognizingOCR)
             }
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .controlSize(.regular)
 
             if isRecognizingOCR {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("正在本地离线识别营养成分表…")
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(.secondary)
                 }
             } else if let ocrMessage {
@@ -565,14 +565,14 @@ struct FoodEditorSheet: View {
                         ocrMessage,
                         systemImage: ocrMessageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(ocrMessageIsError ? Color.red : AppTheme.success)
 
                     if !ocrRawText.isEmpty {
                         Button("查看识别原文") {
                             showingRawTextSheet = true
                         }
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .buttonStyle(.borderless)
                     }
                 }
@@ -663,7 +663,7 @@ struct FoodEditorSheet: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(PetFeedingStore.formatDecimal(nut.nfePct))%")
-                        .font(.body.weight(.semibold).monospacedDigit())
+                        .appFont(.body.weight(.semibold).monospacedDigit())
                 }
             }
         } header: {
@@ -687,7 +687,7 @@ struct FoodEditorSheet: View {
                             applyTemplate(template)
                         } label: {
                             Text("\(template.name) · \(Int(template.kcalPer100g))")
-                                .font(.caption.weight(.medium))
+                                .appFont(.caption.weight(.medium))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
@@ -757,7 +757,7 @@ struct FoodEditorSheet: View {
                         : "五项占比之和为 \(PetFeedingStore.formatDecimal(nut.pctSum))%，已超过 100%。如果包装按「干物质计」，请打开上方折算开关。",
                     systemImage: "exclamationmark.triangle.fill"
                 )
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundStyle(.red)
             }
 
@@ -765,23 +765,23 @@ struct FoodEditorSheet: View {
                 Text("热量密度（实喂每100g）")
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal / 100g")
-                    .font(.headline.monospacedDigit())
+                    .appFont(.headline.monospacedDigit())
                     .foregroundStyle(AppTheme.brand)
             }
 
             if mode == .ratio {
                 if isDryMatterBasis {
                     Text("折算湿重每100g含：蛋白 \(PetFeedingStore.formatDecimal(nut.proteinPct))g · 脂肪 \(PetFeedingStore.formatDecimal(nut.fatPct))g · 碳水 \(PetFeedingStore.formatDecimal(nut.carbPct))g")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
                     Text("每千克 \(Int((nut.kcalPer100g * 10).rounded())) kcal · 干物质基础蛋白 \(PetFeedingStore.formatDecimal(nut.dmbProteinPct))% · 脂肪 \(PetFeedingStore.formatDecimal(nut.dmbFatPct))%")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             } else {
                 Text("进食 10g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.1)) kcal · 50g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.5)) kcal · 100g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -791,7 +791,7 @@ struct FoodEditorSheet: View {
         NavigationStack {
             ScrollView {
                 Text(ocrRawText.isEmpty ? "暂无识别文本" : ocrRawText)
-                    .font(.footnote.monospaced())
+                    .appFont(.footnote.monospaced())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding()

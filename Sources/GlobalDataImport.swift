@@ -283,20 +283,20 @@ struct GlobalDataImportSheet: View {
                         }
                         if !candidate.medicalAttachmentRelativePaths.isEmpty {
                             Text("病史附件 \(candidate.medicalAttachmentRelativePaths.count) 个")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         } else if candidate.medicalData != nil {
                             Text("病史附件：备份包未包含")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         if candidate.voiceAudioCount > 0 {
                             Text("语音音频 \(candidate.voiceAudioCount) 个")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         } else if candidate.voiceData != nil {
                             Text("语音音频：备份包未包含")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } header: {

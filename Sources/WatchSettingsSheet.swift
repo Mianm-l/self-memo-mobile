@@ -79,9 +79,9 @@ struct WatchSettingsSheet: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(WeightFormat.dateTime(workout.startedAt))
-                                        .font(.subheadline)
+                                        .appFont(.subheadline)
                                     Text(WalkFormat.duration(workout.endedAt.timeIntervalSince(workout.startedAt)))
-                                        .font(.caption)
+                                        .appFont(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -103,12 +103,12 @@ struct WatchSettingsSheet: View {
                     if let diagnosis = importer.missingEntitlementDiagnosis {
                         Section {
                             Text(diagnosis)
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                         }
                     } else {
                         Section {
                             Text("还没有检测到手表")
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                             Button("重新检测") {
                                 importer.refresh(force: true)
                             }
@@ -200,7 +200,7 @@ private struct WatchDevicePicker: View {
         List {
             if importer.devices.isEmpty {
                 Text("健康里还没有出现过手表训练。在表上开一次「户外步行」再回来。")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(importer.devices) { device in
@@ -213,7 +213,7 @@ private struct WatchDevicePicker: View {
                                 Text(device.name)
                                     .foregroundStyle(.primary)
                                 Text("最近一次 \(WeightFormat.dateTime(device.lastWorkoutAt)) · 近 90 天 \(device.workoutCount) 次")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()

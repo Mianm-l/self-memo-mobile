@@ -35,7 +35,7 @@ struct FoodVisionSettingsSheet: View {
                                 .fill(previewIsReady ? AppTheme.success : Color.secondary)
                                 .frame(width: 8, height: 8)
                             Text(previewStatusText)
-                                .font(.caption.weight(.medium))
+                                .appFont(.caption.weight(.medium))
                                 .foregroundStyle(previewIsReady ? AppTheme.success : .secondary)
                         }
                     }
@@ -71,13 +71,13 @@ struct FoodVisionSettingsSheet: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(draftSettings.preset.usesClaudeMessagesAPI ? "接口 Base URL（Anthropic Messages API）" : "接口 Base URL（OpenAI 兼容格式）")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         TextField(draftSettings.preset.usesClaudeMessagesAPI ? ClaudeMessagesClient.defaultBaseURL : "https://dashscope.aliyuncs.com/compatible-mode/v1", text: $draftSettings.baseURL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .font(.subheadline.monospaced())
+                            .appFont(.subheadline.monospaced())
                             .focused($isKeyboardActive)
                             .onChange(of: draftSettings.baseURL) {
                                 availableModels = []
@@ -85,7 +85,7 @@ struct FoodVisionSettingsSheet: View {
                             }
                         if let resolved = draftSettings.normalizedInferenceURL() {
                             Text("实际请求：\(resolved.absoluteString)")
-                                .font(.caption2.monospaced())
+                                .appFont(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
@@ -93,12 +93,12 @@ struct FoodVisionSettingsSheet: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text("视觉模型名称")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         TextField(draftSettings.preset.modelPlaceholder, text: $draftSettings.modelName)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .font(.subheadline.monospaced())
+                            .appFont(.subheadline.monospaced())
                             .focused($isKeyboardActive)
                         HStack(spacing: 8) {
                             Button {
@@ -115,7 +115,7 @@ struct FoodVisionSettingsSheet: View {
                                     }
                                 }
                             }
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .disabled(
                                 isFetchingModels
                                     || draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -123,13 +123,13 @@ struct FoodVisionSettingsSheet: View {
                             )
                             if !availableModels.isEmpty {
                                 Text("共 \(availableModels.count) 个")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                         }
                         if let modelsFetchMessage {
                             Text(modelsFetchMessage)
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(modelsFetchSucceeded ? AppTheme.success : Color.red)
                         }
                     }
@@ -141,7 +141,7 @@ struct FoodVisionSettingsSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("API Key")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             if !draftAPIKey.isEmpty {
@@ -149,21 +149,21 @@ struct FoodVisionSettingsSheet: View {
                                     draftAPIKey = ""
                                     testResultMessage = nil
                                 }
-                                .font(.caption)
+                                .appFont(.caption)
                             }
                             Button(showAPIKey ? "隐藏" : "显示") {
                                 showAPIKey.toggle()
                             }
-                            .font(.caption)
+                            .appFont(.caption)
                         }
 
                         Group {
                             if showAPIKey {
                                 TextField("输入你的 API Key（无鉴权可填 local）", text: $draftAPIKey)
-                                    .font(.subheadline.monospaced())
+                                    .appFont(.subheadline.monospaced())
                             } else {
                                 SecureField("输入你的 API Key（无鉴权可填 local）", text: $draftAPIKey)
-                                    .font(.subheadline)
+                                    .appFont(.subheadline)
                             }
                         }
                         .textInputAutocapitalization(.never)
@@ -191,7 +191,7 @@ struct FoodVisionSettingsSheet: View {
                             testResultMessage,
                             systemImage: testSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                         )
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(testSucceeded ? AppTheme.success : Color.red)
                     }
                 } header: {
@@ -206,7 +206,7 @@ struct FoodVisionSettingsSheet: View {
                         Label("仅在你主动使用「拍照识图记单次」并开启在线识别时，才向你填写的地址发送压缩照片。", systemImage: "photo.badge.checkmark")
                         Label("病历识别与包装成分表识别严格纯本地离线运行；语音备忘默认离线，仅在你主动开启云端辅助时才复用上方配置。", systemImage: "iphone.gen3")
                     }
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -268,13 +268,13 @@ struct FoodVisionSettingsSheet: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text(modelID)
-                                .font(.footnote.monospaced())
+                                .appFont(.footnote.monospaced())
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                             if draftSettings.modelName == modelID {
                                 Image(systemName: "checkmark")
-                                    .font(.footnote.weight(.semibold))
+                                    .appFont(.footnote.weight(.semibold))
                                     .foregroundStyle(AppTheme.success)
                             }
                         }

@@ -66,7 +66,7 @@ struct FoodCategoryBadge: View {
                 .fill(category.color)
                 .frame(width: 6, height: 6)
             Text(category.label)
-                .font(.caption2.weight(.semibold))
+                .appFont(.caption2.weight(.semibold))
         }
         .foregroundStyle(category.color)
         .padding(.horizontal, 7)
@@ -83,7 +83,7 @@ struct FoodTagPill: View {
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.medium))
+            .appFont(.caption2.weight(.medium))
             .foregroundStyle(foreground)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
@@ -110,7 +110,7 @@ struct FoodFilterPill: View {
                         .opacity(isMuted && !isSelected ? 0.5 : 1.0)
                 }
                 Text(title)
-                    .font(.caption.weight(isSelected ? .semibold : .medium))
+                    .appFont(.caption.weight(isSelected ? .semibold : .medium))
             }
             .foregroundStyle(
                 isSelected

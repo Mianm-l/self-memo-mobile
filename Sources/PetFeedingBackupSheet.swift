@@ -71,10 +71,10 @@ struct PetFeedingBackupSheet: View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text("存储位置")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         Text(store.storageLocationDescription)
-                            .font(.caption)
+                            .appFont(.caption)
                     }
                 } header: {
                     SheetStepHeader(step: 1, title: "当前本地数据", subtitle: "备份范围：宠物进食全量")

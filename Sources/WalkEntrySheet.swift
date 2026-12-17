@@ -74,19 +74,19 @@ struct WalkEntrySheet: View {
                     if let pet {
                         HStack(spacing: 6) {
                             Text("\(pet.species.emoji) \(pet.name)")
-                                .font(.subheadline.weight(.semibold))
+                                .appFont(.subheadline.weight(.semibold))
                             Text(isRecovery ? "上次没有正常结束" : (editing == nil ? "补录" : "编辑"))
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     if let createNotice {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "location.slash")
-                                .font(.caption.weight(.semibold))
+                                .appFont(.caption.weight(.semibold))
                                 .foregroundStyle(AppTheme.warning)
                             Text(createNotice)
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
@@ -108,7 +108,7 @@ struct WalkEntrySheet: View {
                     overlapNotice
                     if isTrackedRecord {
                         Text("速度分区、路线和逐分钟曲线都是按录到的时长算的，时长改不了；时长错了就删掉重新补录。距离填了就用填的，原始距离不动。")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                     saveButton
@@ -172,8 +172,7 @@ struct WalkEntrySheet: View {
             sectionTitle("时长（分钟，必填）")
             Stepper(value: $minutes, in: 1...240) {
                 Text(minutesText(minutes))
-                    .font(.body.weight(.semibold))
-                    .monospacedDigit()
+                    .appFont(.body.weight(.semibold).monospacedDigit())
             }
         }
         .padding(14)
@@ -185,8 +184,7 @@ struct WalkEntrySheet: View {
             sectionTitle("多久之后结束（分钟）")
             Stepper(value: $endMinutes, in: 1...240) {
                 Text(minutesText(endMinutes))
-                    .font(.body.weight(.semibold))
-                    .monospacedDigit()
+                    .appFont(.body.weight(.semibold).monospacedDigit())
             }
         }
         .padding(14)
@@ -201,7 +199,7 @@ struct WalkEntrySheet: View {
                 .focused($focused, equals: .distance)
                 .textFieldStyle(.roundedBorder)
             Text(distanceHint)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(14)
@@ -224,7 +222,7 @@ struct WalkEntrySheet: View {
     private var overlapNotice: some View {
         if let petID, overlapsExisting(petID: petID) {
             Text("这段时间和这只狗已有的记录重叠。")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppTheme.warning)
         }
     }
@@ -234,7 +232,7 @@ struct WalkEntrySheet: View {
             save(applyToGroup: nil)
         } label: {
             Text("保存")
-                .font(.body.weight(.semibold))
+                .appFont(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
         }
@@ -244,7 +242,7 @@ struct WalkEntrySheet: View {
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline.weight(.bold))
+            .appFont(.subheadline.weight(.bold))
     }
 
     // MARK: 状态

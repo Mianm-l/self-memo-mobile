@@ -120,10 +120,10 @@ struct WalkSessionDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(WeightFormat.dateTime(session.startedAt))
-                    .font(.title3.weight(.semibold))
+                    .appFont(.title3.weight(.semibold))
                 Spacer()
                 Text(session.source.label)
-                    .font(.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.deviceBadge)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -133,12 +133,12 @@ struct WalkSessionDetailView: View {
                 Label(WalkFormat.duration(session.durationSeconds()), systemImage: "clock")
                 Label(WalkActivityAnalyzer.distanceText(session.effectiveDistanceM), systemImage: "figure.walk")
             }
-            .font(.caption)
+            .appFont(.caption)
             .foregroundStyle(.secondary)
             kcalLine(session)
             if !session.note.isEmpty {
                 Text(session.note)
-                    .font(.subheadline)
+                    .appFont(.subheadline)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,13 +166,13 @@ struct WalkSessionDetailView: View {
                 )
             } label: {
                 Text("\(subjectLabel) ≈ \(WalkEnergyBalance.walkKcalText(range: range)) · 粗估，不计入热量环")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
         } else {
             Text("补上体重后可估算消耗")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.tertiary)
         }
     }
@@ -192,10 +192,10 @@ struct WalkSessionDetailView: View {
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "location.slash")
-                            .font(.title3)
+                            .appFont(.title3)
                             .foregroundStyle(.tertiary)
                         Text("这次没有确认到位移，没有可画的路线")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -204,7 +204,7 @@ struct WalkSessionDetailView: View {
             Text(hasExtent
                 ? "约 \(WalkActivityAnalyzer.distanceText(projection.bounds.width)) × \(WalkActivityAnalyzer.distanceText(projection.bounds.height))"
                 : "路线范围 0 米")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             // 图例补全（§0.6 F）：灰色同时画了停留和乘车，两个都要列出，乘车用虚线样
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), alignment: .leading)], alignment: .leading, spacing: 6) {
@@ -217,9 +217,9 @@ struct WalkSessionDetailView: View {
                 legendDot(AppTheme.success, "起点")
                 legendDot(AppTheme.danger, "终点")
             }
-            .font(.caption2)
+            .appFont(.caption2)
             Toggle("起终点画成模糊圆斑（隐藏精确位置）", isOn: $blurEndpoints)
-                .font(.caption2)
+                .appFont(.caption2)
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
@@ -276,11 +276,10 @@ struct WalkSessionDetailView: View {
     private func numberTile(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
+                .appFont(.body.weight(.semibold).monospacedDigit())
         }
     }
 
@@ -304,10 +303,10 @@ struct WalkSessionDetailView: View {
             }
             // 分界值上界面（§0.6 D）；冲刺界 3.0 上调到 3.5
             Text("嗅闻 <0.75 · 散步 0.75–1.5 · 小跑 1.5–3.5 · 冲刺 ≥3.5 m/s")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
             Text("中高强度 = 小跑 + 冲刺")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }
     }
@@ -316,12 +315,12 @@ struct WalkSessionDetailView: View {
         HStack {
             Circle().fill(zone.color).frame(width: 7, height: 7)
             Text(zone.label)
-                .font(.caption)
+                .appFont(.caption)
             Spacer()
             Text(WalkFormat.clock(seconds))
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
             Text(total > 0 ? WalkActivityAnalyzer.percentText(seconds / total * 100) : "—")
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 40, alignment: .trailing)
         }
@@ -359,7 +358,7 @@ struct WalkSessionDetailView: View {
             .frame(height: 160)
             .padding(.vertical, 4)
             Text("停留和乘车路段的分钟贴着底，浅灰底纹是乘车段；两条虚线是 1.5 和 3.5 m/s。")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }
     }
@@ -368,7 +367,7 @@ struct WalkSessionDetailView: View {
     private func manualCard(_ session: WalkSession) -> some View {
         card(title: "数据") {
             Text(Self.noSpeedZonesText(session))
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
                 numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
@@ -401,21 +400,21 @@ struct WalkSessionDetailView: View {
             }
             if session.flags.isEmpty && session.source == .manual && !slowedLater(speedByMinute: session.speedByMinute, vehicleMinutes: session.vehicleMinutes) {
                 Text("没有标记。点任何一个标记可以看它是什么意思、怎么修正。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             if let mergedSource = session.mergedSource, let mergedDistance = session.mergedDistanceM {
                 Text("已合并同时段的\(mergedSource.label)记录 · \(WalkActivityAnalyzer.distanceText(mergedDistance))")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             if session.manualDistanceM != nil {
                 Text("距离已手动修改，原始距离 \(WalkActivityAnalyzer.distanceText(session.distanceM))")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Text("来源：\(session.source.label)")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
         }
     }
@@ -423,7 +422,7 @@ struct WalkSessionDetailView: View {
     private func flagBadge(_ text: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(text)
-                .font(.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(color.opacity(0.14), in: Capsule())
@@ -434,7 +433,7 @@ struct WalkSessionDetailView: View {
     private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.subheadline.weight(.bold))
+                .appFont(.subheadline.weight(.bold))
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -555,7 +554,7 @@ struct WalkFlagExplanationSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(explanation.title)
-                    .font(.headline)
+                    .appFont(.headline)
                 explanationRow("判定依据", explanation.basis)
                 explanationRow("影响哪些数字", explanation.impact)
                 explanationRow("怎么修正", explanation.fix)
@@ -569,10 +568,10 @@ struct WalkFlagExplanationSheet: View {
     private func explanationRow(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.caption.weight(.bold))
+                .appFont(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
             Text(text)
-                .font(.subheadline)
+                .appFont(.subheadline)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
