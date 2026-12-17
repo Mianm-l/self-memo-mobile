@@ -87,6 +87,7 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             archive -quiet 2>&1 | tee /tmp/archive.log || {
               grep -E "error:|fatal error:" /tmp/archive.log | head -n 20 | while IFS= read -r line; do
