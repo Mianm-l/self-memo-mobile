@@ -236,8 +236,8 @@ final class WalkDecodingTests: XCTestCase {
               "source": "appleWatch",
               "flags": ["noRoute"],
               "paceSplits": [
-                { "distanceM": 250, "durationSeconds": 126.2 },
-                { "distanceM": 179, "durationSeconds": 93.8 },
+                { "distanceM": 250, "durationSeconds": 217, "averageHeartRate": 90 },
+                { "distanceM": 179, "durationSeconds": 178, "averageHeartRate": 116 },
                 { "distanceM": 0, "durationSeconds": 10 },
                 { "distanceM": "bad" }
               ]
@@ -259,9 +259,11 @@ final class WalkDecodingTests: XCTestCase {
         // 两条有效分段；距离为 0 或类型不对的坏段被丢掉
         XCTAssertEqual(watch.paceSplits.count, 2)
         XCTAssertEqual(watch.paceSplits[0].distanceM, 250)
-        XCTAssertEqual(watch.paceSplits[0].durationSeconds, 126.2)
-        XCTAssertEqual(try XCTUnwrap(watch.paceSplits[0].paceSecondsPerKm), 126.2 / 0.25, accuracy: 0.001)
+        XCTAssertEqual(watch.paceSplits[0].durationSeconds, 217)
+        XCTAssertEqual(watch.paceSplits[0].averageHeartRate, 90)
+        XCTAssertEqual(try XCTUnwrap(watch.paceSplits[0].paceSecondsPerKm), 217 / 0.25, accuracy: 0.001)
         XCTAssertEqual(watch.paceSplits[1].distanceM, 179)
+        XCTAssertEqual(watch.paceSplits[1].averageHeartRate, 116)
 
         // 旧备份没有 paceSplits 字段：空数组
         let tracked = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000032" })

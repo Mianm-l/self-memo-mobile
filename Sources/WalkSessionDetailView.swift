@@ -316,7 +316,7 @@ struct WalkSessionDetailView: View {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(split.paceSecondsPerKm.map(WalkFormat.pace) ?? "—")
                                 .appFont(.body.weight(.semibold).monospacedDigit())
-                            Text("用时 \(WalkFormat.clock(split.durationSeconds))")
+                            Text(Self.paceSplitSubtitle(split))
                                 .appFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -329,12 +329,25 @@ struct WalkSessionDetailView: View {
         }
     }
 
-    /// 分段说明：切段长度按分段总距离自适应，和切段时用的是同一个规则；最后一段是余下距离
+    /// 分段副行：用时，读到该段心率时附上平均心率
+    private static func paceSplitSubtitle(_ split: WalkPaceSplit) -> String {
+        var parts = ["用时 \(WalkFormat.clock(split.durationSeconds))"]
+        if let bpm = split.averageHeartRate {
+            parts.append("平均心率 \(WalkFormat.heartRate(bpm))")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 分段说明：切段长度按分段总距离自适应，和切段时用的是同一个规则；用时按样本时间戳算、含停留；最后一段是余下距离
     private static func paceSplitsNote(_ session: WalkSession) -> String {
         let total = session.paceSplits.reduce(0) { $0 + $1.distanceM }
         let step = WalkImportRules.splitLengthMeters(totalDistanceM: total)
         let stepText = step >= 1000 ? "\(Int(step / 1000)) 公里" : "\(Int(step)) 米"
-        return "按每 \(stepText)分段，时间取自手表记录的距离样本（不含自动暂停），最后一段为余下距离。"
+        var note = "按每 \(stepText)分段，用时按手表距离样本的时间戳算（含停留），最后一段为余下距离。"
+        if session.paceSplits.contains(where: { $0.averageHeartRate != nil }) {
+            note += "分段心率为该段时段内的平均值。"
+        }
+        return note
     }
 
     private func zonesCard(_ session: WalkSession) -> some View {

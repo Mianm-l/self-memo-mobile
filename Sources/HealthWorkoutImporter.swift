@@ -103,59 +103,104 @@ enum WalkImportRules {
     /// 最后余下的距离不足这么多米就并进上一段，不单独成段
     static let minimumTailSplitMeters: Double = 25
 
-    /// 用训练期间的距离样本切分段配速。每段距离固定（最后一段是余下距离），段内时间按累计距离线性插值；
-    /// 时间只累加样本时长——自动暂停期间手表不记距离样本，所以暂停不算进去。
+    /// 用训练期间的距离样本切分段配速。每段距离固定（最后一段是余下距离）；
+    /// 时间按样本时间戳算：样本内距离随时间线性增加，样本之间的空档算停留、归入下一段，
+    /// 所以段用时和平均配速同口径（含停留）。传了心率样本时顺带算每段平均心率（窗口左闭右开，最后一段含右端点）。
     /// 样本不足 2 条、总距离或总时长非正、或总距离不足一段时返回空，界面只展示平均配速
-    static func paceSplits(from samples: [WalkDistanceSample]) -> [WalkPaceSplit] {
-        let valid = samples.filter {
-            $0.distanceM.isFinite && $0.distanceM > 0
-                && $0.durationSeconds.isFinite && $0.durationSeconds >= 0
-        }
+    static func paceSplits(
+        from samples: [WalkDistanceSample],
+        heartSamples: [WalkHeartRateSample] = []
+    ) -> [WalkPaceSplit] {
+        let valid = samples
+            .filter {
+                $0.distanceM.isFinite && $0.distanceM > 0
+                    && $0.startSeconds.isFinite && $0.endSeconds.isFinite
+                    && $0.endSeconds >= $0.startSeconds
+            }
+            .sorted { $0.startSeconds < $1.startSeconds }
         guard valid.count >= 2 else { return [] }
-        var cumDist: [Double] = [0]
-        var cumTime: [Double] = [0]
+        // 所有时间都换算成相对第一条样本开始的秒数；心率样本的时间是相对训练开始的，比较时再加上 origin
+        let origin = valid[0].startSeconds
+        var starts: [Double] = []
+        var ends: [Double] = []
+        var startTimes: [Double] = []
+        var endTimes: [Double] = []
+        var cumulative = 0.0
         for sample in valid {
-            cumDist.append(cumDist[cumDist.count - 1] + sample.distanceM)
-            cumTime.append(cumTime[cumTime.count - 1] + sample.durationSeconds)
+            starts.append(cumulative)
+            cumulative += sample.distanceM
+            ends.append(cumulative)
+            startTimes.append(max(sample.startSeconds - origin, 0))
+            endTimes.append(max(sample.endSeconds - origin, 0))
         }
-        let totalDistance = cumDist[cumDist.count - 1]
-        let totalTime = cumTime[cumTime.count - 1]
+        let totalDistance = cumulative
+        let totalTime = endTimes[valid.count - 1]
         let step = splitLengthMeters(totalDistanceM: totalDistance)
         guard totalDistance >= step, totalTime > 0 else { return [] }
 
-        /// 累计距离走到 meters 时的累计用时：落在哪条样本里就按距离比例插值
+        /// 累计距离第一次走到 meters 的时刻：落在哪条样本里就在那条样本的时间区间内按距离比例插值
         func time(atDistance meters: Double) -> Double {
-            var index = 0
-            while index + 2 < cumDist.count, cumDist[index + 1] < meters {
-                index += 1
+            guard meters > 0 else { return 0 }
+            for index in valid.indices where meters <= ends[index] {
+                let d0 = starts[index], d1 = ends[index]
+                guard d1 > d0 else { return endTimes[index] }
+                let ratio = min(max((meters - d0) / (d1 - d0), 0), 1)
+                return startTimes[index] + (endTimes[index] - startTimes[index]) * ratio
             }
-            let d0 = cumDist[index], d1 = cumDist[index + 1]
-            let t0 = cumTime[index], t1 = cumTime[index + 1]
-            guard d1 > d0 else { return t1 }
-            let ratio = min(max((meters - d0) / (d1 - d0), 0), 1)
-            return t0 + (t1 - t0) * ratio
+            return totalTime
+        }
+
+        /// 这段时间（相对第一条样本开始）内的平均心率，越界值丢掉；没有样本时为 nil
+        func averageHeartRate(from start: Double, to end: Double, isLast: Bool) -> Double? {
+            guard !heartSamples.isEmpty else { return nil }
+            let lower = origin + start
+            let upper = origin + end
+            var sum = 0.0
+            var count = 0
+            for sample in heartSamples {
+                guard sample.bpm.isFinite, heartRateRange.contains(sample.bpm) else { continue }
+                let inWindow = sample.timeSeconds >= lower && (isLast ? sample.timeSeconds <= upper : sample.timeSeconds < upper)
+                if inWindow {
+                    sum += sample.bpm
+                    count += 1
+                }
+            }
+            guard count > 0 else { return nil }
+            return sum / Double(count)
         }
 
         var splits: [WalkPaceSplit] = []
         var start = 0.0
         var boundary = step
+        var startTime = 0.0
         while boundary <= totalDistance + 0.001 {
             // 余下的零头不足 minimumTailSplitMeters 就并进这一段
             let end = totalDistance - boundary < minimumTailSplitMeters ? totalDistance : boundary
-            let duration = time(atDistance: end) - time(atDistance: start)
-            if end - start > 0, duration > 0 {
-                splits.append(WalkPaceSplit(distanceM: end - start, durationSeconds: duration))
+            let endTime = time(atDistance: end)
+            let isLast = end >= totalDistance
+            if end - start > 0, endTime - startTime > 0 {
+                splits.append(WalkPaceSplit(
+                    distanceM: end - start,
+                    durationSeconds: endTime - startTime,
+                    averageHeartRate: averageHeartRate(from: startTime, to: endTime, isLast: isLast)
+                ))
             }
             start = end
-            if end >= totalDistance { return splits }
+            startTime = endTime
+            if isLast { return splits }
             boundary += step
         }
         // 余下的尾段单独成段
         let tailDistance = totalDistance - start
         if tailDistance >= minimumTailSplitMeters {
-            let duration = totalTime - time(atDistance: start)
+            let endTime = time(atDistance: totalDistance)
+            let duration = endTime - startTime
             if duration > 0 {
-                splits.append(WalkPaceSplit(distanceM: tailDistance, durationSeconds: duration))
+                splits.append(WalkPaceSplit(
+                    distanceM: tailDistance,
+                    durationSeconds: duration,
+                    averageHeartRate: averageHeartRate(from: startTime, to: endTime, isLast: true)
+                ))
             }
         }
         return splits
@@ -638,12 +683,12 @@ final class HealthWorkoutImporter: ObservableObject {
                 return
             }
             self.readHeartRate(for: workout) { heartRate in
-                self.readDistanceSamples(for: workout) { distanceSamples in
+                self.readPaceSplits(for: workout) { paceSplits in
                     completion(
                         WorkoutSamples(
                             route: samples,
                             heartRate: heartRate,
-                            paceSplits: WalkImportRules.paceSplits(from: distanceSamples)
+                            paceSplits: paceSplits
                         )
                     )
                 }
@@ -651,22 +696,60 @@ final class HealthWorkoutImporter: ObservableObject {
         }
     }
 
-    /// 训练期间的距离样本（手表定期记的 distanceWalkingRunning，和训练关联），按开始时间排序。
+    /// 训练期间的距离样本（手表定期记的 distanceWalkingRunning，和训练关联），按开始时间排序，起止时间相对训练开始。
     /// 没同步到路线的训练也能靠它切分段配速；健康里没有样本时返回空，界面退回只显示平均配速
     private func readDistanceSamples(for workout: HKWorkout, completion: @escaping ([WalkDistanceSample]) -> Void) {
         let type = HKQuantityType(.distanceWalkingRunning)
         let predicate = HKQuery.predicateForObjects(from: workout)
         let sort = [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
         let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: sort) { _, samples, _ in
+            let origin = workout.startDate
             let mapped = ((samples as? [HKQuantitySample]) ?? []).map { sample in
                 WalkDistanceSample(
-                    distanceM: sample.quantity.doubleValue(for: HKUnit.meter()),
-                    durationSeconds: max(0, sample.endDate.timeIntervalSince(sample.startDate))
+                    startSeconds: sample.startDate.timeIntervalSince(origin),
+                    endSeconds: sample.endDate.timeIntervalSince(origin),
+                    distanceM: sample.quantity.doubleValue(for: HKUnit.meter())
                 )
             }
             completion(mapped)
         }
         healthStore.execute(query)
+    }
+
+    /// 训练期间逐条心率样本，时间相对训练开始，给分段配速算每段平均心率
+    private func readHeartRateSamples(for workout: HKWorkout, completion: @escaping ([WalkHeartRateSample]) -> Void) {
+        let type = HKQuantityType(.heartRate)
+        let predicate = HKQuery.predicateForSamples(
+            withStart: workout.startDate,
+            end: workout.endDate,
+            options: [.strictStartDate, .strictEndDate]
+        )
+        let sort = [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+        let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: sort) { _, samples, _ in
+            let unit = HKUnit.count().unitDivided(by: .minute())
+            let origin = workout.startDate
+            let mapped = ((samples as? [HKQuantitySample]) ?? []).map { sample in
+                WalkHeartRateSample(
+                    timeSeconds: sample.startDate.timeIntervalSince(origin),
+                    bpm: sample.quantity.doubleValue(for: unit)
+                )
+            }
+            completion(mapped)
+        }
+        healthStore.execute(query)
+    }
+
+    /// 一条训练的分段配速：距离样本切段，再用训练期间的心率样本补每段平均心率
+    private func readPaceSplits(for workout: HKWorkout, completion: @escaping ([WalkPaceSplit]) -> Void) {
+        readDistanceSamples(for: workout) { [weak self] distanceSamples in
+            guard let self, !distanceSamples.isEmpty else {
+                completion([])
+                return
+            }
+            self.readHeartRateSamples(for: workout) { heartSamples in
+                completion(WalkImportRules.paceSplits(from: distanceSamples, heartSamples: heartSamples))
+            }
+        }
     }
 
     /// 一条训练的全部路线点，按时间排序。一次训练可能有好几条路线（中途暂停再继续）
@@ -726,14 +809,13 @@ final class HealthWorkoutImporter: ObservableObject {
         readHeartRate(for: workout) { [weak self] summary in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.readDistanceSamples(for: workout) { distanceSamples in
+                self.readPaceSplits(for: workout) { splits in
                     DispatchQueue.main.async {
                         var nextHeartRates = heartRates
                         if let summary, session.averageHeartRate == nil {
                             nextHeartRates[session.id] = summary
                         }
                         var nextSplits = paceSplits
-                        let splits = WalkImportRules.paceSplits(from: distanceSamples)
                         if !splits.isEmpty, session.paceSplits.isEmpty {
                             nextSplits[session.id] = splits
                         }

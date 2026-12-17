@@ -312,10 +312,12 @@ struct WalkSessionDraft {
     var route: WalkRoute?
 }
 
-/// 分段配速的一段：固定距离（最后一段为余下距离）和这段用时（秒，只计距离样本覆盖的时间，不含自动暂停）
+/// 分段配速的一段：固定距离（最后一段为余下距离）和这段用时（秒）。
+/// 用时按距离样本的时间戳算，含停留，和平均配速同口径；心率是这段时段内的平均心率（次/分）
 struct WalkPaceSplit: Codable, Equatable, Hashable {
     var distanceM: Double
     var durationSeconds: TimeInterval
+    var averageHeartRate: Double?
 
     /// 本段配速（秒/公里）；距离或用时非正时为 nil
     var paceSecondsPerKm: Double? {
@@ -323,29 +325,40 @@ struct WalkPaceSplit: Codable, Equatable, Hashable {
         return durationSeconds / (distanceM / 1000)
     }
 
-    init(distanceM: Double, durationSeconds: TimeInterval) {
+    init(distanceM: Double, durationSeconds: TimeInterval, averageHeartRate: Double? = nil) {
         self.distanceM = distanceM
         self.durationSeconds = durationSeconds
+        self.averageHeartRate = averageHeartRate
     }
 
     private enum CodingKeys: String, CodingKey {
-        case distanceM, durationSeconds
+        case distanceM, durationSeconds, averageHeartRate
     }
 
-    /// 有损解码：字段缺失或类型不对按 0 记，后面用的时候会被当成无效段过滤
+    /// 有损解码：字段缺失或类型不对按 0 / nil 记，无效段在外面过滤
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let distance = (try? container.decodeIfPresent(Double.self, forKey: .distanceM)) ?? 0
         let duration = (try? container.decodeIfPresent(Double.self, forKey: .durationSeconds)) ?? 0
         distanceM = distance.isFinite ? distance : 0
         durationSeconds = duration.isFinite ? duration : 0
+        let heartRate = (try? container.decodeIfPresent(Double.self, forKey: .averageHeartRate)) ?? nil
+        averageHeartRate = heartRate.flatMap { $0.isFinite ? $0 : nil }
     }
 }
 
-/// 手表训练里的一条距离样本：一段时间内记的距离增量。分段配速按时间顺序累加它算
+/// 手表训练里的一条距离样本：一段时间内记的距离增量，起止时间相对训练开始（秒）。
+/// 分段配速按时间顺序累加它算，样本之间的空档算停留
 struct WalkDistanceSample: Equatable {
+    var startSeconds: TimeInterval
+    var endSeconds: TimeInterval
     var distanceM: Double
-    var durationSeconds: TimeInterval
+}
+
+/// 一条心率样本：时间相对训练开始（秒）和心率值（次/分）。分段配速用它算每段平均心率
+struct WalkHeartRateSample: Equatable {
+    var timeSeconds: TimeInterval
+    var bpm: Double
 }
 
 /// 手表训练期间的心率汇总（次/分）
