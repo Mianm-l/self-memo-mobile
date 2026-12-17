@@ -149,10 +149,14 @@ final class WalkIntensityProfileTests: XCTestCase {
     }
 
     func testCatAndClamp() {
-        // 猫 ×0.65、超小型 ×0.75；猫的品种不按短鼻犬算
-        let cat = WalkIntensityProfile(pet: pet(species: .cat, weightKg: 4, breed: "加菲", ageText: "1岁"), now: now)
+        // 猫 ×0.65、小型 ×0.85；猫的品种不按短鼻犬算
+        let cat = WalkIntensityProfile(pet: pet(species: .cat, weightKg: 5, breed: "加菲", ageText: "1岁"), now: now)
         XCTAssertFalse(cat.isBrachycephalic)
-        XCTAssertEqual(cat.factor, 0.65 * 0.75, accuracy: 1e-9)
+        XCTAssertEqual(cat.factor, 0.65 * 0.85, accuracy: 1e-9)
+
+        // 4kg 超小型猫 ×0.65 × 0.75 = 0.4875，低于下限收到 0.55
+        let tinyCat = WalkIntensityProfile(pet: pet(species: .cat, weightKg: 4, breed: "加菲", ageText: "1岁"), now: now)
+        XCTAssertEqual(tinyCat.factor, WalkIntensityProfile.minimumFactor, accuracy: 1e-9)
 
         // 超小型 ×0.75、短鼻 ×0.85、幼年 ×0.85 = 0.5419，低于下限收到 0.55
         let tinyBrachyPuppy = WalkIntensityProfile(pet: pet(weightKg: 2, breed: "巴哥", ageText: "3个月"), now: now)
