@@ -80,6 +80,10 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var source: WalkSource
     /// 来自 Apple Watch 时记下健康里的训练编号，用来去重
     var healthWorkoutUUID: UUID?
+    /// 手表记录训练期间的平均心率（次/分）；没有心率数据或非手表记录为 nil
+    var averageHeartRate: Double?
+    /// 手表记录训练期间的最高心率（次/分）；没有心率数据或非手表记录为 nil
+    var maxHeartRate: Double?
     var flags: [WalkSessionFlag]
     /// 「同时遛了另一只狗」复制出来的一组记录共用同一个 id，独立记录为 nil
     var groupID: UUID?
@@ -107,6 +111,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         excludedDistanceM: Double = 0,
         source: WalkSource,
         healthWorkoutUUID: UUID? = nil,
+        averageHeartRate: Double? = nil,
+        maxHeartRate: Double? = nil,
         flags: [WalkSessionFlag] = [],
         groupID: UUID? = nil,
         note: String = "",
@@ -130,6 +136,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         self.excludedDistanceM = excludedDistanceM
         self.source = source
         self.healthWorkoutUUID = healthWorkoutUUID
+        self.averageHeartRate = averageHeartRate
+        self.maxHeartRate = maxHeartRate
         self.flags = flags
         self.groupID = groupID
         self.note = note
@@ -145,6 +153,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         case distanceM, movingSeconds, stopSeconds, stopCount
         case speedHistogram, speedByMinute, vehicleMinutes, excludedDistanceM
         case source, healthWorkoutUUID, flags, groupID, note
+        case averageHeartRate, maxHeartRate
         case manualDistanceM, mergedSource, mergedDistanceM, createdAt
     }
 
@@ -167,6 +176,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         excludedDistanceM = Self.number(container, .excludedDistanceM)
         source = (try? container.decodeIfPresent(WalkSource.self, forKey: .source)) ?? .manual
         healthWorkoutUUID = (try? container.decodeIfPresent(UUID.self, forKey: .healthWorkoutUUID)) ?? nil
+        averageHeartRate = Self.optionalNumber(container, .averageHeartRate)
+        maxHeartRate = Self.optionalNumber(container, .maxHeartRate)
         flags = Self.strings(container, .flags).compactMap { WalkSessionFlag(rawValue: $0) }
         groupID = (try? container.decodeIfPresent(UUID.self, forKey: .groupID)) ?? nil
         note = Self.text(container, .note)
@@ -178,6 +189,12 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
 
     private static func text(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String {
         (try? container.decodeIfPresent(String.self, forKey: key)) ?? ""
+    }
+
+    /// 可选数值：缺字段、类型不对或非有限值都当没有
+    private static func optionalNumber(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double? {
+        guard let value = (try? container.decodeIfPresent(Double.self, forKey: key)) ?? nil, value.isFinite else { return nil }
+        return value
     }
 
     private static func number(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double {
@@ -213,6 +230,15 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     /// 会话时长：从开始到结束，停留和乘车路段的时间都在里面；进行中按现在算
     func durationSeconds(now: Date = Date()) -> TimeInterval {
         max(0, (endedAt ?? now).timeIntervalSince(startedAt))
+    }
+
+    /// 平均配速（秒/公里）：有效距离 ÷ 时长算出来，手表、手机、补录记录通用；距离或时长非正时为 nil。
+    /// 手表训练时长取 `workout.duration`（不含自动暂停），和健康 App 的配速口径一致
+    var averagePaceSecondsPerKm: Double? {
+        let meters = effectiveDistanceM
+        let seconds = durationSeconds()
+        guard meters.isFinite, seconds.isFinite, meters > 0, seconds > 0 else { return nil }
+        return seconds / (meters / 1000)
     }
 
     /// 低速（0.3–1.5 m/s）的秒数：直方图下标 1 到 5
@@ -277,6 +303,12 @@ struct WalkRouteRecord: Codable, Equatable {
 struct WalkSessionDraft {
     var session: WalkSession
     var route: WalkRoute?
+}
+
+/// 手表训练期间的心率汇总（次/分）
+struct WalkHeartRateSummary: Equatable {
+    var averageBPM: Double
+    var maxBPM: Double
 }
 
 /// 一批已删除、5 秒内可撤销的遛狗记录（§11.2）。记录和路线留底，忽略掉的健康训练编号也记下，撤销时一并还原

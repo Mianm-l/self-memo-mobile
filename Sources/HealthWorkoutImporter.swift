@@ -76,6 +76,22 @@ enum WalkImportRules {
 
     /// 裁尾之后的时长上限，和手机定位一致
     static let maxDuration: TimeInterval = 3 * 3600
+
+    /// 心率合理区间（次/分）：超出当无效值丢掉，免得传感器异常值进记录
+    static let heartRateRange: ClosedRange<Double> = 25...250
+
+    /// 把健康返回的心率统计规整成汇总：平均值缺失或越界算没有心率；
+    /// 最高值越界或低于平均值时退回平均值，保证「最高 ≥ 平均」
+    static func heartRateSummary(average: Double?, max: Double?) -> WalkHeartRateSummary? {
+        guard let average, average.isFinite, heartRateRange.contains(average) else { return nil }
+        let maxValue: Double
+        if let max, max.isFinite, heartRateRange.contains(max), max >= average {
+            maxValue = max
+        } else {
+            maxValue = average
+        }
+        return WalkHeartRateSummary(averageBPM: average, maxBPM: maxValue)
+    }
     /// 重叠时长达到较短一条的这个比例就自动合并
     static let mergeOverlapRatio = 0.6
 
@@ -158,6 +174,12 @@ final class HealthWorkoutImporter: ObservableObject {
         case candidate(Candidate)
     }
 
+    /// 一条训练除训练本身外还要读的：路线点 + 训练期间心率
+    private struct WorkoutSamples {
+        var route: [WalkTrackSample]
+        var heartRate: WalkHeartRateSummary?
+    }
+
     @Published private(set) var candidates: [Candidate] = []
     @Published private(set) var isRefreshing = false
     @Published private(set) var devices: [HealthDevice] = []
@@ -185,10 +207,13 @@ final class HealthWorkoutImporter: ObservableObject {
     private static let deviceLookback: TimeInterval = 90 * 24 * 3600
     private static let refreshInterval: TimeInterval = 60
     private static let maxPendingPerRefresh = 30
+    /// 每轮最多给多少条已导入但缺心率的旧手表记录回填心率
+    private static let maxHeartRateBackfillPerRefresh = 20
 
     private static let readTypes: Set<HKObjectType> = [
         HKObjectType.workoutType(),
         HKSeriesType.workoutRoute(),
+        HKQuantityType(.heartRate),
     ]
 
     init(store: PetFeedingStore) {
@@ -284,6 +309,21 @@ final class HealthWorkoutImporter: ObservableObject {
                 && (binding.sourceID == nil || Self.sourceID(of: workout) == binding.sourceID)
         }
         processPending(Array(pending.prefix(Self.maxPendingPerRefresh)), index: 0, imported: [], merged: [], candidates: [])
+
+        // 旧版本导入的手表记录没读心率：这次查到的训练顺手补上，只补还缺心率的
+        let needingHeartRate = store.walkSessions.filter { session in
+            session.source == .appleWatch
+                && session.averageHeartRate == nil
+                && session.startedAt >= cutoff
+                && session.healthWorkoutUUID.flatMap { workoutsByID[$0] } != nil
+        }
+        if !needingHeartRate.isEmpty {
+            backfillHeartRates(
+                Array(needingHeartRate.prefix(Self.maxHeartRateBackfillPerRefresh)),
+                index: 0,
+                collected: [:]
+            )
+        }
     }
 
     /// 逐条读路线、判定。读路线是异步的，一条处理完再处理下一条
@@ -303,7 +343,7 @@ final class HealthWorkoutImporter: ObservableObject {
         readSamples(for: workout) { [weak self] samples in
             DispatchQueue.main.async {
                 guard let self else { return }
-                switch self.classify(workout, samples: samples, staged: staged) {
+                switch self.classify(workout, samples: samples.route, heartRate: samples.heartRate, staged: staged) {
                 case .autoImport(let draft, let mergedAway):
                     self.processPending(
                         pending, index: index + 1,
@@ -390,16 +430,21 @@ final class HealthWorkoutImporter: ObservableObject {
         )
     }
 
-    private func classify(_ workout: HKWorkout, samples: [WalkTrackSample], staged: [WalkSession]) -> Outcome {
+    private func classify(
+        _ workout: HKWorkout,
+        samples: [WalkTrackSample],
+        heartRate: WalkHeartRateSummary?,
+        staged: [WalkSession]
+    ) -> Outcome {
         let valid = Self.validSamples(in: samples)
         guard binding.isComplete, binding.sourceID == Self.sourceID(of: workout), let petID = binding.petID else {
             return .candidate(makeCandidate(workout, validCount: valid.count, reason: valid.count >= 2 ? .noDevice : .noRoute))
         }
         // 有合格路线点就按路线拼会话；没同步到路线（多半没定位上）也照记，距离用表记的值
         let draft: WalkSessionDraft
-        if valid.count >= 2, let routeDraft = makeDraft(workout, petID: petID, valid: valid) {
+        if valid.count >= 2, let routeDraft = makeDraft(workout, petID: petID, valid: valid, heartRate: heartRate) {
             draft = routeDraft
-        } else if let distanceOnly = makeDistanceOnlyDraft(workout, petID: petID) {
+        } else if let distanceOnly = makeDistanceOnlyDraft(workout, petID: petID, heartRate: heartRate) {
             draft = distanceOnly
         } else {
             return .candidate(makeCandidate(workout, validCount: valid.count, reason: .noRoute))
@@ -433,7 +478,12 @@ final class HealthWorkoutImporter: ObservableObject {
     }
 
     /// 路线点喂给聚合器，裁掉结尾的静止，拼成一条会话。没有有效位移时返回 nil
-    private func makeDraft(_ workout: HKWorkout, petID: UUID, valid: [WalkTrackSample]) -> WalkSessionDraft? {
+    private func makeDraft(
+        _ workout: HKWorkout,
+        petID: UUID,
+        valid: [WalkTrackSample],
+        heartRate: WalkHeartRateSummary?
+    ) -> WalkSessionDraft? {
         let aggregator = WalkTrackAggregator()
         valid.forEach { aggregator.add($0) }
         var summary = aggregator.finish()
@@ -463,17 +513,23 @@ final class HealthWorkoutImporter: ObservableObject {
             vehicleMinutes: summary.vehicleMinutes,
             excludedDistanceM: summary.excludedDistanceM,
             source: .appleWatch,
-            healthWorkoutUUID: workout.uuid
+            healthWorkoutUUID: workout.uuid,
+            averageHeartRate: heartRate?.averageBPM,
+            maxHeartRate: heartRate?.maxBPM
         )
         session.flags = flags
         let route = summary.route.pointCount >= 2 ? summary.route : nil
         return WalkSessionDraft(session: session, route: route)
     }
 
-    /// 没同步到路线的训练：距离和起止时间直接用表记的值。夜里、室内或出发太急没锁上定位时，
-    /// 手表照样记距离和时长，只是没路线。这种记录没有速度分区、停留统计，时间账本拼不出来，
-    /// 挂「无路线」标记，界面按补录样式只展示距离和时长。位移太小或没记距离的返回 nil，留给候选行
-    private func makeDistanceOnlyDraft(_ workout: HKWorkout, petID: UUID) -> WalkSessionDraft? {
+    /// 没同步到路线的训练：距离、起止时间和心率直接用表记的值。夜里、室内或出发太急没锁上定位时，
+    /// 手表照样记距离、时长和心率，只是没路线。这种记录没有速度分区、停留统计，时间账本拼不出来，
+    /// 挂「无路线」标记，界面按补录样式展示距离、时长、配速和心率。位移太小或没记距离的返回 nil，留给候选行
+    private func makeDistanceOnlyDraft(
+        _ workout: HKWorkout,
+        petID: UUID,
+        heartRate: WalkHeartRateSummary?
+    ) -> WalkSessionDraft? {
         guard let meters = Self.distanceMeters(of: workout), meters >= WalkTrackConstants.tailMinMeters else { return nil }
         var session = WalkSession(
             petID: petID,
@@ -482,16 +538,31 @@ final class HealthWorkoutImporter: ObservableObject {
             endedAt: workout.startDate.addingTimeInterval(Self.duration(of: workout)),
             distanceM: meters,
             source: .appleWatch,
-            healthWorkoutUUID: workout.uuid
+            healthWorkoutUUID: workout.uuid,
+            averageHeartRate: heartRate?.averageBPM,
+            maxHeartRate: heartRate?.maxBPM
         )
         session.flags = [.noRoute]
         return WalkSessionDraft(session: session, route: nil)
     }
 
-    // MARK: 读路线
+    // MARK: 读路线与心率
+
+    /// 一条训练的全部路线点 + 训练期间心率。心率读不到不影响路线导入
+    private func readSamples(for workout: HKWorkout, completion: @escaping (WorkoutSamples) -> Void) {
+        readRouteSamples(for: workout) { [weak self] samples in
+            guard let self else {
+                completion(WorkoutSamples(route: samples, heartRate: nil))
+                return
+            }
+            self.readHeartRate(for: workout) { heartRate in
+                completion(WorkoutSamples(route: samples, heartRate: heartRate))
+            }
+        }
+    }
 
     /// 一条训练的全部路线点，按时间排序。一次训练可能有好几条路线（中途暂停再继续）
-    private func readSamples(for workout: HKWorkout, completion: @escaping ([WalkTrackSample]) -> Void) {
+    private func readRouteSamples(for workout: HKWorkout, completion: @escaping ([WalkTrackSample]) -> Void) {
         let predicate = HKQuery.predicateForObjects(from: workout)
         let routeQuery = HKAnchoredObjectQuery(
             type: HKSeriesType.workoutRoute(),
@@ -503,6 +574,55 @@ final class HealthWorkoutImporter: ObservableObject {
             self?.readRoutes(routes, accumulated: [], completion: completion)
         }
         healthStore.execute(routeQuery)
+    }
+
+    /// 训练起止时间内的平均 / 最高心率。健康统计一次给出两个值，不用自己攒样本
+    private func readHeartRate(for workout: HKWorkout, completion: @escaping (WalkHeartRateSummary?) -> Void) {
+        let type = HKQuantityType(.heartRate)
+        let predicate = HKQuery.predicateForSamples(
+            withStart: workout.startDate,
+            end: workout.endDate,
+            options: [.strictStartDate, .strictEndDate]
+        )
+        let query = HKStatisticsQuery(
+            quantityType: type,
+            quantitySamplePredicate: predicate,
+            options: [.discreteAverage, .discreteMax]
+        ) { _, statistics, _ in
+            let unit = HKUnit.count().unitDivided(by: .minute())
+            let average = statistics?.averageQuantity()?.doubleValue(for: unit)
+            let maximum = statistics?.maximumQuantity()?.doubleValue(for: unit)
+            completion(WalkImportRules.heartRateSummary(average: average, max: maximum))
+        }
+        healthStore.execute(query)
+    }
+
+    /// 给已导入但缺心率的旧手表记录回填心率，全部查完再一次性写入
+    private func backfillHeartRates(
+        _ sessions: [WalkSession],
+        index: Int,
+        collected: [UUID: WalkHeartRateSummary]
+    ) {
+        guard index < sessions.count else {
+            if !collected.isEmpty {
+                store.applyWalkHeartRateBackfill(collected)
+            }
+            return
+        }
+        let session = sessions[index]
+        guard let workoutUUID = session.healthWorkoutUUID, let workout = workoutsByID[workoutUUID] else {
+            backfillHeartRates(sessions, index: index + 1, collected: collected)
+            return
+        }
+        readHeartRate(for: workout) { [weak self] summary in
+            DispatchQueue.main.async {
+                var next = collected
+                if let summary {
+                    next[session.id] = summary
+                }
+                self?.backfillHeartRates(sessions, index: index + 1, collected: next)
+            }
+        }
     }
 
     private func readRoutes(
@@ -562,13 +682,13 @@ final class HealthWorkoutImporter: ObservableObject {
         }
     }
 
-    private func finishCandidateImport(_ workout: HKWorkout, petID: UUID, samples: [WalkTrackSample]) {
-        let valid = Self.validSamples(in: samples)
+    private func finishCandidateImport(_ workout: HKWorkout, petID: UUID, samples: WorkoutSamples) {
+        let valid = Self.validSamples(in: samples.route)
         // 和 classify 同一套取舍：有路线按路线拼，没路线用表记的距离直接记
         let draft: WalkSessionDraft
-        if valid.count >= 2, let routeDraft = makeDraft(workout, petID: petID, valid: valid) {
+        if valid.count >= 2, let routeDraft = makeDraft(workout, petID: petID, valid: valid, heartRate: samples.heartRate) {
             draft = routeDraft
-        } else if let distanceOnly = makeDistanceOnlyDraft(workout, petID: petID) {
+        } else if let distanceOnly = makeDistanceOnlyDraft(workout, petID: petID, heartRate: samples.heartRate) {
             draft = distanceOnly
         } else {
             return

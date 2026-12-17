@@ -145,6 +145,77 @@ final class WalkDecodingTests: XCTestCase {
         XCTAssertThrowsError(try decode("{\"formatVersion\":\"x\",\"exportedAt\":\"2026-06-10T08:00:00Z\",\"pets\":[],\"foods\":[],\"logs\":[]}"))
     }
 
+    /// 手表心率字段：有就解出来，缺字段或类型不对当没有；配速按有效距离和时长算，格式化按 分'秒"/公里
+    func testHeartRateFieldsAndPace() throws {
+        let json = """
+        {
+          "formatVersion": 1,
+          "exportedAt": "2026-12-16T08:00:00Z",
+          "pets": [],
+          "foods": [],
+          "logs": [],
+          "walkSessions": [
+            {
+              "id": "10000000-0000-4000-8000-000000000021",
+              "petID": "10000000-0000-4000-8000-000000000001",
+              "startedAt": "2026-12-15T13:41:00Z",
+              "dayKey": "2026-12-15",
+              "endedAt": "2026-12-15T13:47:35Z",
+              "distanceM": 429,
+              "source": "appleWatch",
+              "flags": ["noRoute"],
+              "averageHeartRate": 103,
+              "maxHeartRate": 122
+            },
+            {
+              "id": "10000000-0000-4000-8000-000000000022",
+              "petID": "10000000-0000-4000-8000-000000000001",
+              "startedAt": "2026-12-15T14:00:00Z",
+              "dayKey": "2026-12-15",
+              "endedAt": "2026-12-15T14:10:00Z",
+              "distanceM": 1000,
+              "source": "tracked",
+              "averageHeartRate": "bad",
+              "maxHeartRate": null
+            }
+          ]
+        }
+        """
+        let payload = try decode(json)
+        let sessions = try XCTUnwrap(payload.walkSessions)
+        XCTAssertEqual(sessions.count, 2)
+
+        let watch = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000021" })
+        XCTAssertEqual(watch.averageHeartRate, 103)
+        XCTAssertEqual(watch.maxHeartRate, 122)
+        // 6 分 35 秒（395 秒）走 429 米 ≈ 15'21"/公里，和手表上显示的配速一致
+        let pace = try XCTUnwrap(watch.averagePaceSecondsPerKm)
+        XCTAssertEqual(pace, 395 / 0.429, accuracy: 0.01)
+        XCTAssertEqual(WalkFormat.pace(pace), "15'21\"/公里")
+        XCTAssertEqual(WalkFormat.heartRate(103.4), "103 次/分")
+        XCTAssertEqual(WalkFormat.pace(0), "—")
+        XCTAssertEqual(WalkFormat.heartRate(0), "—")
+
+        // 编码再解码心率不丢
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let roundTripped = try isoDecoder.decode(WalkSession.self, from: encoder.encode(watch))
+        XCTAssertEqual(roundTripped.averageHeartRate, 103)
+        XCTAssertEqual(roundTripped.maxHeartRate, 122)
+
+        // 类型不对或为 null 的心率当没有；手机记录配速同样按距离和时长算（10 分钟 1 公里 = 10'00"）
+        let tracked = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000022" })
+        XCTAssertNil(tracked.averageHeartRate)
+        XCTAssertNil(tracked.maxHeartRate)
+        XCTAssertEqual(try XCTUnwrap(tracked.averagePaceSecondsPerKm), 600, accuracy: 0.001)
+        XCTAssertEqual(WalkFormat.pace(600), "10'00\"/公里")
+
+        // 没有距离算不出配速
+        var noDistance = tracked
+        noDistance.distanceM = 0
+        XCTAssertNil(noDistance.averagePaceSecondsPerKm)
+    }
+
     /// 编码后再解码，记录、标记和路线不变
     func testRoundTrip() throws {
         let first = try decode(Self.currentBackup)

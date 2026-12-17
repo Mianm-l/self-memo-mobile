@@ -1295,6 +1295,21 @@ final class PetFeedingStore: ObservableObject {
         save()
     }
 
+    /// 给已导入但缺心率的手表记录补上平均 / 最高心率（旧版本导入时没读心率）。只改还没有心率的，只保存一次
+    func applyWalkHeartRateBackfill(_ summaries: [UUID: WalkHeartRateSummary]) {
+        var changed = false
+        for (sessionID, summary) in summaries {
+            guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { continue }
+            guard walkSessions[index].averageHeartRate == nil else { continue }
+            walkSessions[index].averageHeartRate = summary.averageBPM
+            walkSessions[index].maxHeartRate = summary.maxBPM
+            changed = true
+        }
+        if changed {
+            save()
+        }
+    }
+
     /// 撤销一批导入：删掉导入的记录（训练编号进忽略列表，不会再自动导入），被合并掉的记录和路线原样放回
     func undoWalkImport(importedIDs: [UUID], restoring merged: [WalkSessionDraft]) {
         let importedSet = Set(importedIDs)

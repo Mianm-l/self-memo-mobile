@@ -76,6 +76,25 @@ final class WalkImportRulesTests: XCTestCase {
         XCTAssertNil(WalkImportRules.longest([], now: now))
     }
 
+    /// 心率汇总：平均值缺失或越界算没有心率；最高值越界或低于平均时退回平均值
+    func testHeartRateSummary() {
+        let summary = WalkImportRules.heartRateSummary(average: 103, max: 122)
+        XCTAssertEqual(summary?.averageBPM, 103)
+        XCTAssertEqual(summary?.maxBPM, 122)
+
+        // 没有平均值（没戴表或健康里读不到）算没有心率
+        XCTAssertNil(WalkImportRules.heartRateSummary(average: nil, max: 120))
+        // 平均值越界当异常值丢掉
+        XCTAssertNil(WalkImportRules.heartRateSummary(average: 5, max: 10))
+        XCTAssertNil(WalkImportRules.heartRateSummary(average: 400, max: 420))
+        XCTAssertNil(WalkImportRules.heartRateSummary(average: .nan, max: 120))
+
+        // 最高值缺失、越界或低于平均：退回平均值，保证「最高 ≥ 平均」
+        XCTAssertEqual(WalkImportRules.heartRateSummary(average: 103, max: nil)?.maxBPM, 103)
+        XCTAssertEqual(WalkImportRules.heartRateSummary(average: 103, max: 999)?.maxBPM, 103)
+        XCTAssertEqual(WalkImportRules.heartRateSummary(average: 103, max: 90)?.maxBPM, 103)
+    }
+
     /// 训练距离取值：统计合计优先，取不到（nil 或 0）退回训练总距离
     func testPreferredDistanceMeters() {
         XCTAssertEqual(WalkImportRules.preferredDistanceMeters(statistics: 1200, total: 1100), 1200)

@@ -90,8 +90,10 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("完整备份 · 全量")
+                        .appFont(.footnote)
                 } footer: {
                     Text("一次备份全部模块；导入前先核对模块与数量，再选择覆盖或合并。")
+                        .appFont(.footnote)
                 }
 
                 Section {
@@ -124,6 +126,7 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("单模块导出 · 报告")
+                        .appFont(.footnote)
                 }
 
                 Section {
@@ -146,6 +149,7 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("通用与小组件")
+                        .appFont(.footnote)
                 }
 
                 Section {
@@ -228,6 +232,7 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("遛狗与定位")
+                        .appFont(.footnote)
                 }
 
                 Section {
@@ -243,6 +248,7 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("模型与云端")
+                        .appFont(.footnote)
                 }
             }
             .listStyle(.insetGrouped)
@@ -254,10 +260,12 @@ struct SettingsView: View {
             .toolbar {
                 if showsDoneButton {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") {
+                        Button {
                             dismiss()
+                        } label: {
+                            Text("完成")
+                                .appFont(.body.weight(.semibold))
                         }
-                        .fontWeight(.semibold)
                     }
                 }
             }
@@ -300,6 +308,9 @@ struct SettingsView: View {
         .sheet(isPresented: $showingWalkProbe) {
             WalkHealthKitProbeView()
         }
+        // 设置页以 sheet 呈现，自己按当前字号注入倍率并观察 fontStore：调完字号回到本页立即生效，
+        // 行文字、分组标题与脚注、弹层里的文字都跟着缩放
+        .environment(\.appFontScale, fontStore.scale)
     }
 
     /// 已绑定手表名；未绑定显示「未绑定」

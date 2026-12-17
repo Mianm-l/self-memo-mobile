@@ -258,6 +258,9 @@ struct WalkSessionDetailView: View {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
                 numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
                 numberTile("时长", WalkFormat.duration(duration))
+                if let pace = session.averagePaceSecondsPerKm {
+                    numberTile("平均配速", WalkFormat.pace(pace))
+                }
                 numberTile("有效步行", WalkFormat.clock(ledger.brisk))
                 numberTile("散步", WalkFormat.clock(ledger.stroll))
                 numberTile("嗅闻", WalkFormat.clock(ledger.sniff))
@@ -269,6 +272,12 @@ struct WalkSessionDetailView: View {
                     ? String(format: "%.2f m/s", session.effectiveDistanceM / session.movingSeconds)
                     : "—")
                 numberTile("峰值速度", String(format: "%.2f m/s", peakSpeedMps(session.speedHistogram)))
+                if let averageHeartRate = session.averageHeartRate {
+                    numberTile("平均心率", WalkFormat.heartRate(averageHeartRate))
+                }
+                if let maxHeartRate = session.maxHeartRate {
+                    numberTile("最高心率", WalkFormat.heartRate(maxHeartRate))
+                }
             }
         }
     }
@@ -372,15 +381,28 @@ struct WalkSessionDetailView: View {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
                 numberTile("距离", WalkActivityAnalyzer.distanceText(session.effectiveDistanceM))
                 numberTile("时长", WalkFormat.duration(session.durationSeconds()))
+                // 配速按距离和时长算，补录和无路线的手表记录也能给；手表训练和健康 App 的配速口径一致
+                if let pace = session.averagePaceSecondsPerKm {
+                    numberTile("平均配速", WalkFormat.pace(pace))
+                }
+                if let averageHeartRate = session.averageHeartRate {
+                    numberTile("平均心率", WalkFormat.heartRate(averageHeartRate))
+                }
+                if let maxHeartRate = session.maxHeartRate {
+                    numberTile("最高心率", WalkFormat.heartRate(maxHeartRate))
+                }
             }
         }
     }
 
-    /// 没有速度分区的记录，卡片里那句说明按来源给
+    /// 没有速度分区的记录，卡片里那句说明按来源给；手表记录读到心率时一并说明数据来源
     private static func noSpeedZonesText(_ session: WalkSession) -> String {
         switch session.source {
         case .manual: return "手动记录没有速度分区和路线。"
-        case .appleWatch: return "这条手表训练没同步到路线（多半没定位上），距离用手表记的值。"
+        case .appleWatch:
+            return session.averageHeartRate != nil
+                ? "这条手表训练没同步到路线（多半没定位上），距离、配速和心率取自手表记录。"
+                : "这条手表训练没同步到路线（多半没定位上），距离和配速取自手表记录。"
         case .tracked: return "这条记录没有速度分区和路线。"
         }
     }
@@ -539,7 +561,7 @@ extension WalkFlagExplanation {
             self = WalkFlagExplanation(
                 title: flag.label,
                 basis: "健康里没有同步到这条训练的路线，多半是手表开练前没定位上。",
-                impact: "没有路线图形和速度分区，距离直接用手表记的值。",
+                impact: "没有路线图形和速度分区，距离、配速和心率直接用手表记的值。",
                 fix: "下次开练前在表上等 GPS 定位成功再开始；这条可以删除后手动补录。"
             )
         }
@@ -596,6 +618,19 @@ enum WalkFormat {
     static func clock(_ seconds: TimeInterval) -> String {
         let total = Int(max(0, seconds).rounded())
         return "\(total / 60):\(String(format: "%02d", total % 60))"
+    }
+
+    /// 配速（每公里用时），如 15'21"/公里；非正或非有限值给「—」
+    static func pace(_ secondsPerKm: Double) -> String {
+        guard secondsPerKm.isFinite, secondsPerKm > 0 else { return "—" }
+        let total = Int(secondsPerKm.rounded())
+        return "\(total / 60)'\(String(format: "%02d", total % 60))\"/公里"
+    }
+
+    /// 心率，如 103 次/分；非正或非有限值给「—」
+    static func heartRate(_ bpm: Double) -> String {
+        guard bpm.isFinite, bpm > 0 else { return "—" }
+        return "\(Int(bpm.rounded())) 次/分"
     }
 
     private static let timeFormatter: DateFormatter = {
