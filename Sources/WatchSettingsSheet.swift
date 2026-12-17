@@ -118,7 +118,7 @@ struct WatchSettingsSheet: View {
                                 }
                             }
                         } footer: {
-                            Text("健康 App 里明明有训练却查不到：到「设置 → 隐私 → 健康 → \(appDisplayName)」打开「体能训练」和「锻炼路线」的读取权限。")
+                            Text("健康 App 里明明有训练却查不到：到「设置 → 隐私 → 健康 → \(appDisplayName)」打开「体能训练」「锻炼路线」「心率」和「步行跑步距离」的读取权限。")
                         }
                     }
                 }

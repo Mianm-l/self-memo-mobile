@@ -1296,13 +1296,20 @@ final class PetFeedingStore: ObservableObject {
     }
 
     /// 给已导入但缺心率的手表记录补上平均 / 最高心率（旧版本导入时没读心率）。只改还没有心率的，只保存一次
-    func applyWalkHeartRateBackfill(_ summaries: [UUID: WalkHeartRateSummary]) {
+    /// 给旧手表记录回填心率和分段配速：只补还缺的，有变化才保存
+    func applyWalkWatchBackfill(heartRates: [UUID: WalkHeartRateSummary], paceSplits: [UUID: [WalkPaceSplit]]) {
         var changed = false
-        for (sessionID, summary) in summaries {
+        for (sessionID, summary) in heartRates {
             guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { continue }
             guard walkSessions[index].averageHeartRate == nil else { continue }
             walkSessions[index].averageHeartRate = summary.averageBPM
             walkSessions[index].maxHeartRate = summary.maxBPM
+            changed = true
+        }
+        for (sessionID, splits) in paceSplits {
+            guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { continue }
+            guard walkSessions[index].paceSplits.isEmpty, !splits.isEmpty else { continue }
+            walkSessions[index].paceSplits = splits
             changed = true
         }
         if changed {

@@ -93,10 +93,16 @@ struct WalkSessionDetailView: View {
                         routeCard(session, route: route, projection: projection)
                     }
                     numbersCard(session)
+                    if !session.paceSplits.isEmpty {
+                        paceSplitsCard(session)
+                    }
                     zonesCard(session)
                     speedCurveCard(session)
                 } else {
                     manualCard(session)
+                    if !session.paceSplits.isEmpty {
+                        paceSplitsCard(session)
+                    }
                 }
                 flagsCard(session)
             }
@@ -290,6 +296,45 @@ struct WalkSessionDetailView: View {
             Text(value)
                 .appFont(.body.weight(.semibold).monospacedDigit())
         }
+    }
+
+    /// 分段配速：手表训练用健康里关联的距离样本按距离切段（见 `WalkImportRules.paceSplits`），
+    /// 每段给距离、用时和配速；有路线和没路线的记录都能有
+    private func paceSplitsCard(_ session: WalkSession) -> some View {
+        card(title: "分段配速") {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(session.paceSplits.enumerated()), id: \.offset) { index, split in
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("第 \(index + 1) 段")
+                                .appFont(.caption)
+                            Text(WalkActivityAnalyzer.distanceText(split.distanceM))
+                                .appFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(split.paceSecondsPerKm.map(WalkFormat.pace) ?? "—")
+                                .appFont(.body.weight(.semibold).monospacedDigit())
+                            Text("用时 \(WalkFormat.clock(split.durationSeconds))")
+                                .appFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            Text(Self.paceSplitsNote(session))
+                .appFont(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// 分段说明：切段长度按分段总距离自适应，和切段时用的是同一个规则；最后一段是余下距离
+    private static func paceSplitsNote(_ session: WalkSession) -> String {
+        let total = session.paceSplits.reduce(0) { $0 + $1.distanceM }
+        let step = WalkImportRules.splitLengthMeters(totalDistanceM: total)
+        let stepText = step >= 1000 ? "\(Int(step / 1000)) 公里" : "\(Int(step)) 米"
+        return "按每 \(stepText)分段，时间取自手表记录的距离样本（不含自动暂停），最后一段为余下距离。"
     }
 
     private func zonesCard(_ session: WalkSession) -> some View {

@@ -84,6 +84,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var averageHeartRate: Double?
     /// 手表记录训练期间的最高心率（次/分）；没有心率数据或非手表记录为 nil
     var maxHeartRate: Double?
+    /// 分段配速：手表训练按距离切段（见 `WalkImportRules.paceSplits`），没读到距离样本或旧记录为空
+    var paceSplits: [WalkPaceSplit]
     var flags: [WalkSessionFlag]
     /// 「同时遛了另一只狗」复制出来的一组记录共用同一个 id，独立记录为 nil
     var groupID: UUID?
@@ -113,6 +115,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         healthWorkoutUUID: UUID? = nil,
         averageHeartRate: Double? = nil,
         maxHeartRate: Double? = nil,
+        paceSplits: [WalkPaceSplit] = [],
         flags: [WalkSessionFlag] = [],
         groupID: UUID? = nil,
         note: String = "",
@@ -138,6 +141,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         self.healthWorkoutUUID = healthWorkoutUUID
         self.averageHeartRate = averageHeartRate
         self.maxHeartRate = maxHeartRate
+        self.paceSplits = paceSplits
         self.flags = flags
         self.groupID = groupID
         self.note = note
@@ -153,7 +157,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         case distanceM, movingSeconds, stopSeconds, stopCount
         case speedHistogram, speedByMinute, vehicleMinutes, excludedDistanceM
         case source, healthWorkoutUUID, flags, groupID, note
-        case averageHeartRate, maxHeartRate
+        case averageHeartRate, maxHeartRate, paceSplits
         case manualDistanceM, mergedSource, mergedDistanceM, createdAt
     }
 
@@ -178,6 +182,9 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         healthWorkoutUUID = (try? container.decodeIfPresent(UUID.self, forKey: .healthWorkoutUUID)) ?? nil
         averageHeartRate = Self.optionalNumber(container, .averageHeartRate)
         maxHeartRate = Self.optionalNumber(container, .maxHeartRate)
+        // 分段配速：缺字段或某段坏掉只丢那一段，旧备份不受影响
+        paceSplits = (((try? container.decodeIfPresent(WalkLossyArray<WalkPaceSplit>.self, forKey: .paceSplits)) ?? nil)?.elements ?? [])
+            .filter { $0.distanceM > 0 && $0.durationSeconds > 0 }
         flags = Self.strings(container, .flags).compactMap { WalkSessionFlag(rawValue: $0) }
         groupID = (try? container.decodeIfPresent(UUID.self, forKey: .groupID)) ?? nil
         note = Self.text(container, .note)
@@ -303,6 +310,42 @@ struct WalkRouteRecord: Codable, Equatable {
 struct WalkSessionDraft {
     var session: WalkSession
     var route: WalkRoute?
+}
+
+/// 分段配速的一段：固定距离（最后一段为余下距离）和这段用时（秒，只计距离样本覆盖的时间，不含自动暂停）
+struct WalkPaceSplit: Codable, Equatable, Hashable {
+    var distanceM: Double
+    var durationSeconds: TimeInterval
+
+    /// 本段配速（秒/公里）；距离或用时非正时为 nil
+    var paceSecondsPerKm: Double? {
+        guard distanceM.isFinite, durationSeconds.isFinite, distanceM > 0, durationSeconds > 0 else { return nil }
+        return durationSeconds / (distanceM / 1000)
+    }
+
+    init(distanceM: Double, durationSeconds: TimeInterval) {
+        self.distanceM = distanceM
+        self.durationSeconds = durationSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case distanceM, durationSeconds
+    }
+
+    /// 有损解码：字段缺失或类型不对按 0 记，后面用的时候会被当成无效段过滤
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let distance = (try? container.decodeIfPresent(Double.self, forKey: .distanceM)) ?? 0
+        let duration = (try? container.decodeIfPresent(Double.self, forKey: .durationSeconds)) ?? 0
+        distanceM = distance.isFinite ? distance : 0
+        durationSeconds = duration.isFinite ? duration : 0
+    }
+}
+
+/// 手表训练里的一条距离样本：一段时间内记的距离增量。分段配速按时间顺序累加它算
+struct WalkDistanceSample: Equatable {
+    var distanceM: Double
+    var durationSeconds: TimeInterval
 }
 
 /// 手表训练期间的心率汇总（次/分）

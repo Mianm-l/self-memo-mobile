@@ -216,6 +216,64 @@ final class WalkDecodingTests: XCTestCase {
         XCTAssertNil(noDistance.averagePaceSecondsPerKm)
     }
 
+    /// 分段配速字段：旧备份缺字段为空数组，坏段丢掉，编码回环不丢
+    func testPaceSplitsDecoding() throws {
+        let json = """
+        {
+          "formatVersion": 1,
+          "exportedAt": "2026-12-16T08:00:00Z",
+          "pets": [],
+          "foods": [],
+          "logs": [],
+          "walkSessions": [
+            {
+              "id": "10000000-0000-4000-8000-000000000031",
+              "petID": "10000000-0000-4000-8000-000000000001",
+              "startedAt": "2026-12-15T13:41:00Z",
+              "dayKey": "2026-12-15",
+              "endedAt": "2026-12-15T13:47:35Z",
+              "distanceM": 429,
+              "source": "appleWatch",
+              "flags": ["noRoute"],
+              "paceSplits": [
+                { "distanceM": 250, "durationSeconds": 126.2 },
+                { "distanceM": 179, "durationSeconds": 93.8 },
+                { "distanceM": 0, "durationSeconds": 10 },
+                { "distanceM": "bad" }
+              ]
+            },
+            {
+              "id": "10000000-0000-4000-8000-000000000032",
+              "petID": "10000000-0000-4000-8000-000000000001",
+              "startedAt": "2026-12-15T14:00:00Z",
+              "dayKey": "2026-12-15",
+              "distanceM": 1000,
+              "source": "tracked"
+            }
+          ]
+        }
+        """
+        let payload = try decode(json)
+        let sessions = try XCTUnwrap(payload.walkSessions)
+        let watch = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000031" })
+        // 两条有效分段；距离为 0 或类型不对的坏段被丢掉
+        XCTAssertEqual(watch.paceSplits.count, 2)
+        XCTAssertEqual(watch.paceSplits[0].distanceM, 250)
+        XCTAssertEqual(watch.paceSplits[0].durationSeconds, 126.2)
+        XCTAssertEqual(try XCTUnwrap(watch.paceSplits[0].paceSecondsPerKm), 126.2 / 0.25, accuracy: 0.001)
+        XCTAssertEqual(watch.paceSplits[1].distanceM, 179)
+
+        // 旧备份没有 paceSplits 字段：空数组
+        let tracked = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000032" })
+        XCTAssertTrue(tracked.paceSplits.isEmpty)
+
+        // 编码再解码分段不丢
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let roundTripped = try isoDecoder.decode(WalkSession.self, from: encoder.encode(watch))
+        XCTAssertEqual(roundTripped.paceSplits, watch.paceSplits)
+    }
+
     /// 编码后再解码，记录、标记和路线不变
     func testRoundTrip() throws {
         let first = try decode(Self.currentBackup)

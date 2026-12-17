@@ -95,6 +95,80 @@ final class WalkImportRulesTests: XCTestCase {
         XCTAssertEqual(WalkImportRules.heartRateSummary(average: 103, max: 90)?.maxBPM, 103)
     }
 
+    /// 切段长度按总距离自适应：1 公里以内 250 米，1–3 公里 500 米，3 公里以上 1 公里
+    func testSplitLengthMeters() {
+        XCTAssertEqual(WalkImportRules.splitLengthMeters(totalDistanceM: 429), 250)
+        XCTAssertEqual(WalkImportRules.splitLengthMeters(totalDistanceM: 999), 250)
+        XCTAssertEqual(WalkImportRules.splitLengthMeters(totalDistanceM: 1000), 500)
+        XCTAssertEqual(WalkImportRules.splitLengthMeters(totalDistanceM: 2999), 500)
+        XCTAssertEqual(WalkImportRules.splitLengthMeters(totalDistanceM: 3000), 1000)
+        XCTAssertEqual(WalkImportRules.splitLengthMeters(totalDistanceM: 5000), 1000)
+    }
+
+    /// 分段配速：距离样本均速切段，最后一段为余下距离；样本不够或总距离不足一段时返回空
+    func testPaceSplits() throws {
+        // 500 米、每 50 米 30 秒：250 米一段，两段都是 150 秒 → 10'00"/公里
+        let uniform = (0..<10).map { _ in WalkDistanceSample(distanceM: 50, durationSeconds: 30) }
+        let uniformSplits = WalkImportRules.paceSplits(from: uniform)
+        XCTAssertEqual(uniformSplits.count, 2)
+        XCTAssertEqual(uniformSplits[0].distanceM, 250, accuracy: 1e-9)
+        XCTAssertEqual(uniformSplits[0].durationSeconds, 150, accuracy: 1e-9)
+        XCTAssertEqual(uniformSplits[1].distanceM, 250, accuracy: 1e-9)
+        XCTAssertEqual(uniformSplits[1].durationSeconds, 150, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(uniformSplits[0].paceSecondsPerKm), 600, accuracy: 1e-9)
+
+        // 不均匀样本：跨样本边界按累计距离线性插值。100m/40s、200m/60s、200m/100s → 共 500m/200s
+        // 250 米处：落在第二条里，(250-100)/200 × 60 + 40 = 85 秒；余下 250 米 115 秒
+        let uneven = WalkImportRules.paceSplits(from: [
+            WalkDistanceSample(distanceM: 100, durationSeconds: 40),
+            WalkDistanceSample(distanceM: 200, durationSeconds: 60),
+            WalkDistanceSample(distanceM: 200, durationSeconds: 100),
+        ])
+        XCTAssertEqual(uneven.count, 2)
+        XCTAssertEqual(uneven[0].distanceM, 250, accuracy: 1e-9)
+        XCTAssertEqual(uneven[0].durationSeconds, 85, accuracy: 1e-9)
+        XCTAssertEqual(uneven[1].distanceM, 250, accuracy: 1e-9)
+        XCTAssertEqual(uneven[1].durationSeconds, 115, accuracy: 1e-9)
+
+        // 429 米的短遛狗（和 12-15 那条手表记录同规模）：250 米 + 179 米两段，时间按比例插值
+        let short = WalkImportRules.paceSplits(from: [
+            WalkDistanceSample(distanceM: 200, durationSeconds: 100),
+            WalkDistanceSample(distanceM: 229, durationSeconds: 120),
+        ])
+        XCTAssertEqual(short.count, 2)
+        XCTAssertEqual(short[0].distanceM, 250, accuracy: 1e-9)
+        XCTAssertEqual(short[0].durationSeconds, 100 + 120 * 50 / 229, accuracy: 1e-6)
+        XCTAssertEqual(short[1].distanceM, 179, accuracy: 1e-9)
+        XCTAssertEqual(short[1].durationSeconds, 120 - 120 * 50 / 229, accuracy: 1e-6)
+        XCTAssertEqual(short.reduce(0) { $0 + $1.distanceM }, 429, accuracy: 1e-9)
+
+        // 余下零头不足 25 米并进上一段：510 米 → 250 米 + 260 米
+        let mergedTail = WalkImportRules.paceSplits(from: [
+            WalkDistanceSample(distanceM: 250, durationSeconds: 150),
+            WalkDistanceSample(distanceM: 260, durationSeconds: 160),
+        ])
+        XCTAssertEqual(mergedTail.count, 2)
+        XCTAssertEqual(mergedTail[1].distanceM, 260, accuracy: 1e-9)
+        XCTAssertEqual(mergedTail[1].durationSeconds, 160, accuracy: 1e-9)
+
+        // 样本不足 2 条、总时长非正、总距离不足一段：不切段，界面只显示平均配速
+        XCTAssertTrue(WalkImportRules.paceSplits(from: []).isEmpty)
+        XCTAssertTrue(WalkImportRules.paceSplits(from: [WalkDistanceSample(distanceM: 300, durationSeconds: 120)]).isEmpty)
+        XCTAssertTrue(WalkImportRules.paceSplits(from: [
+            WalkDistanceSample(distanceM: 300, durationSeconds: 0),
+            WalkDistanceSample(distanceM: 300, durationSeconds: 0),
+        ]).isEmpty)
+        XCTAssertTrue(WalkImportRules.paceSplits(from: [
+            WalkDistanceSample(distanceM: 100, durationSeconds: 40),
+            WalkDistanceSample(distanceM: 100, durationSeconds: 40),
+        ]).isEmpty)
+        // 距离非正的样本直接忽略
+        XCTAssertTrue(WalkImportRules.paceSplits(from: [
+            WalkDistanceSample(distanceM: -50, durationSeconds: 10),
+            WalkDistanceSample(distanceM: 0, durationSeconds: 10),
+        ]).isEmpty)
+    }
+
     /// 训练距离取值：统计合计优先，取不到（nil 或 0）退回训练总距离
     func testPreferredDistanceMeters() {
         XCTAssertEqual(WalkImportRules.preferredDistanceMeters(statistics: 1200, total: 1100), 1200)
