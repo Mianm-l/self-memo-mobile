@@ -86,6 +86,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var maxHeartRate: Double?
     /// 分段配速：手表训练按距离切段（见 `WalkImportRules.paceSplits`），没读到距离样本或旧记录为空
     var paceSplits: [WalkPaceSplit]
+    /// 分段配速的算法版本；旧版本（0）的记录刷新时按当前算法重算，见 `WalkImportRules.paceSplitsVersion`
+    var paceSplitsVersion: Int
     var flags: [WalkSessionFlag]
     /// 「同时遛了另一只狗」复制出来的一组记录共用同一个 id，独立记录为 nil
     var groupID: UUID?
@@ -116,6 +118,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         averageHeartRate: Double? = nil,
         maxHeartRate: Double? = nil,
         paceSplits: [WalkPaceSplit] = [],
+        paceSplitsVersion: Int = 0,
         flags: [WalkSessionFlag] = [],
         groupID: UUID? = nil,
         note: String = "",
@@ -142,6 +145,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         self.averageHeartRate = averageHeartRate
         self.maxHeartRate = maxHeartRate
         self.paceSplits = paceSplits
+        self.paceSplitsVersion = paceSplitsVersion
         self.flags = flags
         self.groupID = groupID
         self.note = note
@@ -157,7 +161,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         case distanceM, movingSeconds, stopSeconds, stopCount
         case speedHistogram, speedByMinute, vehicleMinutes, excludedDistanceM
         case source, healthWorkoutUUID, flags, groupID, note
-        case averageHeartRate, maxHeartRate, paceSplits
+        case averageHeartRate, maxHeartRate, paceSplits, paceSplitsVersion
         case manualDistanceM, mergedSource, mergedDistanceM, createdAt
     }
 
@@ -185,6 +189,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         // 分段配速：缺字段或某段坏掉只丢那一段，旧备份不受影响
         paceSplits = (((try? container.decodeIfPresent(WalkLossyArray<WalkPaceSplit>.self, forKey: .paceSplits)) ?? nil)?.elements ?? [])
             .filter { $0.distanceM > 0 && $0.durationSeconds > 0 }
+        paceSplitsVersion = Self.wholeNumber(container, .paceSplitsVersion)
         flags = Self.strings(container, .flags).compactMap { WalkSessionFlag(rawValue: $0) }
         groupID = (try? container.decodeIfPresent(UUID.self, forKey: .groupID)) ?? nil
         note = Self.text(container, .note)

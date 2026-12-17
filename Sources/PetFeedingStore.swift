@@ -1296,8 +1296,13 @@ final class PetFeedingStore: ObservableObject {
     }
 
     /// 给已导入但缺心率的手表记录补上平均 / 最高心率（旧版本导入时没读心率）。只改还没有心率的，只保存一次
-    /// 给旧手表记录回填心率和分段配速：只补还缺的，有变化才保存
-    func applyWalkWatchBackfill(heartRates: [UUID: WalkHeartRateSummary], paceSplits: [UUID: [WalkPaceSplit]]) {
+    /// 给旧手表记录回填心率和分段配速：心率只补缺的；分段配速在算法版本升级时按新结果覆盖；
+    /// 有变化才保存
+    func applyWalkWatchBackfill(
+        heartRates: [UUID: WalkHeartRateSummary],
+        paceSplits: [UUID: [WalkPaceSplit]],
+        splitVersions: [UUID: Int] = [:]
+    ) {
         var changed = false
         for (sessionID, summary) in heartRates {
             guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { continue }
@@ -1306,10 +1311,13 @@ final class PetFeedingStore: ObservableObject {
             walkSessions[index].maxHeartRate = summary.maxBPM
             changed = true
         }
-        for (sessionID, splits) in paceSplits {
+        for (sessionID, version) in splitVersions {
             guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { continue }
-            guard walkSessions[index].paceSplits.isEmpty, !splits.isEmpty else { continue }
-            walkSessions[index].paceSplits = splits
+            guard walkSessions[index].paceSplitsVersion < version else { continue }
+            if let splits = paceSplits[sessionID], !splits.isEmpty {
+                walkSessions[index].paceSplits = splits
+            }
+            walkSessions[index].paceSplitsVersion = version
             changed = true
         }
         if changed {

@@ -235,6 +235,7 @@ final class WalkDecodingTests: XCTestCase {
               "distanceM": 429,
               "source": "appleWatch",
               "flags": ["noRoute"],
+              "paceSplitsVersion": 2,
               "paceSplits": [
                 { "distanceM": 250, "durationSeconds": 217, "averageHeartRate": 90 },
                 { "distanceM": 179, "durationSeconds": 178, "averageHeartRate": 116 },
@@ -264,16 +265,19 @@ final class WalkDecodingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(watch.paceSplits[0].paceSecondsPerKm), 217 / 0.25, accuracy: 0.001)
         XCTAssertEqual(watch.paceSplits[1].distanceM, 179)
         XCTAssertEqual(watch.paceSplits[1].averageHeartRate, 116)
+        XCTAssertEqual(watch.paceSplitsVersion, 2)
 
-        // 旧备份没有 paceSplits 字段：空数组
+        // 旧备份没有 paceSplits 字段和版本号：空数组、版本 0（刷新时会按新算法重算）
         let tracked = try XCTUnwrap(sessions.first { $0.id.uuidString == "10000000-0000-4000-8000-000000000032" })
         XCTAssertTrue(tracked.paceSplits.isEmpty)
+        XCTAssertEqual(tracked.paceSplitsVersion, 0)
 
-        // 编码再解码分段不丢
+        // 编码再解码分段和版本不丢
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let roundTripped = try isoDecoder.decode(WalkSession.self, from: encoder.encode(watch))
         XCTAssertEqual(roundTripped.paceSplits, watch.paceSplits)
+        XCTAssertEqual(roundTripped.paceSplitsVersion, 2)
     }
 
     /// 编码后再解码，记录、标记和路线不变
