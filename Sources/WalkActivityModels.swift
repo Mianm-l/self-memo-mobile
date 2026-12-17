@@ -57,6 +57,71 @@ extension WalkSource {
     }
 }
 
+/// 遛狗途中的如厕事件类型
+enum WalkEventKind: String, Codable {
+    case pee
+    case poop
+
+    var label: String {
+        switch self {
+        case .pee: return "尿"
+        case .poop: return "便"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .pee: return "💧"
+        case .poop: return "💩"
+        }
+    }
+}
+
+/// 遛狗途中的一次标记（如厕）：时间 + 可选坐标
+struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
+    var id: UUID
+    var kind: WalkEventKind
+    var timestamp: Date
+    var latitude: Double?
+    var longitude: Double?
+
+    init(
+        id: UUID = UUID(),
+        kind: WalkEventKind,
+        timestamp: Date,
+        latitude: Double? = nil,
+        longitude: Double? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.timestamp = timestamp
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, timestamp, latitude, longitude
+    }
+
+    /// 有损解码：缺字段或类型不对按默认值处理，未知类型退回「尿」
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        kind = (try? container.decode(WalkEventKind.self, forKey: .kind)) ?? .pee
+        timestamp = (try? container.decodeIfPresent(Date.self, forKey: .timestamp)) ?? Date(timeIntervalSince1970: 0)
+        let lat = (try? container.decodeIfPresent(Double.self, forKey: .latitude)) ?? nil
+        let lon = (try? container.decodeIfPresent(Double.self, forKey: .longitude)) ?? nil
+        latitude = lat.flatMap { $0.isFinite ? $0 : nil }
+        longitude = lon.flatMap { $0.isFinite ? $0 : nil }
+    }
+}
+
+/// 备份 JSON 里内联的一张遛狗照片；平时照片按编号另存文件
+struct WalkPhotoRecord: Codable, Equatable {
+    var photoID: UUID
+    var data: Data
+}
+
 /// 一次遛狗的聚合记录。只存汇总值，路线另存文件
 struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
@@ -98,6 +163,10 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     var mergedSource: WalkSource?
     var mergedDistanceM: Double?
     var createdAt: Date
+    /// 如厕等事件标记（旧记录/旧备份缺省为空）
+    var events: [WalkEvent]
+    /// 照片编号；照片文件另存，不塞进 JSON（旧记录/旧备份缺省为空）
+    var photoIDs: [UUID]
 
     init(
         id: UUID = UUID(),
@@ -125,7 +194,9 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         manualDistanceM: Double? = nil,
         mergedSource: WalkSource? = nil,
         mergedDistanceM: Double? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        events: [WalkEvent] = [],
+        photoIDs: [UUID] = []
     ) {
         self.id = id
         self.petID = petID
@@ -153,6 +224,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         self.mergedSource = mergedSource
         self.mergedDistanceM = mergedDistanceM
         self.createdAt = createdAt
+        self.events = events
+        self.photoIDs = photoIDs
     }
 
     /// 显式写出来：合成的那份只能在 init(from:) 里引用，辅助函数的参数类型里要用就得自己声明
@@ -163,6 +236,7 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         case source, healthWorkoutUUID, flags, groupID, note
         case averageHeartRate, maxHeartRate, paceSplits, paceSplitsVersion
         case manualDistanceM, mergedSource, mergedDistanceM, createdAt
+        case events, photoIDs
     }
 
     /// 有损解码：编号、宠物、开始时间缺了就算坏记录（由外面的数组跳过），其余字段缺了或类型不对都给默认值。
@@ -197,6 +271,8 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
         mergedSource = (try? container.decodeIfPresent(WalkSource.self, forKey: .mergedSource)) ?? nil
         mergedDistanceM = (try? container.decodeIfPresent(Double.self, forKey: .mergedDistanceM)) ?? nil
         createdAt = (try? container.decodeIfPresent(Date.self, forKey: .createdAt)) ?? startedAt
+        events = ((try? container.decodeIfPresent(WalkLossyArray<WalkEvent>.self, forKey: .events)) ?? nil)?.elements ?? []
+        photoIDs = (try? container.decodeIfPresent([UUID].self, forKey: .photoIDs)) ?? []
     }
 
     private static func text(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String {
@@ -278,6 +354,16 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     /// 统计和详情页按这个判断，别把这样的记录算进按速度算的指标里
     var hasSpeedData: Bool {
         !speedByMinute.isEmpty
+    }
+
+    /// 如厕次数：尿
+    var peeCount: Int {
+        events.filter { $0.kind == .pee }.count
+    }
+
+    /// 如厕次数：便
+    var poopCount: Int {
+        events.filter { $0.kind == .poop }.count
     }
 }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import PhotosUI
 
 /// 一条遛狗记录的详情（方案 §11.2）
 struct WalkSessionDetailView: View {
@@ -17,6 +18,8 @@ struct WalkSessionDetailView: View {
     /// 起终点隐私模糊（§11.3）：默认关，开了把起终点画成模糊圆斑
     @AppStorage("walk.route.privacyBlur") private var blurEndpoints = false
     @State private var explanation: WalkFlagExplanation?
+    @State private var photoImages: [UUID: UIImage] = [:]
+    @State private var photoPickerItem: PhotosPickerItem?
 
     private static let amberOrange = AppTheme.warning
     private static let coralRed = AppTheme.danger
@@ -95,6 +98,7 @@ struct WalkSessionDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 headerCard(session)
+                extrasCard(session)
                 if session.hasSpeedData {
                     if let route, let projection = WalkRouteProjection(route: route) {
                         routeCard(session, route: route, projection: projection)
@@ -124,6 +128,162 @@ struct WalkSessionDetailView: View {
         .sheet(item: $explanation) { item in
             WalkFlagExplanationSheet(explanation: item)
                 .presentationDetents([.medium])
+        }
+        .onAppear {
+            loadPhotos(session.photoIDs)
+        }
+        .onChange(of: session.photoIDs) { _, ids in
+            loadPhotos(ids)
+        }
+        .onChange(of: photoPickerItem) { _, item in
+            handlePhotoPick(item, sessionID: session.id)
+        }
+    }
+
+    // MARK: 如厕与照片
+
+    /// 如厕次数/时间与照片：照片可补加、删除；如厕次数在编辑里调整
+    private func extrasCard(_ session: WalkSession) -> some View {
+        card(title: "如厕与照片") {
+            HStack(spacing: 8) {
+                extraCountChip(kind: .pee, count: session.peeCount)
+                extraCountChip(kind: .poop, count: session.poopCount)
+                Spacer(minLength: 0)
+                if !session.events.isEmpty {
+                    Text("次数可在编辑里调整")
+                        .appFont(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            if !session.events.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(session.events.sorted { $0.timestamp < $1.timestamp }) { event in
+                        HStack(spacing: 6) {
+                            Text(event.kind.emoji)
+                                .appFont(.caption)
+                            Text(event.kind.label)
+                                .appFont(.caption.weight(.semibold))
+                            Text(WalkFormat.time(event.timestamp))
+                                .appFont(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            if event.latitude != nil {
+                                Image(systemName: "mappin")
+                                    .appFont(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                }
+            }
+            Divider()
+            photosRow(session)
+        }
+    }
+
+    private func extraCountChip(kind: WalkEventKind, count: Int) -> some View {
+        HStack(spacing: 4) {
+            Text(kind.emoji)
+                .appFont(.caption)
+            Text("\(kind.label) \(count) 次")
+                .appFont(.caption.weight(.semibold).monospacedDigit())
+        }
+        .foregroundStyle(count > 0 ? Color.primary : Color.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            count > 0 ? AppTheme.soft(AppTheme.warning, opacity: 0.14) : Color(uiColor: .tertiarySystemFill),
+            in: Capsule()
+        )
+    }
+
+    private func photosRow(_ session: WalkSession) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("照片 \(session.photoIDs.count)")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                PhotosPicker(selection: $photoPickerItem, matching: .images) {
+                    Label("添加照片", systemImage: "photo.badge.plus")
+                        .appFont(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.brand)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(AppTheme.soft(AppTheme.brand, opacity: 0.12), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            if session.photoIDs.isEmpty {
+                Text("这次没有照片。")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(session.photoIDs, id: \.self) { photoID in
+                            photoThumb(photoID: photoID, session: session)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func photoThumb(photoID: UUID, session: WalkSession) -> some View {
+        ZStack(alignment: .topTrailing) {
+            if let image = photoImages[photoID] {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .frame(width: 96, height: 96)
+                    .overlay {
+                        Image(systemName: "photo")
+                            .foregroundStyle(.tertiary)
+                    }
+            }
+            Button {
+                store.removeWalkPhoto(photoID, from: session.id)
+                photoImages.removeValue(forKey: photoID)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .appFont(.body)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Color.black.opacity(0.55))
+                    .padding(4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func loadPhotos(_ ids: [UUID]) {
+        var updated = photoImages.filter { ids.contains($0.key) }
+        for id in ids where updated[id] == nil {
+            if let data = store.walkPhotoData(for: id), let image = UIImage(data: data) {
+                updated[id] = image
+            }
+        }
+        photoImages = updated
+    }
+
+    private func handlePhotoPick(_ item: PhotosPickerItem?, sessionID: UUID) {
+        guard let item else { return }
+        Task {
+            let data = try? await item.loadTransferable(type: Data.self)
+            let jpeg = data.flatMap { UIImage(data: $0)?.jpegData(compressionQuality: 0.8) }
+            await MainActor.run {
+                if let jpeg {
+                    _ = store.addWalkPhoto(jpeg, to: sessionID)
+                }
+                photoPickerItem = nil
+            }
         }
     }
 

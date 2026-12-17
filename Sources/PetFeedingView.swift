@@ -275,7 +275,8 @@ struct PetFeedingView: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 32, height: 28)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -316,14 +317,15 @@ struct PetFeedingView: View {
             } label: {
                 Image(systemName: "chevron.right")
                     .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 32, height: 28)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .foregroundStyle(store.isTodaySelected ? Color.secondary.opacity(0.35) : Color.primary)
             }
             .buttonStyle(.plain)
             .disabled(store.isTodaySelected)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .background(
             AppTheme.cardBackground,
             in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)

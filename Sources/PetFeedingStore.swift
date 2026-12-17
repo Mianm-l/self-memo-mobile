@@ -18,6 +18,8 @@ struct PetFeedingBackupPayload: Codable {
     var dismissedHealthWorkoutIDs: [UUID]?
     /// 路线平时另存小文件（小组件内存有限，不进共享的数据文件），备份时内联在这里
     var walkRoutes: [WalkRouteRecord]?
+    /// 遛狗照片平时另存文件，备份时内联在这里；旧版备份没有，解码为 nil
+    var walkPhotos: [WalkPhotoRecord]?
 
     init(
         formatVersion: Int,
@@ -30,7 +32,8 @@ struct PetFeedingBackupPayload: Codable {
         walkSessions: [WalkSession]? = nil,
         restDayMarks: [RestDayMark]? = nil,
         dismissedHealthWorkoutIDs: [UUID]? = nil,
-        walkRoutes: [WalkRouteRecord]? = nil
+        walkRoutes: [WalkRouteRecord]? = nil,
+        walkPhotos: [WalkPhotoRecord]? = nil
     ) {
         self.formatVersion = formatVersion
         self.exportedAt = exportedAt
@@ -43,6 +46,7 @@ struct PetFeedingBackupPayload: Codable {
         self.restDayMarks = restDayMarks
         self.dismissedHealthWorkoutIDs = dismissedHealthWorkoutIDs
         self.walkRoutes = walkRoutes
+        self.walkPhotos = walkPhotos
     }
 
     /// 原有字段照旧严格解码（格式不对整份判为无法识别）；遛狗相关的数组逐个元素解码，坏的那一条跳过
@@ -59,6 +63,7 @@ struct PetFeedingBackupPayload: Codable {
         restDayMarks = lossyWalkArray(container, .restDayMarks)
         dismissedHealthWorkoutIDs = lossyWalkArray(container, .dismissedHealthWorkoutIDs)
         walkRoutes = lossyWalkArray(container, .walkRoutes)
+        walkPhotos = lossyWalkArray(container, .walkPhotos)
     }
 }
 
@@ -954,7 +959,8 @@ final class PetFeedingStore: ObservableObject {
             walkSessions: walkSessions,
             restDayMarks: restDayMarks,
             dismissedHealthWorkoutIDs: dismissedHealthWorkoutIDs,
-            walkRoutes: allWalkRouteRecords()
+            walkRoutes: allWalkRouteRecords(),
+            walkPhotos: allWalkPhotoRecords()
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1037,6 +1043,8 @@ final class PetFeedingStore: ObservableObject {
             // 现有路线先整体挪进快照再恢复：包里没带路线时原文件还在快照里
             lastWalkRouteSnapshotName = makeWalkRouteSnapshot()
             restoreWalkRoutes(payload.walkRoutes ?? [])
+            restoreWalkPhotos(payload.walkPhotos ?? [])
+            purgeUnreferencedWalkPhotos()
         case .mergeByID:
             var existingPetIDs = Set(pets.map(\.id))
             for pet in payload.pets where !existingPetIDs.contains(pet.id) {
@@ -1078,6 +1086,8 @@ final class PetFeedingStore: ObservableObject {
             dismissedHealthWorkoutIDs = Array(Set(dismissedHealthWorkoutIDs).union(payload.dismissedHealthWorkoutIDs ?? []))
             lastWalkRouteSnapshotName = nil
             restoreWalkRoutes((payload.walkRoutes ?? []).filter { addedWalkIDs.contains($0.sessionID) })
+            let addedPhotoIDs = Set(walkSessions.filter { addedWalkIDs.contains($0.id) }.flatMap(\.photoIDs))
+            restoreWalkPhotos((payload.walkPhotos ?? []).filter { addedPhotoIDs.contains($0.photoID) })
 
             if selectedPetID == nil {
                 selectedPetID = payload.selectedPetID ?? pets.first?.id
@@ -1217,9 +1227,17 @@ final class PetFeedingStore: ObservableObject {
 
     /// 删除一条遛狗记录和它的路线文件。手表导入的记录删掉后，训练编号进忽略列表，不会再自动导入
     func deleteWalkSession(id: UUID) {
+        deleteWalkSession(id: id, purgePhotos: true)
+    }
+
+    /// 删除一条遛狗记录；撤销窗口内先不清理照片文件，等撤销结束再清
+    private func deleteWalkSession(id: UUID, purgePhotos: Bool) {
         guard let removed = walkSessions.first(where: { $0.id == id }) else { return }
         walkSessions.removeAll { $0.id == id }
         Self.removeWalkRouteFile(for: id)
+        if purgePhotos {
+            purgeUnreferencedWalkPhotos(candidates: Set(removed.photoIDs))
+        }
         if let workoutUUID = removed.healthWorkoutUUID, !dismissedHealthWorkoutIDs.contains(workoutUUID) {
             dismissedHealthWorkoutIDs.append(workoutUUID)
         }
@@ -1246,7 +1264,7 @@ final class PetFeedingStore: ObservableObject {
         }
         guard !drafts.isEmpty else { return }
         for id in ids {
-            deleteWalkSession(id: id)
+            deleteWalkSession(id: id, purgePhotos: false)
         }
         deletedWalksPendingUndo = WalkDeletedBatch(drafts: drafts, dismissedWorkoutUUIDs: workoutUUIDs)
         let token = UUID()
@@ -1254,6 +1272,7 @@ final class PetFeedingStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self, self.deletedWalksUndoToken == token else { return }
             self.deletedWalksPendingUndo = nil
+            self.purgeUnreferencedWalkPhotos()
         }
     }
 
@@ -1272,6 +1291,7 @@ final class PetFeedingStore: ObservableObject {
     func dismissWalkUndo() {
         deletedWalksUndoToken = nil
         deletedWalksPendingUndo = nil
+        purgeUnreferencedWalkPhotos()
     }
 
     /// 导入器一批写入：加入新记录（带路线），删掉被它们合并掉的记录（连同路线文件）。只保存一次。
@@ -1291,6 +1311,9 @@ final class PetFeedingStore: ObservableObject {
             if let workoutUUID = session.healthWorkoutUUID, !dismissedHealthWorkoutIDs.contains(workoutUUID) {
                 dismissedHealthWorkoutIDs.append(workoutUUID)
             }
+        }
+        if !removed.isEmpty {
+            purgeUnreferencedWalkPhotos(candidates: Set(removed.flatMap(\.photoIDs)))
         }
         save()
     }
@@ -1333,10 +1356,12 @@ final class PetFeedingStore: ObservableObject {
                 dismissedHealthWorkoutIDs.append(workoutUUID)
             }
         }
+        let importedPhotoIDs = Set(walkSessions.filter { importedSet.contains($0.id) }.flatMap(\.photoIDs))
         walkSessions.removeAll { importedSet.contains($0.id) }
         for id in importedIDs {
             Self.removeWalkRouteFile(for: id)
         }
+        purgeUnreferencedWalkPhotos(candidates: importedPhotoIDs)
         for draft in merged {
             upsertWalkSession(draft.session)
             if let route = draft.route {
@@ -1444,6 +1469,102 @@ final class PetFeedingStore: ObservableObject {
     private static func removeWalkRouteFile(for sessionID: UUID) {
         guard let fileURL = walkRouteFileURL(for: sessionID) else { return }
         try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    // MARK: 遛狗照片与如厕标记
+
+    /// 读取一张遛狗照片的原始数据
+    func walkPhotoData(for photoID: UUID) -> Data? {
+        guard let fileURL = Self.walkPhotoFileURL(for: photoID) else { return nil }
+        return try? Data(contentsOf: fileURL)
+    }
+
+    /// 写入一张照片文件（不保存会话 JSON）；跟踪进行中也可直接调用
+    @discardableResult
+    func writeWalkPhoto(_ data: Data, for photoID: UUID) -> Bool {
+        guard let fileURL = Self.walkPhotoFileURL(for: photoID) else { return false }
+        do {
+            try data.write(to: fileURL, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// 给一条记录追加一张照片并保存；返回照片编号
+    @discardableResult
+    func addWalkPhoto(_ data: Data, to sessionID: UUID) -> UUID? {
+        guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { return nil }
+        let photoID = UUID()
+        guard writeWalkPhoto(data, for: photoID) else { return nil }
+        walkSessions[index].photoIDs.append(photoID)
+        save()
+        return photoID
+    }
+
+    /// 从记录里移除一张照片，并清掉不再被引用的文件
+    func removeWalkPhoto(_ photoID: UUID, from sessionID: UUID) {
+        if let index = walkSessions.firstIndex(where: { $0.id == sessionID }) {
+            walkSessions[index].photoIDs.removeAll { $0 == photoID }
+            save()
+        }
+        purgeUnreferencedWalkPhotos(candidates: Set([photoID]))
+    }
+
+    /// 覆盖一条记录的如厕标记并保存
+    func saveWalkEvents(_ events: [WalkEvent], for sessionID: UUID) {
+        guard let index = walkSessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        walkSessions[index].events = events
+        save()
+    }
+
+    /// 全部遛狗照片，备份时内联进备份 JSON
+    func allWalkPhotoRecords() -> [WalkPhotoRecord] {
+        var seen = Set<UUID>()
+        var records: [WalkPhotoRecord] = []
+        for session in walkSessions {
+            for photoID in session.photoIDs where seen.insert(photoID).inserted {
+                if let data = walkPhotoData(for: photoID) {
+                    records.append(WalkPhotoRecord(photoID: photoID, data: data))
+                }
+            }
+        }
+        return records
+    }
+
+    /// 把备份里的照片写回文件
+    func restoreWalkPhotos(_ records: [WalkPhotoRecord]) {
+        for record in records {
+            _ = writeWalkPhoto(record.data, for: record.photoID)
+        }
+    }
+
+    /// 删掉没有任何记录引用的照片文件；candidates 为空时扫描整个照片目录
+    func purgeUnreferencedWalkPhotos(candidates: Set<UUID>? = nil) {
+        guard let dir = Self.walkPhotosDirectoryURL() else { return }
+        let referenced = Set(walkSessions.flatMap(\.photoIDs))
+        let ids: Set<UUID>
+        if let candidates {
+            ids = candidates
+        } else {
+            let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            ids = Set(files.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) })
+        }
+        for id in ids where !referenced.contains(id) {
+            guard let fileURL = Self.walkPhotoFileURL(for: id) else { continue }
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+    }
+
+    private static func walkPhotosDirectoryURL() -> URL? {
+        guard let fileURL = storageFileURL() else { return nil }
+        let directory = fileURL.deletingLastPathComponent().appendingPathComponent("walk-photos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private static func walkPhotoFileURL(for photoID: UUID) -> URL? {
+        walkPhotosDirectoryURL()?.appendingPathComponent("\(photoID.uuidString).jpg")
     }
 
     // MARK: 覆盖导入前的路线快照

@@ -59,6 +59,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     @Published private(set) var lastError: String?
     /// 结束之后要转入手动补录时的交接信息，页面处理完置 nil
     @Published var manualHandoff: ManualHandoff?
+    /// 进行中记录的如厕标记
+    @Published private(set) var liveEvents: [WalkEvent] = []
+    /// 进行中记录的照片编号
+    @Published private(set) var livePhotoIDs: [UUID] = []
 
     /// 20 分钟没有确认位移就自动结束；满 3 小时强制结束
     static let autoStopSeconds: TimeInterval = WalkImportRules.tailTrimSeconds
@@ -78,6 +82,8 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     private var finishing = false
     private var lastRawFix: (latitude: Double, longitude: Double)?
     private var frozenSince: Date?
+    /// 最近一个合格定位的坐标，标记如厕时附上
+    private var lastCoordinate: CLLocationCoordinate2D?
 
     init(store: PetFeedingStore) {
         self.store = store
@@ -141,6 +147,9 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         locationStale = false
         lastRawFix = nil
         frozenSince = nil
+        lastCoordinate = nil
+        liveEvents = []
+        livePhotoIDs = []
         aggregator = WalkTrackAggregator()
         let session = WalkSession(
             petID: petID,
@@ -167,6 +176,46 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     /// 用户点「结束」
     func stop() {
         finish(autoStopped: false, endTime: nil)
+    }
+
+    // MARK: 进行中标记与拍照
+
+    /// 进行中标记一次如厕
+    func markEvent(_ kind: WalkEventKind) {
+        guard isActive else { return }
+        let event = WalkEvent(
+            kind: kind,
+            timestamp: Date(),
+            latitude: lastCoordinate?.latitude,
+            longitude: lastCoordinate?.longitude
+        )
+        liveEvents.append(event)
+        checkpointNow()
+    }
+
+    /// 撤销进行中的最后一个同类标记
+    func removeLastEvent(_ kind: WalkEventKind) {
+        guard isActive, let index = liveEvents.lastIndex(where: { $0.kind == kind }) else { return }
+        liveEvents.remove(at: index)
+        checkpointNow()
+    }
+
+    /// 给进行中的记录加一张照片（已压缩的 JPEG 数据）
+    @discardableResult
+    func addPhoto(data: Data) -> UUID? {
+        guard isActive else { return nil }
+        let photoID = UUID()
+        guard store.writeWalkPhoto(data, for: photoID) else { return nil }
+        livePhotoIDs.append(photoID)
+        checkpointNow()
+        return photoID
+    }
+
+    /// 立即把当前进行中的会话写入磁盘（事件/照片改动后调用）
+    private func checkpointNow() {
+        guard isActive, let sessionID else { return }
+        store.reloadFromDiskIfNewer()
+        store.saveWalkSession(currentSession(id: sessionID), reloadWidget: false)
     }
 
     /// 每 30 秒存一次，供崩溃恢复。先重载是为了不覆盖小组件在遛狗期间记的进食：
@@ -222,7 +271,9 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
                 vehicleMinutes: summary.vehicleMinutes,
                 excludedDistanceM: summary.excludedDistanceM,
                 source: .tracked,
-                flags: flags
+                flags: flags,
+                events: liveEvents,
+                photoIDs: livePhotoIDs
             )
             store.saveWalkSession(session, route: summary.route.pointCount >= 2 ? summary.route : nil)
         case .handoff(let notice):
@@ -276,6 +327,9 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         locationStale = false
         lastRawFix = nil
         frozenSince = nil
+        lastCoordinate = nil
+        liveEvents = []
+        livePhotoIDs = []
         liveRoute = WalkRoute(latitude: [], longitude: [], secondOffsets: [])
         finishing = false
         state = .idle
@@ -289,7 +343,9 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
             petID: petID ?? UUID(),
             startedAt: startedAt,
             dayKey: PetFeedingStore.dayKey(for: startedAt),
-            source: .tracked
+            source: .tracked,
+            events: liveEvents,
+            photoIDs: livePhotoIDs
         )
     }
 
@@ -309,6 +365,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
             WalkLocationDiagnostics.record(location: location, accepted: accepted)
             guard accepted else { continue }
             lastAcceptedAccuracy = location.horizontalAccuracy
+            lastCoordinate = location.coordinate
             // 第一个合格定位记为开始时间
             if liveStartedAt == nil {
                 liveStartedAt = location.timestamp

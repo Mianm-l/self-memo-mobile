@@ -22,6 +22,8 @@ struct WalkEntrySheet: View {
     @State private var minutes = 30
     @State private var distanceText = ""
     @State private var note = ""
+    @State private var peeCount = 0
+    @State private var poopCount = 0
     @State private var endMinutes = 30
     @State private var linkedWorkoutUUID: UUID?
     @State private var showGroupPrompt = false
@@ -104,6 +106,7 @@ struct WalkEntrySheet: View {
                         durationSection
                     }
                     distanceSection
+                    litterSection
                     noteSection
                     overlapNotice
                     if isTrackedRecord {
@@ -206,6 +209,32 @@ struct WalkEntrySheet: View {
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
+    private var litterSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("如厕（可选）")
+            Stepper(value: $peeCount, in: 0...20) {
+                HStack(spacing: 6) {
+                    Text("💧 尿")
+                        .appFont(.subheadline)
+                    Spacer()
+                    Text("\(peeCount) 次")
+                        .appFont(.body.weight(.semibold).monospacedDigit())
+                }
+            }
+            Stepper(value: $poopCount, in: 0...20) {
+                HStack(spacing: 6) {
+                    Text("💩 便")
+                        .appFont(.subheadline)
+                    Spacer()
+                    Text("\(poopCount) 次")
+                        .appFont(.body.weight(.semibold).monospacedDigit())
+                }
+            }
+        }
+        .padding(14)
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+    }
+
     private var noteSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("备注")
@@ -302,12 +331,36 @@ struct WalkEntrySheet: View {
                 distanceText = session.manualDistanceM.map { Self.trimmed($0 / 1000) } ?? ""
             }
             note = session.note
+            peeCount = session.peeCount
+            poopCount = session.poopCount
         case .recover(let session):
             petID = session.petID
             date = session.startedAt
             endMinutes = 30
             note = session.note
+            peeCount = session.peeCount
+            poopCount = session.poopCount
         }
+    }
+
+    /// 按次数调整事件：保留已有事件，多出来的按开始到结束均匀补在末尾，少了的从后往前删
+    private func reconciledEvents(existing: [WalkEvent], anchor: Date, end: Date?) -> [WalkEvent] {
+        func adjust(_ kind: WalkEventKind, target: Int) -> [WalkEvent] {
+            var items = existing.filter { $0.kind == kind }.sorted { $0.timestamp < $1.timestamp }
+            if items.count > target {
+                items = Array(items.prefix(target))
+            } else if items.count < target {
+                let finish = max(anchor, end ?? anchor.addingTimeInterval(durationSeconds))
+                let span = finish.timeIntervalSince(anchor)
+                for offset in items.count..<target {
+                    let fraction = target > 1 ? Double(offset) / Double(target - 1) : 0
+                    items.append(WalkEvent(kind: kind, timestamp: anchor.addingTimeInterval(span * fraction)))
+                }
+            }
+            return items
+        }
+        return (adjust(.pee, target: peeCount) + adjust(.poop, target: poopCount))
+            .sorted { $0.timestamp < $1.timestamp }
     }
 
     private static func trimmed(_ value: Double) -> String {
@@ -342,6 +395,7 @@ struct WalkEntrySheet: View {
             if !recovered.flags.contains(.recovered) { recovered.flags.append(.recovered) }
             if distanceKm == nil { recovered.flags.append(.estimatedDistance) }
             recovered.note = note
+            recovered.events = reconciledEvents(existing: editing.events, anchor: recovered.startedAt, end: recovered.endedAt)
             store.saveWalkSession(recovered)
             removedRestMark = removeRestMarkIfNeeded(petID: petID, dayKey: recovered.dayKey)
         } else if let editing {
@@ -366,6 +420,7 @@ struct WalkEntrySheet: View {
                     if !session.flags.contains(.manuallyEdited) { session.flags.append(.manuallyEdited) }
                 }
                 session.note = note
+                session.events = reconciledEvents(existing: original.events, anchor: session.startedAt, end: session.endedAt)
                 store.saveWalkSession(session, reloadWidget: false)
                 if removeRestMarkIfNeeded(petID: session.petID, dayKey: session.dayKey) { removedRestMark = true }
             }
@@ -382,7 +437,8 @@ struct WalkEntrySheet: View {
                 source: .manual,
                 healthWorkoutUUID: linkedWorkoutUUID,
                 flags: flags,
-                note: note
+                note: note,
+                events: reconciledEvents(existing: [], anchor: date, end: date.addingTimeInterval(durationSeconds))
             )
             store.saveWalkSession(session)
             removedRestMark = removeRestMarkIfNeeded(petID: petID, dayKey: session.dayKey)

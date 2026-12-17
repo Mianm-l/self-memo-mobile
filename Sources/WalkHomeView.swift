@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import UIKit
+import PhotosUI
 
 /// 遛狗页签（方案 §11.1）：轻量页头（标识 + 当前状态 + 统计/更多）→ 狗狗切换条 → 日期切换条 →
 /// 动态状态区（按优先级：手机定位进行中 → 未正常结束恢复 → 手表候选确认 → 自动导入提示 → 定位权限引导）
@@ -26,6 +27,7 @@ struct WalkHomeView: View {
     @State private var showingShareDialog = false
     @State private var routeCache: [UUID: WalkRoute] = [:]
     @State private var clockNow = Date()
+    @State private var livePhotoItem: PhotosPickerItem?
     // 列表行左滑删除：展开的行整页共享一份；删除确认框由 WalkSwipeableRow 挂在删除按钮上
     @State private var swipedRowID: UUID?
 
@@ -136,6 +138,7 @@ struct WalkHomeView: View {
                     }
                     insightSection
                     energyCard(for: pet)
+                    recommendationCard(for: pet)
                 }
                 dayRecordsCard(for: pet)
                 actionRow(for: pet)
@@ -196,6 +199,19 @@ struct WalkHomeView: View {
         .onChange(of: store.selectedPetID) { _, _ in
             if let pet = store.activePet {
                 loadRoutes(for: pet)
+            }
+        }
+        .onChange(of: livePhotoItem) { _, item in
+            guard let item else { return }
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                let jpeg = data.flatMap { UIImage(data: $0)?.jpegData(compressionQuality: 0.8) }
+                await MainActor.run {
+                    if let jpeg {
+                        _ = tracking.addPhoto(data: jpeg)
+                    }
+                    livePhotoItem = nil
+                }
             }
         }
     }
@@ -659,6 +675,7 @@ struct WalkHomeView: View {
                 )
             }
             liveRoutePreview(isLocating: isLocating)
+            liveMarkerRow
             Button {
                 tracking.stop()
             } label: {
@@ -668,6 +685,51 @@ struct WalkHomeView: View {
             .buttonStyle(AppPrimaryPillButtonStyle(tint: Self.coralRed))
         }
         .appCard(heroWash: Self.coralRed)
+    }
+
+    /// 进行中快捷标记：尿 / 便 / 拍照
+    private var liveMarkerRow: some View {
+        HStack(spacing: 8) {
+            liveMarkButton(.pee)
+            liveMarkButton(.poop)
+            PhotosPicker(selection: $livePhotoItem, matching: .images) {
+                HStack(spacing: 4) {
+                    Image(systemName: "camera")
+                        .appFont(.caption.weight(.semibold))
+                    Text(tracking.livePhotoIDs.isEmpty ? "拍照" : "拍照 \(tracking.livePhotoIDs.count)")
+                        .appFont(.caption.weight(.semibold))
+                }
+                .foregroundStyle(Self.cobaltBlue)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.12), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func liveMarkButton(_ kind: WalkEventKind) -> some View {
+        let count = tracking.liveEvents.filter { $0.kind == kind }.count
+        return Button {
+            tracking.markEvent(kind)
+        } label: {
+            HStack(spacing: 4) {
+                Text(kind.emoji)
+                    .appFont(.caption)
+                Text(count > 0 ? "\(kind.label) \(count)" : kind.label)
+                    .appFont(.caption.weight(.semibold))
+            }
+            .foregroundStyle(count > 0 ? Self.coralRed : Color.primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(
+                count > 0 ? AppTheme.soft(Self.coralRed, opacity: 0.12) : Color(uiColor: .tertiarySystemFill),
+                in: Capsule()
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func liveMetric(title: String, value: String? = nil, unit: String? = nil, liveTimeline: Bool = false) -> some View {
@@ -1075,11 +1137,23 @@ struct WalkHomeView: View {
                             .appFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    if analysis.isCalibrated {
-                        AppBadge(text: "已校准", color: Self.mintGreen)
-                    } else {
-                        AppBadge(text: "系数 \(String(format: "%.2f", analysis.walkCoefficient)) · 数据不足", color: AppTheme.neutralData)
+                    Spacer(minLength: 6)
+                    HStack(spacing: 8) {
+                        if analysis.isCalibrated {
+                            AppBadge(text: "已校准", color: Self.mintGreen)
+                        } else {
+                            AppBadge(text: "系数 \(String(format: "%.2f", analysis.walkCoefficient)) · 数据不足", color: AppTheme.neutralData)
+                        }
+                        NavigationLink {
+                            WalkEnergyWeeklyReportView(store: store)
+                        } label: {
+                            Text("周报 →")
+                                .appFont(.caption.weight(.semibold))
+                                .foregroundStyle(Self.cobaltBlue)
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 Chart {
@@ -1158,6 +1232,55 @@ struct WalkHomeView: View {
                     .foregroundStyle(.tertiary)
             }
             .appCard()
+        }
+    }
+
+    // MARK: 今日遛狗建议
+
+    /// 今日遛狗建议卡：只给参考区间，不设目标、不提醒补做
+    @ViewBuilder
+    private func recommendationCard(for pet: PetProfile) -> some View {
+        if pet.species == .dog {
+            let weightAnalysis = store.weightAnalysis(for: pet, now: clockNow)
+            let factors = calorieFactors(for: pet)
+            if let recommendation = WalkRecommendationAnalyzer.recommend(
+                pet: pet,
+                effectiveWeightKg: weightAnalysis.effective.value,
+                walkCoefficient: factors.coefficient,
+                walkCoefficientStd: factors.coefficientStd,
+                sessions: store.walkSessions(for: pet.id),
+                now: clockNow
+            ) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "figure.walk.circle.fill")
+                            .appFont(.subheadline)
+                            .foregroundStyle(Self.cobaltBlue)
+                        Text("今日遛狗建议")
+                            .appFont(.subheadline.weight(.bold))
+                        Spacer(minLength: 6)
+                        AppBadge(text: "仅建议", color: AppTheme.neutralData)
+                    }
+                    Text(recommendation.headline)
+                        .appFont(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let progress = recommendation.progressText {
+                        Text(progress)
+                            .appFont(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(recommendation.basisText)
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(
+                    AppTheme.soft(Self.cobaltBlue, opacity: 0.08),
+                    in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                )
+            }
         }
     }
 
