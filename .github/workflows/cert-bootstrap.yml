@@ -28,7 +28,7 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/cert"
           mkdir -p "$dir"
-          openssl ecparam -name prime256v1 -genkey -noout -out "$dir/dist.key"
+          openssl genrsa -out "$dir/dist.key" 2048 2>/dev/null
           openssl req -new -key "$dir/dist.key" -out "$dir/dist.csr" \
             -subj "/CN=MouseMemo CI Distribution/OU=TGDH5H52UA/O=Nanjing Weizhe Network Technology Co., Ltd./C=CN"
 
