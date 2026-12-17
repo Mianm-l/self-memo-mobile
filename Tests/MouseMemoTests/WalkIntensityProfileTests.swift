@@ -76,9 +76,9 @@ final class WalkIntensityProfileTests: XCTestCase {
 
     func testBirthDateWinsOverAgeText() {
         let birth = now.addingTimeInterval(-3 * 365.25 * 24 * 3600)
-        let profile = WalkIntensityProfile(pet: pet(weightKg: 12, ageText: "12岁", birthDate: birth), now: now)
+        let profile = WalkIntensityProfile(pet: pet(weightKg: 12, birthDate: birth, ageText: "12岁"), now: now)
         XCTAssertEqual(profile.ageYears!, 3, accuracy: 0.01)
-        XCTAssertEqual(profile.lifeStage, .adult)
+        XCTAssertEqual(profile.lifeStage, WalkIntensityProfile.LifeStage.adult)
     }
 
     func testLifeStageThresholds() {
