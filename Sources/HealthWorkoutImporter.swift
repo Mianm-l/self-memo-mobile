@@ -65,6 +65,15 @@ struct IgnoredWorkout: Identifiable, Equatable {
 enum WalkImportRules {
     /// 结尾连续静止这么久就裁掉。和手机定位的「20 分钟无位移自动结束」是同一条规则，只是事后执行
     static let tailTrimSeconds: TimeInterval = 20 * 60
+    /// 训练记录的距离（米）：统计合计优先，取不到（nil 或 <= 0）退回训练总距离。
+    /// 实测有手表训练 `statistics(for: .distanceWalkingRunning)` 为 nil，但 `totalDistance` 有值（0.43 km），
+    /// 阶段 0 验证页读的就是 `totalDistance`；只读统计会把这种训练当成「没记距离」逼人手动补录
+    static func preferredDistanceMeters(statistics: Double?, total: Double?) -> Double? {
+        if let statistics, statistics > 0 { return statistics }
+        if let total, total > 0 { return total }
+        return nil
+    }
+
     /// 裁尾之后的时长上限，和手机定位一致
     static let maxDuration: TimeInterval = 3 * 3600
     /// 重叠时长达到较短一条的这个比例就自动合并
@@ -122,15 +131,13 @@ final class HealthWorkoutImporter: ObservableObject {
         let endedAt: Date
         /// 健康里记的总距离，没有就为 nil
         let distanceM: Double?
+        /// 训练时长（秒）。用 `workout.duration`，不取结束减开始：自动暂停的时间不算在内
+        let duration: TimeInterval
         let validPointCount: Int
         let sourceName: String
         let reason: Reason
         /// 行内选的「导入到哪只狗」
         var petID: UUID?
-
-        var duration: TimeInterval {
-            endedAt.timeIntervalSince(startedAt)
-        }
     }
 
     /// 最近一批自动导入，顶部提示用
@@ -354,14 +361,28 @@ final class HealthWorkoutImporter: ObservableObject {
         }
     }
 
+    /// 训练记录的距离（米）。见 `WalkImportRules.preferredDistanceMeters`
+    static func distanceMeters(of workout: HKWorkout) -> Double? {
+        let statistics = workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?
+            .sumQuantity()?
+            .doubleValue(for: HKUnit.meter())
+        let total = workout.totalDistance?.doubleValue(for: HKUnit.meter())
+        return WalkImportRules.preferredDistanceMeters(statistics: statistics, total: total)
+    }
+
+    /// 训练时长（秒）。自动暂停的时段不算在内，和健康 App 显示一致
+    private static func duration(of workout: HKWorkout) -> TimeInterval {
+        let recorded = workout.duration
+        return recorded > 0 ? recorded : workout.endDate.timeIntervalSince(workout.startDate)
+    }
+
     private func makeCandidate(_ workout: HKWorkout, validCount: Int, reason: Candidate.Reason) -> Candidate {
         Candidate(
             id: workout.uuid,
             startedAt: workout.startDate,
             endedAt: workout.endDate,
-            distanceM: workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?
-                .sumQuantity()?
-                .doubleValue(for: HKUnit.meter()),
+            distanceM: Self.distanceMeters(of: workout),
+            duration: Self.duration(of: workout),
             validPointCount: validCount,
             sourceName: Self.sourceName(of: workout),
             reason: reason,
@@ -453,15 +474,12 @@ final class HealthWorkoutImporter: ObservableObject {
     /// 手表照样记距离和时长，只是没路线。这种记录没有速度分区、停留统计，时间账本拼不出来，
     /// 挂「无路线」标记，界面按补录样式只展示距离和时长。位移太小或没记距离的返回 nil，留给候选行
     private func makeDistanceOnlyDraft(_ workout: HKWorkout, petID: UUID) -> WalkSessionDraft? {
-        let meters = workout.statistics(for: HKQuantityType(.distanceWalkingRunning))?
-            .sumQuantity()?
-            .doubleValue(for: HKUnit.meter())
-        guard let meters, meters >= WalkTrackConstants.tailMinMeters else { return nil }
+        guard let meters = Self.distanceMeters(of: workout), meters >= WalkTrackConstants.tailMinMeters else { return nil }
         var session = WalkSession(
             petID: petID,
             startedAt: workout.startDate,
             dayKey: PetFeedingStore.dayKey(for: workout.startDate),
-            endedAt: workout.endDate,
+            endedAt: workout.startDate.addingTimeInterval(Self.duration(of: workout)),
             distanceM: meters,
             source: .appleWatch,
             healthWorkoutUUID: workout.uuid

@@ -75,4 +75,14 @@ final class WalkImportRulesTests: XCTestCase {
         XCTAssertEqual(WalkImportRules.longest([short, long], now: now)?.id, long.id)
         XCTAssertNil(WalkImportRules.longest([], now: now))
     }
+
+    /// 训练距离取值：统计合计优先，取不到（nil 或 0）退回训练总距离
+    func testPreferredDistanceMeters() {
+        XCTAssertEqual(WalkImportRules.preferredDistanceMeters(statistics: 1200, total: 1100), 1200)
+        // 部分手表训练 statistics(for: .distanceWalkingRunning) 为 nil，但 totalDistance 有值
+        XCTAssertEqual(WalkImportRules.preferredDistanceMeters(statistics: nil, total: 430), 430)
+        XCTAssertEqual(WalkImportRules.preferredDistanceMeters(statistics: 0, total: 430), 430)
+        XCTAssertNil(WalkImportRules.preferredDistanceMeters(statistics: nil, total: nil))
+        XCTAssertNil(WalkImportRules.preferredDistanceMeters(statistics: 0, total: 0))
+    }
 }

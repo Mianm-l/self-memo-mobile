@@ -501,7 +501,7 @@ struct WalkHomeView: View {
                 if candidate.reason == .noRoute, let distance = candidate.distanceM,
                    distance >= WalkTrackConstants.tailMinMeters {
                     // 表记了距离就直接导入成「无路线」记录，不用再对着候选行重填距离
-                    Button("导入") {
+                    Button("导入 \(WalkActivityAnalyzer.distanceText(distance))") {
                         importer.importCandidate(candidate, petID: candidate.petID ?? importer.binding.petID ?? store.activePet?.id)
                     }
                     .buttonStyle(WalkPrimaryPillButtonStyle(tint: Self.cobaltBlue))
