@@ -248,4 +248,73 @@ final class WalkIntensityProfileTests: XCTestCase {
         )
         XCTAssertEqual(adjusted.moderatePlusSeconds!, 290, accuracy: 1e-6)
     }
+
+    /// 无路线的手表导入：没有直方图，退回分段配速整段判定；段平均速度过阈值整段算，慢段不算。
+    /// 用 12-18 真实记录的数字：前 3 段过标准阈值 1.5 m/s，末段 1.33 m/s 不过
+    func testPaceSplitFallbackForNoRouteImport() {
+        let splits = [
+            WalkPaceSplit(distanceM: 1000, durationSeconds: 589),  // 9'49" → 1.70 m/s
+            WalkPaceSplit(distanceM: 1000, durationSeconds: 384),  // 6'24" → 2.60 m/s
+            WalkPaceSplit(distanceM: 1000, durationSeconds: 373),  // 6'13" → 2.68 m/s
+            WalkPaceSplit(distanceM: 196, durationSeconds: 147),   // 12'31" → 1.33 m/s
+        ]
+        let session = WalkSession(
+            petID: UUID(),
+            startedAt: now,
+            dayKey: "2026-12-18",
+            endedAt: now.addingTimeInterval(1588),
+            distanceM: 3196,
+            paceSplits: splits,
+            source: .appleWatch
+        )
+        XCTAssertEqual(session.moderatePlusSeconds, 1346, accuracy: 1e-9)
+        // 法斗阈值 1.275：末段也过，四段全算
+        XCTAssertEqual(session.moderatePlusSeconds(profile: brachyAdultMedium), 1493, accuracy: 1e-9)
+
+        // 坏段（距离 0）跳过，不影响合计
+        let withBad = WalkSession(
+            petID: UUID(),
+            startedAt: now,
+            dayKey: "2026-12-18",
+            endedAt: now.addingTimeInterval(600),
+            distanceM: 1000,
+            paceSplits: splits + [WalkPaceSplit(distanceM: 0, durationSeconds: 60)],
+            source: .appleWatch
+        )
+        XCTAssertEqual(withBad.moderatePlusSeconds, 1346, accuracy: 1e-9)
+    }
+
+    /// 有直方图时照旧走直方图，分段配速不参与，不叠加
+    func testHistogramBeatsPaceSplits() {
+        var histogram = Array(repeating: 0, count: 8)
+        histogram[5] = 100
+        histogram[6] = 200
+        let session = WalkSession(
+            petID: UUID(),
+            startedAt: now,
+            dayKey: "2026-01-01",
+            endedAt: now.addingTimeInterval(600),
+            distanceM: 500,
+            speedHistogram: histogram,
+            paceSplits: [WalkPaceSplit(distanceM: 500, durationSeconds: 600)],
+            source: .appleWatch
+        )
+        XCTAssertEqual(session.moderatePlusSeconds, 200, accuracy: 1e-6)
+        XCTAssertEqual(session.moderatePlusSeconds(profile: brachyAdultMedium), 290, accuracy: 1e-6)
+    }
+
+    /// 日统计口径不变：无路线记录的分段推算只进展示层，日中高强度仍按 hasSpeedData 排除
+    func testDailyStatStillIgnoresNoRouteSession() {
+        let session = WalkSession(
+            petID: UUID(),
+            startedAt: now,
+            dayKey: "2026-01-01",
+            endedAt: now.addingTimeInterval(1588),
+            distanceM: 3196,
+            paceSplits: [WalkPaceSplit(distanceM: 1000, durationSeconds: 384)],
+            source: .appleWatch
+        )
+        let stat = WalkActivityAnalyzer.dailyStat(dayKey: "2026-01-01", sessions: [session], hasMark: false, now: now)
+        XCTAssertNil(stat.moderatePlusSeconds)
+    }
 }
