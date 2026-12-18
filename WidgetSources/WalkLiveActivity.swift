@@ -14,6 +14,8 @@ struct WalkLiveActivity: Widget {
             lockScreenBanner(context)
                 .widgetURL(deepLink)
                 .activitySystemActionForegroundColor(.primary)
+                // 不自绘背景：锁屏卡片吃系统液态玻璃材质，这里只叠一层很浅的遛狗青绿着色
+                .activityBackgroundTint(AppTheme.walkTeal.opacity(0.16))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
