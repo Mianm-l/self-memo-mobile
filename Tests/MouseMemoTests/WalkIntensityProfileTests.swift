@@ -264,8 +264,8 @@ final class WalkIntensityProfileTests: XCTestCase {
             dayKey: "2026-12-18",
             endedAt: now.addingTimeInterval(1588),
             distanceM: 3196,
-            paceSplits: splits,
-            source: .appleWatch
+            source: .appleWatch,
+            paceSplits: splits
         )
         XCTAssertEqual(session.moderatePlusSeconds, 1346, accuracy: 1e-9)
         // 法斗阈值 1.275：末段也过，四段全算
@@ -278,8 +278,8 @@ final class WalkIntensityProfileTests: XCTestCase {
             dayKey: "2026-12-18",
             endedAt: now.addingTimeInterval(600),
             distanceM: 1000,
-            paceSplits: splits + [WalkPaceSplit(distanceM: 0, durationSeconds: 60)],
-            source: .appleWatch
+            source: .appleWatch,
+            paceSplits: splits + [WalkPaceSplit(distanceM: 0, durationSeconds: 60)]
         )
         XCTAssertEqual(withBad.moderatePlusSeconds, 1346, accuracy: 1e-9)
     }
@@ -296,8 +296,8 @@ final class WalkIntensityProfileTests: XCTestCase {
             endedAt: now.addingTimeInterval(600),
             distanceM: 500,
             speedHistogram: histogram,
-            paceSplits: [WalkPaceSplit(distanceM: 500, durationSeconds: 600)],
-            source: .appleWatch
+            source: .appleWatch,
+            paceSplits: [WalkPaceSplit(distanceM: 500, durationSeconds: 600)]
         )
         XCTAssertEqual(session.moderatePlusSeconds, 200, accuracy: 1e-6)
         XCTAssertEqual(session.moderatePlusSeconds(profile: brachyAdultMedium), 290, accuracy: 1e-6)
@@ -311,8 +311,8 @@ final class WalkIntensityProfileTests: XCTestCase {
             dayKey: "2026-01-01",
             endedAt: now.addingTimeInterval(1588),
             distanceM: 3196,
-            paceSplits: [WalkPaceSplit(distanceM: 1000, durationSeconds: 384)],
-            source: .appleWatch
+            source: .appleWatch,
+            paceSplits: [WalkPaceSplit(distanceM: 1000, durationSeconds: 384)]
         )
         let stat = WalkActivityAnalyzer.dailyStat(dayKey: "2026-01-01", sessions: [session], hasMark: false, now: now)
         XCTAssertNil(stat.moderatePlusSeconds)
