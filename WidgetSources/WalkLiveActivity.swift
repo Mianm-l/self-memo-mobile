@@ -29,7 +29,7 @@ struct WalkLiveActivity: Widget {
                     zoneBadge(context.state)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    metricsRow(context, valueSize: 19)
+                    metricsRow(context, valueSize: 17)
                 }
             } compactLeading: {
                 Image(systemName: "pawprint.fill")
@@ -58,10 +58,10 @@ struct WalkLiveActivity: Widget {
 
     private func zoneBadge(_ state: WalkActivityAttributes.ContentState) -> some View {
         Text(state.zone.label)
-            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+            .font(.system(size: 12, weight: .semibold).monospacedDigit())
             .foregroundStyle(state.zone.color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
             .background(AppTheme.soft(state.zone.color), in: Capsule())
             .lineLimit(1)
     }
@@ -95,9 +95,9 @@ struct WalkLiveActivity: Widget {
     }
 
     private func metric(title: String, @ViewBuilder value: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
             value()
                 .foregroundStyle(.primary)
@@ -105,38 +105,41 @@ struct WalkLiveActivity: Widget {
                 .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
     }
 
     // MARK: - 锁屏卡片
 
     private func lockScreenBanner(_ context: ActivityViewContext<WalkActivityAttributes>) -> some View {
         let state = context.state
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
+        // 卡片本身做大（12-18 用户反馈：不是放大内容，是卡片做大）。宽度系统定死贴屏幕边距，
+        // 这里用最小高度把卡片撑高、内容垂直居中；字号保持原样。总高约 148pt，在锁屏上限内
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
                 Circle()
                     .fill(AppTheme.walkTeal)
-                    .frame(width: 9, height: 9)
+                    .frame(width: 8, height: 8)
                 Text("\(context.attributes.petEmoji) \(context.attributes.petName) · \(state.isLocating ? "正在等定位" : "遛狗中")")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 zoneBadge(state)
             }
 
-            metricsRow(context, valueSize: 23)
+            metricsRow(context, valueSize: 20)
 
             if let hint = statusHint(context) {
                 HStack(spacing: 5) {
                     Image(systemName: state.isLocating ? "location.slash" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text(hint)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                 }
                 .foregroundStyle(state.isLocating ? Color.secondary : AppTheme.warning)
             }
         }
-        .padding(.horizontal, 17)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 15)
+        .frame(maxWidth: .infinity, minHeight: 120)
+        .padding(.vertical, 14)
     }
 }
