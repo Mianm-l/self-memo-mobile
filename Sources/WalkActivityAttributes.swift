@@ -16,6 +16,8 @@ struct WalkActivityAttributes: ActivityAttributes {
         var isLocating: Bool { startedAt == nil }
         /// 跟踪器检测到定位连续未更新（可能信号弱或缓存定位），琥珀色提示
         let isStale: Bool
+        /// 用户自选强调色（#RRGGBB，设置页自由取色），着色状态点/爪印/玻璃底
+        let accentHex: String
     }
 
     /// 开始记录时锁定的宠物，存续期不变
@@ -24,7 +26,7 @@ struct WalkActivityAttributes: ActivityAttributes {
 }
 
 /// 锁屏卡片上的强度分区：与 `WalkSpeedZone` 五档一一对应（§0.6 D 宠物化分区），
-/// 颜色/名字和主 App 记录页保持一致；强调色统一用 `AppTheme.walkTeal`（遛狗青绿，浅色调）
+/// 颜色/名字和主 App 记录页保持一致；强调色用户可自由配置（WalkLiveAccent），默认遛狗青绿
 enum WalkLiveZone: String, Codable, Hashable {
     case stay
     case sniff

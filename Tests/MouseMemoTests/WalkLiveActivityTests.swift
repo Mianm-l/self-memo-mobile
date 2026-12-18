@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import MouseMemo
 
@@ -81,10 +82,12 @@ final class WalkLiveActivityTests: XCTestCase {
             distanceM: 0,
             speedMps: 0,
             zone: .stay,
-            isStale: false))
+            isStale: false,
+            accentHex: "#0D9488"))
         XCTAssertTrue(state.isLocating)
         XCTAssertNil(state.startedAt)
         XCTAssertFalse(state.isStale)
+        XCTAssertEqual(state.accentHex, "#0D9488")
     }
 
     func testContentStateTrackingAndStale() {
@@ -96,12 +99,42 @@ final class WalkLiveActivityTests: XCTestCase {
             distanceM: 1234.5,
             speedMps: 2.34,
             zone: .trot,
-            isStale: true))
+            isStale: true,
+            accentHex: "#2563EB"))
         XCTAssertFalse(state.isLocating)
         XCTAssertEqual(state.startedAt, startedAt)
         XCTAssertEqual(state.distanceM, 1234.5)
         XCTAssertEqual(state.speedMps, 2.34, accuracy: 0.0001)
         XCTAssertEqual(state.zone, .trot)
         XCTAssertTrue(state.isStale)
+    }
+
+    // MARK: 自由取色配置
+
+    func testAccentHexValidation() {
+        XCTAssertTrue(WalkLiveAccent.isValid("#0D9488"))
+        XCTAssertTrue(WalkLiveAccent.isValid("#ff0000"))
+        XCTAssertFalse(WalkLiveAccent.isValid("0D9488"))       // 缺 #
+        XCTAssertFalse(WalkLiveAccent.isValid("#0D94"))        // 位数不足
+        XCTAssertFalse(WalkLiveAccent.isValid("#0D94880"))     // 超长
+        XCTAssertFalse(WalkLiveAccent.isValid("#0D94G8"))      // 非十六进制
+    }
+
+    /// 存取走 App Group defaults；不合法的值写不进去，读取时兜底回默认青绿
+    func testAccentHexStoreAndFallback() {
+        let original = WalkLiveAccent.storedHex
+        defer { WalkLiveAccent.set(original) }
+
+        WalkLiveAccent.set("#2563EB")
+        XCTAssertEqual(WalkLiveAccent.storedHex, "#2563EB")
+
+        // 直接写一个非法值进来（绕过 set 的校验），读取要兜底
+        UserDefaults(suiteName: TransparentBackgroundStore.appGroupID)?.set("#bad", forKey: "walkLiveAccentHex")
+        XCTAssertEqual(WalkLiveAccent.storedHex, WalkLiveAccent.defaultHex)
+    }
+
+    func testHexFromColor() {
+        XCTAssertEqual(WalkLiveAccent.hex(from: Color(red: 1, green: 0, blue: 0)), "#FF0000")
+        XCTAssertEqual(WalkLiveAccent.hex(from: Color(red: 0, green: 0.5, blue: 1)), "#0080FF")
     }
 }

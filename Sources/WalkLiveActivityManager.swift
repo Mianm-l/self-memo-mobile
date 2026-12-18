@@ -1,5 +1,39 @@
 import ActivityKit
 import Foundation
+import UIKit
+
+/// 实时活动强调色的用户配置（v3.5 §5.5）：设置页自由取色（系统 ColorPicker），存 App Group
+/// UserDefaults。卡片内容随 30 秒 checkpoint 把色带出去，改完不用重开记录；存不合法就回退遛狗青绿
+enum WalkLiveAccent {
+    static let defaultHex = "#0D9488"   // 遛狗青绿
+    private static let key = "walkLiveAccentHex"
+
+    static var storedHex: String {
+        let hex = UserDefaults(suiteName: TransparentBackgroundStore.appGroupID)?.string(forKey: key) ?? ""
+        return isValid(hex) ? hex : defaultHex
+    }
+
+    static func set(_ hex: String) {
+        guard isValid(hex) else { return }
+        UserDefaults(suiteName: TransparentBackgroundStore.appGroupID)?.set(hex, forKey: key)
+    }
+
+    /// 只收 #RRGGBB（六位十六进制）；透明度不支持（ColorPicker 关掉了 opacity）
+    static func isValid(_ hex: String) -> Bool {
+        hex.count == 7 && hex.hasPrefix("#") && hex.dropFirst().allSatisfy(\.isHexDigit)
+    }
+
+    /// SwiftUI Color → "#RRGGBB"（经 UIColor 取 RGB，扩展色域色彩会被折进 sRGB）
+    static func hex(from color: Color) -> String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return String(
+            format: "#%02X%02X%02X",
+            Int((red * 255).rounded()),
+            Int((green * 255).rounded()),
+            Int((blue * 255).rounded()))
+    }
+}
 
 /// 手机定位遛狗的锁屏实时活动管理（v3.5 §5.5）。开始记录挂上、结束/转补录收掉。
 /// 与待办实时活动（MemoLiveActivityManager）是两种 ActivityAttributes，互不影响、可以同屏共存；
@@ -30,6 +64,8 @@ enum WalkLiveActivityManager {
         let speedMps: Double
         let zone: WalkLiveZone
         let isStale: Bool
+        /// 用户自选强调色（#RRGGBB），设置页改了 30 秒内随推送生效
+        let accentHex: String
     }
 
     /// 纯函数：把跟踪器的实时状态映射成卡片内容
@@ -39,7 +75,8 @@ enum WalkLiveActivityManager {
             distanceM: payload.distanceM,
             speedMps: payload.speedMps,
             zone: payload.zone,
-            isStale: payload.isStale)
+            isStale: payload.isStale,
+            accentHex: payload.accentHex)
     }
 
     /// 把 `WalkSpeedZone`（主 App 侧，阈值随宠物档案）转成共享展示档位

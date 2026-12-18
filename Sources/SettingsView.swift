@@ -25,6 +25,8 @@ struct SettingsView: View {
     @State private var showingWatchSettings = false
     @State private var showingFontSize = false
     @State private var locationDiagnosticsEnabled = WalkLocationDiagnostics.isEnabled
+    /// 实时活动强调色（v3.5 §5.5）：自由取色，存 App Group，随 30 秒卡片推送生效
+    @State private var walkLiveAccentColor = Color(hex: WalkLiveAccent.storedHex)
     @State private var dismissedUnreadableNotices = false
 
     var body: some View {
@@ -161,6 +163,26 @@ struct SettingsView: View {
                         status: watchStatusText
                     ) {
                         showingWatchSettings = true
+                    }
+
+                    // 实时活动强调色（v3.5 §5.5）：自由取色，正在记录时改了 30 秒内生效
+                    HStack(spacing: 12) {
+                        SettingsIconTile(icon: "paintpalette", tint: AppTheme.walkTeal)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("实时活动颜色")
+                                .appFont(.body)
+                            Text("遛狗锁屏卡片的强调色与玻璃底色")
+                                .appFont(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        ColorPicker("", selection: $walkLiveAccentColor, supportsOpacity: false)
+                            .labelsHidden()
+                    }
+                    .frame(minHeight: 44)
+                    .onChange(of: walkLiveAccentColor) { _, color in
+                        WalkLiveAccent.set(WalkLiveAccent.hex(from: color))
                     }
 
                     // 手机定位诊断：正在记没有、有没有报错，排查定位不准时看

@@ -253,7 +253,8 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
             distanceM: liveDistanceM,
             speedMps: liveSpeedMps,
             zone: WalkLiveActivityManager.liveZone(speedMps: liveSpeedMps, profile: profile),
-            isStale: locationStale)
+            isStale: locationStale,
+            accentHex: WalkLiveAccent.storedHex)
     }
 
     /// ActivityKit 要求前台启动；begin 只会从界面交互路径进来（点开始 / 授权回调），满足

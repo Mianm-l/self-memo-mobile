@@ -3,8 +3,8 @@ import SwiftUI
 import WidgetKit
 
 /// 手机定位遛狗的锁屏实时活动 + 灵动岛（v3.5 §5.5）。纯展示：距离 / 时长（系统计时器自走）/
-/// 速度 / 强度分区，口径与记录页 livePanel 一致。强调色 AppTheme.walkTeal（遛狗青绿，浅色调，
-/// 12-18 用户反馈不用记录页的珊瑚红）。没拿到首个合格定位显示「正在等定位」，
+/// 速度 / 强度分区，口径与记录页 livePanel 一致。强调色用户自由取色（设置页 ColorPicker，
+/// 随卡片内容推送，默认遛狗青绿）。没拿到首个合格定位显示「正在等定位」，
 /// 定位冻结或系统标 stale 显示「位置未更新」。点卡片跳回遛狗页
 struct WalkLiveActivity: Widget {
     private let deepLink = URL(string: "\(TransparentBackgroundStore.urlScheme)://walk")!
@@ -14,8 +14,8 @@ struct WalkLiveActivity: Widget {
             lockScreenBanner(context)
                 .widgetURL(deepLink)
                 .activitySystemActionForegroundColor(.primary)
-                // 不自绘背景：锁屏卡片吃系统液态玻璃材质，这里只叠一层很浅的遛狗青绿着色
-                .activityBackgroundTint(AppTheme.walkTeal.opacity(0.16))
+                // 不自绘背景：锁屏卡片吃系统液态玻璃材质，这里只按用户选的色叠一层很浅着色
+                .activityBackgroundTint(accent(context).opacity(0.16))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -36,7 +36,7 @@ struct WalkLiveActivity: Widget {
             } compactLeading: {
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(AppTheme.walkTeal)
+                    .foregroundStyle(accent(context))
             } compactTrailing: {
                 Text(WalkActivityAttributes.distanceCompactText(context.state.distanceM))
                     .font(.system(size: 12, weight: .bold).monospacedDigit())
@@ -44,12 +44,17 @@ struct WalkLiveActivity: Widget {
             } minimal: {
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(AppTheme.walkTeal)
+                    .foregroundStyle(accent(context))
             }
         }
     }
 
     // MARK: - 状态提示与分区
+
+    /// 用户自选强调色；hex 非法时 Color(hex:) 落 systemBlue——正常到不了这，跟踪器侧已兜底遛狗青绿
+    private func accent(_ context: ActivityViewContext<WalkActivityAttributes>) -> Color {
+        Color(hex: context.state.accentHex)
+    }
 
     /// 定位还没就绪（等待不计入时长）或已经冻结（app 检测 / 系统标 stale）
     private func statusHint(_ context: ActivityViewContext<WalkActivityAttributes>) -> String? {
@@ -119,7 +124,7 @@ struct WalkLiveActivity: Widget {
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(AppTheme.walkTeal)
+                    .fill(accent(context))
                     .frame(width: 8, height: 8)
                 Text("\(context.attributes.petEmoji) \(context.attributes.petName) · \(state.isLocating ? "正在等定位" : "遛狗中")")
                     .font(.system(size: 14, weight: .semibold))
