@@ -49,6 +49,8 @@ struct MouseMemoApp: App {
     init() {
         // 定位诊断样本只在临时目录：启动时清掉上一次的（方案 §6.6）
         WalkLocationDiagnostics.prepareForLaunch()
+        // 上次进程被杀后遗留的遛狗实时活动卡片，启动时收掉（此时跟踪器必然空闲）
+        WalkLiveActivityManager.endOrphans()
         // 手表导入器和定位跟踪器都挂在进食 store 上（遛狗记录存在同一份数据里），在这里一起建
         let store = PetFeedingStore()
         _feedingStore = StateObject(wrappedValue: store)
@@ -146,7 +148,9 @@ struct MouseMemoApp: App {
         }
 
         guard url.scheme == TransparentBackgroundStore.urlScheme else { return }
-        if url.host == "feeding" {
+        if url.host == "walk" {
+            selectedTab = .walk
+        } else if url.host == "feeding" {
             feedingStore.reloadFromDiskIfNewer()
             feedingStore.selectToday()
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),

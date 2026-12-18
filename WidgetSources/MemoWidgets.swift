@@ -7,5 +7,6 @@ struct MemoWidgets: WidgetBundle {
         MemoListWidget()
         PetFeedingWidget()
         MemoLiveActivity()
+        WalkLiveActivity()
     }
 }

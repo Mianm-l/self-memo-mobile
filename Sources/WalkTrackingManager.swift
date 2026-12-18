@@ -84,6 +84,8 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     private var frozenSince: Date?
     /// 最近一个合格定位的坐标，标记如厕时附上
     private var lastCoordinate: CLLocationCoordinate2D?
+    /// 锁屏实时活动上次推送的内容：没变化就不重复推
+    private var lastSentLiveState: WalkActivityAttributes.ContentState?
 
     init(store: PetFeedingStore) {
         self.store = store
@@ -148,6 +150,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         lastRawFix = nil
         frozenSince = nil
         lastCoordinate = nil
+        lastSentLiveState = nil
         liveEvents = []
         livePhotoIDs = []
         aggregator = WalkTrackAggregator()
@@ -171,6 +174,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         RunLoop.main.add(timer, forMode: .common)
         checkpointTimer = timer
         state = .locating
+        startLiveActivity()
     }
 
     /// 用户点「结束」
@@ -224,6 +228,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         guard isActive, let sessionID else { return }
         store.reloadFromDiskIfNewer()
         store.saveWalkSession(currentSession(id: sessionID), reloadWidget: false)
+        updateLiveActivity()
         let live = aggregator.live()
         let now = Date()
         // 从没确认过位移时以开始时间起算，否则一直原地不动会拖到 3 小时才结束
@@ -232,6 +237,52 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
             finish(autoStopped: true, endTime: live.lastMovementAt)
         } else if let first = live.lastSampleAt, now.timeIntervalSince(first) >= Self.maxDurationSeconds {
             finish(autoStopped: true, endTime: nil)
+        }
+    }
+
+    // MARK: 锁屏实时活动（v3.5 §5.5）
+
+    /// 卡片内容：名字/表情用开始时锁定的宠物，分区按这只宠物的强度档算（与记录页 livePanel 同口径）
+    private var livePayload: WalkLiveActivityManager.Payload {
+        let pet = store.pets.first { $0.id == petID }
+        let profile = WalkIntensityProfile(pet: pet, now: Date())
+        return WalkLiveActivityManager.Payload(
+            petName: pet?.name ?? "狗狗",
+            petEmoji: pet?.species.emoji ?? "🐾",
+            startedAt: liveStartedAt,
+            distanceM: liveDistanceM,
+            speedMps: liveSpeedMps,
+            zone: WalkLiveActivityManager.liveZone(speedMps: liveSpeedMps, profile: profile),
+            isStale: locationStale)
+    }
+
+    /// ActivityKit 要求前台启动；begin 只会从界面交互路径进来（点开始 / 授权回调），满足
+    private func startLiveActivity() {
+        lastSentLiveState = nil
+        guard WalkLiveActivityManager.areActivitiesEnabled else { return }
+        let payload = livePayload
+        lastSentLiveState = WalkLiveActivityManager.makeContentState(payload)
+        Task { @MainActor in
+            try? await WalkLiveActivityManager.startOrRefresh(payload: payload)
+        }
+    }
+
+    /// 只有首合格定位、冻结翻转由事件驱动，其余统计每 30 秒随 checkpoint 推一次；内容没变化就不推
+    private func updateLiveActivity() {
+        guard WalkLiveActivityManager.areActivitiesEnabled, isActive else { return }
+        let state = WalkLiveActivityManager.makeContentState(livePayload)
+        guard state != lastSentLiveState else { return }
+        lastSentLiveState = state
+        Task { @MainActor in
+            await WalkLiveActivityManager.push(state)
+        }
+    }
+
+    /// save / 转补录 / 自动结束都从 finish 走，收卡片放 finish 里一处覆盖
+    private func endLiveActivity() {
+        lastSentLiveState = nil
+        Task { @MainActor in
+            await WalkLiveActivityManager.endAll()
         }
     }
 
@@ -246,6 +297,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         let summary = aggregator.finish(endTime: endTime)
         let outcome = WalkTrackingFinishOutcome(summary: summary)
         WalkLocationDiagnostics.recordEvent("finish", detail: diagnosticsDetail(summary: summary, outcome: outcome, autoStopped: autoStopped))
+        endLiveActivity()
         switch outcome {
         case .save:
             guard let startedAt = summary.startedAt, let endedAt = summary.lastSampleAt else {
@@ -328,6 +380,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         lastRawFix = nil
         frozenSince = nil
         lastCoordinate = nil
+        lastSentLiveState = nil
         liveEvents = []
         livePhotoIDs = []
         liveRoute = WalkRoute(latitude: [], longitude: [], secondOffsets: [])
@@ -353,6 +406,7 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard isActive, !finishing else { return }
+        let staleBefore = locationStale
         var gotFirstFix = false
         var lastAcceptedAccuracy: Double?
         for location in locations {
@@ -383,6 +437,10 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
         liveDistanceM = live.distanceM
         liveSpeedMps = live.speedMps
         liveRoute = aggregator.route()
+        // 首个合格定位（开始计时）或定位冻结翻转才推送；普通样本等 30 秒 checkpoint
+        if gotFirstFix || locationStale != staleBefore {
+            updateLiveActivity()
+        }
     }
 
     /// 连续合格定位的坐标几乎不动（1 米以内）超过阈值，提示位置可能没有更新
