@@ -3,9 +3,9 @@ import SwiftUI
 import WidgetKit
 
 /// 手机定位遛狗的锁屏实时活动 + 灵动岛（v3.5 §5.5）。纯展示：距离 / 时长（系统计时器自走）/
-/// 速度 / 强度分区，口径与记录页 livePanel 一致，强调色 AppTheme.danger 即记录页的珊瑚红。
-/// 没拿到首个合格定位显示「正在等定位」，定位冻结或系统标 stale 显示「位置未更新」。
-/// 点卡片跳回遛狗页
+/// 速度 / 强度分区，口径与记录页 livePanel 一致。强调色 AppTheme.walkTeal（遛狗青绿，浅色调，
+/// 12-18 用户反馈不用记录页的珊瑚红）。没拿到首个合格定位显示「正在等定位」，
+/// 定位冻结或系统标 stale 显示「位置未更新」。点卡片跳回遛狗页
 struct WalkLiveActivity: Widget {
     private let deepLink = URL(string: "\(TransparentBackgroundStore.urlScheme)://walk")!
 
@@ -29,12 +29,12 @@ struct WalkLiveActivity: Widget {
                     zoneBadge(context.state)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    metricsRow(context, valueSize: 17)
+                    metricsRow(context, valueSize: 19)
                 }
             } compactLeading: {
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(AppTheme.danger)
+                    .foregroundStyle(AppTheme.walkTeal)
             } compactTrailing: {
                 Text(WalkActivityAttributes.distanceCompactText(context.state.distanceM))
                     .font(.system(size: 12, weight: .bold).monospacedDigit())
@@ -42,7 +42,7 @@ struct WalkLiveActivity: Widget {
             } minimal: {
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(AppTheme.danger)
+                    .foregroundStyle(AppTheme.walkTeal)
             }
         }
     }
@@ -58,10 +58,10 @@ struct WalkLiveActivity: Widget {
 
     private func zoneBadge(_ state: WalkActivityAttributes.ContentState) -> some View {
         Text(state.zone.label)
-            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+            .font(.system(size: 13, weight: .semibold).monospacedDigit())
             .foregroundStyle(state.zone.color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
             .background(AppTheme.soft(state.zone.color), in: Capsule())
             .lineLimit(1)
     }
@@ -95,9 +95,9 @@ struct WalkLiveActivity: Widget {
     }
 
     private func metric(title: String, @ViewBuilder value: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
             value()
                 .foregroundStyle(.primary)
@@ -105,38 +105,38 @@ struct WalkLiveActivity: Widget {
                 .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
     }
 
     // MARK: - 锁屏卡片
 
     private func lockScreenBanner(_ context: ActivityViewContext<WalkActivityAttributes>) -> some View {
         let state = context.state
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
                 Circle()
-                    .fill(AppTheme.danger)
-                    .frame(width: 8, height: 8)
+                    .fill(AppTheme.walkTeal)
+                    .frame(width: 9, height: 9)
                 Text("\(context.attributes.petEmoji) \(context.attributes.petName) · \(state.isLocating ? "正在等定位" : "遛狗中")")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 zoneBadge(state)
             }
 
-            metricsRow(context, valueSize: 20)
+            metricsRow(context, valueSize: 23)
 
             if let hint = statusHint(context) {
                 HStack(spacing: 5) {
                     Image(systemName: state.isLocating ? "location.slash" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                     Text(hint)
-                        .font(.system(size: 12))
+                        .font(.system(size: 12.5))
                 }
                 .foregroundStyle(state.isLocating ? Color.secondary : AppTheme.warning)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 17)
+        .padding(.vertical, 13)
     }
 }

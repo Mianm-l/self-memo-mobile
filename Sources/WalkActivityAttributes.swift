@@ -24,7 +24,7 @@ struct WalkActivityAttributes: ActivityAttributes {
 }
 
 /// 锁屏卡片上的强度分区：与 `WalkSpeedZone` 五档一一对应（§0.6 D 宠物化分区），
-/// 颜色/名字和主 App 记录页保持一致；强调色统一用 `AppTheme.danger`（即记录页的珊瑚红）
+/// 颜色/名字和主 App 记录页保持一致；强调色统一用 `AppTheme.walkTeal`（遛狗青绿，浅色调）
 enum WalkLiveZone: String, Codable, Hashable {
     case stay
     case sniff
