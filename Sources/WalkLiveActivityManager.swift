@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import SwiftUI
 import UIKit
 
 /// 实时活动强调色的用户配置（v3.5 §5.5）：设置页自由取色（系统 ColorPicker），存 App Group
