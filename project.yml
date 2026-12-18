@@ -1,6 +1,6 @@
 name: MouseMemo
 options:
-  bundleIdPrefix: com.weizhesoft
+  bundleIdPrefix: com.mouse.memo
   developmentLanguage: zh-Hans
   deploymentTarget:
     iOS: "17.0"
@@ -17,12 +17,12 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: TGDH5H52UA
     # 正式版的标识,写进 Info.plist;Test 配置在下面换成测试版的值
-    MOUSEMEMO_APP_GROUP: group.com.weizhesoft.mousememo
+    MOUSEMEMO_APP_GROUP: group.com.mouse.memo.MouseMemo
     MOUSEMEMO_URL_SCHEME: mousememo
     MOUSEMEMO_DISPLAY_NAME: MouseMemo
   configs:
     Test:
-      MOUSEMEMO_APP_GROUP: group.com.weizhesoft.mousememo.test
+      MOUSEMEMO_APP_GROUP: group.com.mouse.memo.MouseMemo.test
       MOUSEMEMO_URL_SCHEME: mousememo-test
       MOUSEMEMO_DISPLAY_NAME: MouseMemo Test
 packages:
@@ -102,11 +102,11 @@ targets:
       path: MouseMemo.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.weizhesoft.mousememo
+          - group.com.mouse.memo.MouseMemo
         com.apple.developer.healthkit: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo
+        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleName: MouseMemo
         INFOPLIST_KEY_CFBundleDisplayName: $(MOUSEMEMO_DISPLAY_NAME)
@@ -120,7 +120,7 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 默认纯端侧离线语音识别与本地大模型转写，仅在你主动配置并启用云端接口时才请求所配服务
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "78"
+        CURRENT_PROJECT_VERSION: "79"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         # 单元测试用 @testable import 调用 App 内部函数，需要 Debug 构建保留可测试性
@@ -128,7 +128,7 @@ targets:
           ENABLE_TESTABILITY: YES
         # 测试版 App:与正式版并存、数据隔离
         Test:
-          PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo.test
+          PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.test
           CODE_SIGN_ENTITLEMENTS: MouseMemo-Test.entitlements
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Test
   MemoWidget:
@@ -172,19 +172,19 @@ targets:
       path: WidgetSources/MemoWidget.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.weizhesoft.mousememo
+          - group.com.mouse.memo.MouseMemo
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
-        CURRENT_PROJECT_VERSION: "78"
+        CURRENT_PROJECT_VERSION: "79"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         # 测试版 App 的小组件:bundle ID 必须以所属 App 的 bundle ID 开头
         Test:
-          PRODUCT_BUNDLE_IDENTIFIER: com.weizhesoft.mousememo.test.widget
+          PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.test.widget
           CODE_SIGN_ENTITLEMENTS: MemoWidget-Test.entitlements
   MouseMemoTests:
     type: bundle.unit-test
