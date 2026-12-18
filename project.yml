@@ -152,7 +152,6 @@ targets:
       - path: Sources/WalkActivityModels.swift
       - path: Sources/WalkIntensityProfile.swift
       - path: Sources/WalkActivityAttributes.swift
-      - path: Sources/WalkLiveActivityManager.swift
       - path: Sources/DataFileRecovery.swift
     info:
       path: WidgetSources/Info.plist
