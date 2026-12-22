@@ -335,9 +335,16 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     }
 
     /// 中高强度时长：速度达到这只宠物中强度阈值（`WalkIntensityProfile.moderateThresholdMps`）的秒数。
-    /// 阈值落在直方图某一格内时按格内线性比例折算
+    /// 阈值落在直方图某一格内时按格内线性比例折算。无路线的手表导入没有直方图，
+    /// 退回分段配速整段判定：段平均速度过阈值整段算，段内变速识别不了（粗口径，但比全灰误导强）
     func moderatePlusSeconds(profile: WalkIntensityProfile) -> TimeInterval {
-        WalkIntensityProfile.secondsAtOrAbove(profile.moderateThresholdMps, histogram: speedHistogram)
+        guard speedHistogram.isEmpty else {
+            return WalkIntensityProfile.secondsAtOrAbove(profile.moderateThresholdMps, histogram: speedHistogram)
+        }
+        return paceSplits.reduce(0) { sum, split in
+            guard let pace = split.paceSecondsPerKm, 1000 / pace >= profile.moderateThresholdMps else { return sum }
+            return sum + split.durationSeconds
+        }
     }
 
     /// 按标准成年中型犬口径（≥1.5 m/s）的中高强度秒数；有宠物档案时用 `moderatePlusSeconds(profile:)`
