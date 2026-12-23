@@ -96,7 +96,16 @@ struct WalkHomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 pageHeader(for: pet)
-                petSwitcherStrip(activePet: pet)
+                GlobalPetSwitcherStrip(
+                    store: store,
+                    tint: Self.cobaltBlue,
+                    recordingPetID: tracking.state != .idle ? tracking.petID : nil,
+                    confirmMessage: { pet in
+                        guard tracking.state != .idle, let recordingID = tracking.petID, recordingID != pet.id else { return nil }
+                        let name = store.pets.first { $0.id == recordingID }?.name ?? "另一只宠物"
+                        return "正在给「\(name)」记录遛狗，切换查看不会停止记录。"
+                    }
+                )
                 dateSwitcherBar
 
                 // 动态状态区：按优先级有序浮现
@@ -296,42 +305,6 @@ struct WalkHomeView: View {
     }
 
     // MARK: 切换条
-
-    private func petSwitcherStrip(activePet: PetProfile) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(store.pets) { pet in
-                    let isSelected = pet.id == activePet.id
-                    let isRecording = tracking.state != .idle && tracking.petID == pet.id
-                    Button {
-                        store.selectPet(id: pet.id)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(pet.species.emoji) \(pet.name)")
-                                .appFont(.caption.weight(.semibold))
-                            if isRecording {
-                                Circle()
-                                    .fill(Self.coralRed)
-                                    .frame(width: 6, height: 6)
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(
-                            isSelected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.16) : AppTheme.cardBackground,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(isSelected ? Self.cobaltBlue : Color.clear, lineWidth: 1.2)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.vertical, 1)
-        }
-    }
 
     private var dateSwitcherBar: some View {
         HStack(spacing: 6) {

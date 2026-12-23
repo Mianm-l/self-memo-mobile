@@ -577,7 +577,16 @@ struct FeedingSummaryView: View {
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        petSwitcherStrip(activePet: pet)
+                        GlobalPetSwitcherStrip(
+                            store: store,
+                            tint: Self.cobaltBlue,
+                            badgeText: { pet in
+                                let currentPeriod = FeedingSummaryCalculator.period(for: anchorDate, granularity: granularity)
+                                let periodEntries = store.entries(for: pet.id, from: currentPeriod.start, to: currentPeriod.end)
+                                let periodGrams = periodEntries.reduce(0.0) { $0 + $1.grams }
+                                return "\(PetFeedingStore.formatGrams(periodGrams))g"
+                            }
+                        )
                         granularityPicker
                         periodSwitcherBar(period: report.period)
                         intakeOverviewCard(pet: pet, report: report)
@@ -658,41 +667,6 @@ struct FeedingSummaryView: View {
     }
 
     // MARK: - Top Controls
-
-    private func petSwitcherStrip(activePet: PetProfile) -> some View {
-        let currentPeriod = FeedingSummaryCalculator.period(for: anchorDate, granularity: granularity)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(store.pets) { pet in
-                    let isSelected = pet.id == activePet.id
-                    let periodEntries = store.entries(for: pet.id, from: currentPeriod.start, to: currentPeriod.end)
-                    let periodGrams = periodEntries.reduce(0.0) { $0 + $1.grams }
-
-                    Button {
-                        store.selectPet(id: pet.id)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(pet.species.emoji) \(pet.name)")
-                                .appFont(.caption.weight(.semibold))
-                            Text("\(PetFeedingStore.formatGrams(periodGrams))g")
-                                .appFont(.caption.monospacedDigit())
-                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(
-                            isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(isSelected ? Self.cobaltBlue : Color.clear, lineWidth: 1.2)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
 
     private var granularityPicker: some View {
         Picker("汇总维度", selection: $granularity) {
