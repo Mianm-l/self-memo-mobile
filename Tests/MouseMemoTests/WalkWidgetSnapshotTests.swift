@@ -29,8 +29,8 @@ final class WalkWidgetSnapshotTests: XCTestCase {
             dayKey: PetFeedingStore.dayKey(for: start),
             endedAt: ended ? start.addingTimeInterval(durationSeconds) : nil,
             distanceM: distanceM,
-            source: .tracked,
-            speedHistogram: histogram
+            speedHistogram: histogram,
+            source: .tracked
         )
     }
 
@@ -136,8 +136,8 @@ final class WalkWidgetSnapshotTests: XCTestCase {
             dayKey: PetFeedingStore.dayKey(for: start),
             endedAt: start.addingTimeInterval(300),
             distanceM: 800,
-            manualDistanceM: 1500,
-            source: .manual
+            source: .manual,
+            manualDistanceM: 1500
         )
         let snapshot = WalkWidgetSnapshotBuilder.make(petID: petID, now: date(), sessions: [s], restDayMarks: [])
         XCTAssertEqual(snapshot.todayDistanceM, 1500, accuracy: 0.001)
