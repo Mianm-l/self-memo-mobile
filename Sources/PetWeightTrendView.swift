@@ -313,8 +313,7 @@ struct PetWeightTrendView: View {
                 Button("更新目标") {
                     store.updateDailyTarget(petID: pet.id, kcal: suggestedKcal)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -679,8 +678,7 @@ struct PetWeightTrendView: View {
                         .appFont(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
             }
         }
         .padding(14)
@@ -767,8 +765,7 @@ struct PetWeightTrendView: View {
                     .appFont(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
+            .buttonStyle(AppPrimaryPillButtonStyle())
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))

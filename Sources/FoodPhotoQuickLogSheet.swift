@@ -396,8 +396,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 Label("重拍", systemImage: "camera.fill")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                             .disabled(isRecognizing)
 
                             Button {
@@ -406,8 +405,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 Label("换图", systemImage: "photo.on.rectangle")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                             .disabled(isRecognizing)
                         }
 
@@ -421,9 +419,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 isKeyboardActive = false
                                 Task { await runRecognition(on: image, preferOnline: true) }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .appFont(.caption.weight(.semibold))
+                            .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                             .disabled(isRecognizing)
                         }
                     }
@@ -435,22 +431,18 @@ struct FoodPhotoQuickLogSheet: View {
                             launchCamera()
                         } label: {
                             Label("拍照识食", systemImage: "camera.fill")
-                                .appFont(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AppPrimaryPillButtonStyle())
                         .disabled(isRecognizing)
 
                         Button {
                             showingPhotoPicker = true
                         } label: {
                             Label("相册选图", systemImage: "photo.on.rectangle")
-                                .appFont(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(AppSecondaryPillButtonStyle())
                         .disabled(isRecognizing)
                     }
 
@@ -984,8 +976,7 @@ struct FoodPhotoQuickLogSheet: View {
                     .appFont(.subheadline.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(AppPrimaryPillButtonStyle())
             .disabled(!canSubmit)
 
             if !canSubmit && !isRecognizing && !draftItems.isEmpty {

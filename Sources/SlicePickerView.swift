@@ -112,7 +112,7 @@ struct SlicePickerView: View {
             )
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(AppPrimaryPillButtonStyle())
         .background(
             GeometryReader { geo in
                 Color.clear
@@ -562,7 +562,7 @@ struct SlicePickerView: View {
                         .minimumScaleFactor(0.82)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppPrimaryPillButtonStyle())
                 .disabled(isBatchGenerating)
 
                 Button {
@@ -577,7 +577,7 @@ struct SlicePickerView: View {
                             .minimumScaleFactor(0.85)
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
                 .disabled(isBatchGenerating)
             }
 
@@ -615,9 +615,7 @@ struct SlicePickerView: View {
                     Button("归零") {
                         nudgePt = .zero
                     }
-                    .appFont(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                     .disabled(nudgePt == .zero)
                 }
 
@@ -644,9 +642,8 @@ struct SlicePickerView: View {
         } label: {
             Image(systemName: systemImage)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(AppSecondaryPillButtonStyle())
     }
 
     // MARK: - 已保存的切片管理

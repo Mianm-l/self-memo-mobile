@@ -2132,8 +2132,7 @@ struct FeedingReportExportSheet: View {
                                 Button(preset.label) {
                                     applyQuickPreset(preset)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(AppTintedCapsuleButtonStyle())
                             }
                         }
                         .padding(.vertical, 2)

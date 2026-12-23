@@ -261,11 +261,9 @@ struct WalkEntrySheet: View {
             save(applyToGroup: nil)
         } label: {
             Text("保存")
-                .appFont(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(AppPrimaryPillButtonStyle())
         .disabled(!isValid)
     }
 

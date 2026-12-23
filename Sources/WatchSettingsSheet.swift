@@ -88,8 +88,7 @@ struct WatchSettingsSheet: View {
                                 Button("恢复") {
                                     importer.restoreIgnored(workout)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                             }
                         }
                     }
