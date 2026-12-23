@@ -117,7 +117,7 @@ struct VoiceExportSheet: View {
                 .foregroundStyle(.secondary)
         } else {
             Text(previewText)
-                .appFont(.system(.caption, design: .monospaced))
+                .appFont(.caption.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
