@@ -4,36 +4,6 @@ import UIKit
 /// 保留向后兼容常量（原 84pt 自绘浮栏避让，现由原生 TabView 自动提供系统安全区，仅留轻度呼吸间距）。
 let appTabBarBottomClearance: CGFloat = AppTheme.tabBarClearance
 
-private enum AppTab: String, CaseIterable, Identifiable {
-    case today
-    case feeding
-    case walk
-    case medical
-    case voiceMemo
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .today: return "待办"
-        case .feeding: return "进食"
-        case .walk: return "遛狗"
-        case .medical: return "病史"
-        case .voiceMemo: return "语音"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .today: return "checklist"
-        case .feeding: return "pawprint.fill"
-        case .walk: return "figure.walk"
-        case .medical: return "cross.case.fill"
-        case .voiceMemo: return "mic.fill"
-        }
-    }
-}
-
 @main
 struct MouseMemoApp: App {
     @Environment(\.scenePhase) private var scenePhase
@@ -43,7 +13,7 @@ struct MouseMemoApp: App {
     @StateObject private var medicalStore = PetMedicalStore()
     @StateObject private var voiceMemoStore = VoiceMemoStore()
     @StateObject private var fontStore = FontSizeStore.shared
-    @State private var selectedTab: AppTab = .today
+    @StateObject private var router = AppRouter()
     @State private var showingSettings = false
 
     init() {
@@ -65,7 +35,7 @@ struct MouseMemoApp: App {
 
             // 方案 A：5 个高频核心页签使用系统原生 TabView（iOS 26+ 自动呈高透 Liquid Glass 悬浮胶囊），
             // 「设置」收敛至各页签顶栏右上角 ⚙️ 按钮唤起
-            TabView(selection: $selectedTab) {
+            TabView(selection: $router.selectedTab) {
                 TodayView(
                     feedingStore: feedingStore,
                     medicalStore: medicalStore,
@@ -106,6 +76,7 @@ struct MouseMemoApp: App {
                     .tag(AppTab.voiceMemo)
             }
             .tint(AppTheme.brand)
+            .environmentObject(router)
             .environment(\.appFontScale, fontStore.scale)
             .environment(\.openAppSettings, { showingSettings = true })
             .environment(\.hasSettingsAlert, hasSettingsNotice)
@@ -140,16 +111,22 @@ struct MouseMemoApp: App {
         showingSettings = false
         if url.isFileURL {
             if medicalStore.stageIncomingPDF(from: url) {
-                selectedTab = .medical
+                router.selectedTab = .medical
             } else if voiceMemoStore.stageIncomingAudio(from: url) {
-                selectedTab = .voiceMemo
+                router.selectedTab = .voiceMemo
             }
             return
         }
 
         guard url.scheme == TransparentBackgroundStore.urlScheme else { return }
         if url.host == "walk" {
-            selectedTab = .walk
+            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let petIDText = components.queryItems?.first(where: { $0.name == "pet" })?.value,
+               let petUUID = UUID(uuidString: petIDText),
+               feedingStore.pets.contains(where: { $0.id == petUUID }) {
+                feedingStore.selectPet(id: petUUID)
+            }
+            router.selectedTab = .walk
         } else if url.host == "feeding" {
             feedingStore.reloadFromDiskIfNewer()
             feedingStore.selectToday()
@@ -159,9 +136,9 @@ struct MouseMemoApp: App {
                feedingStore.pets.contains(where: { $0.id == petUUID }) {
                 feedingStore.selectPet(id: petUUID)
             }
-            selectedTab = .feeding
+            router.selectedTab = .feeding
         } else if url.host == "voicememo" {
-            selectedTab = .voiceMemo
+            router.selectedTab = .voiceMemo
         }
     }
 }

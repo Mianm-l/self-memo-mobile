@@ -18,6 +18,7 @@ private struct QuickCreateTarget: Identifiable {
 struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var router: AppRouter
 
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
@@ -35,6 +36,7 @@ struct TodayView: View {
     @State private var liveActivityError: String?
     @State private var quickCreateTarget: QuickCreateTarget? = nil
     @State private var toggleGeneration: Int = 0
+    @State private var showingGlobalSearch = false
 
     private var viewMode: TodayViewMode {
         TodayViewMode(rawValue: viewModeRaw) ?? .grouped
@@ -89,6 +91,15 @@ struct TodayView: View {
                 ) {
                     await reload()
                 }
+            }
+            .sheet(isPresented: $showingGlobalSearch) {
+                GlobalSearchView(
+                    feedingStore: feedingStore,
+                    medicalStore: medicalStore,
+                    voiceMemoStore: voiceMemoStore,
+                    reminders: groups.flatMap { $0.pending + $0.completed }
+                )
+                .environmentObject(router)
             }
             .task { await reload() }
             .refreshable { await reload() }
@@ -269,6 +280,16 @@ struct TodayView: View {
             statusText: info.text,
             statusColor: info.color
         ) {
+            Button {
+                showingGlobalSearch = true
+            } label: {
+                AppHeaderIcon(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("全局搜索与时间线")
+
+            AppHeaderToolDivider()
+
             if status == .fullAccess || status == .writeOnly {
                 Button {
                     quickCreateTarget = QuickCreateTarget(initialListID: selectedListID)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 语音纪要导出面板：选格式、勾选项、实时预览并分享文件
 struct VoiceExportSheet: View {
@@ -75,8 +76,7 @@ struct VoiceExportSheet: View {
                             .foregroundStyle(.secondary)
                     } else {
                         Text(previewText)
-                            .appFont(.caption)
-                            .monospaced()
+                            .appFont(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

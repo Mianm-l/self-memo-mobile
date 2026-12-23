@@ -1103,6 +1103,8 @@ final class PetFeedingStore: ObservableObject {
         let foods: [FoodItem]
         let logs: [FeedingLogEntry]
         let selectedPetID: UUID?
+        let walkSessions: [WalkSession]
+        let restDayMarks: [RestDayMark]
     }
 
     static func loadWidgetSnapshot() -> WidgetSnapshot? {
@@ -1116,7 +1118,9 @@ final class PetFeedingStore: ObservableObject {
             pets: payload.pets,
             foods: payload.foods,
             logs: payload.logs,
-            selectedPetID: payload.selectedPetID
+            selectedPetID: payload.selectedPetID,
+            walkSessions: payload.walkSessions ?? [],
+            restDayMarks: payload.restDayMarks ?? []
         )
     }
 
@@ -1159,6 +1163,7 @@ final class PetFeedingStore: ObservableObject {
         }
         try? encoded.write(to: url, options: .atomic)
         WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
+        WidgetCenter.shared.reloadTimelines(ofKind: "WalkWidget")
         return true
     }
 
@@ -1680,6 +1685,7 @@ final class PetFeedingStore: ObservableObject {
         self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         if reloadWidget {
             WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
+            WidgetCenter.shared.reloadTimelines(ofKind: "WalkWidget")
         }
     }
 }

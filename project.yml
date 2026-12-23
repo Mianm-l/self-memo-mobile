@@ -151,6 +151,7 @@ targets:
       - path: Sources/PetWeightModels.swift
       - path: Sources/WalkActivityModels.swift
       - path: Sources/WalkIntensityProfile.swift
+      - path: Sources/WalkWidgetSnapshot.swift
       - path: Sources/WalkActivityAttributes.swift
       - path: Sources/DataFileRecovery.swift
     info:
