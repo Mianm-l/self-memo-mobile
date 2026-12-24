@@ -199,7 +199,7 @@ struct FoodLibraryView: View {
                     selectedCategory = nil
                     searchText = ""
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             Button("拍照识别包装") {
@@ -209,7 +209,7 @@ struct FoodLibraryView: View {
                     autoScan: .camera
                 )
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppPrimaryPillButtonStyle())
 
             Button("手动新建项目") {
                 editorTarget = .create(
@@ -218,7 +218,7 @@ struct FoodLibraryView: View {
                     autoScan: nil
                 )
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(AppSecondaryPillButtonStyle())
         }
         .padding(.top, 24)
     }
@@ -321,15 +321,13 @@ struct FoodLibraryView: View {
                     Button("删除", role: .destructive) {
                         pendingDeleteFood = item
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.danger, compact: true))
 
                     Button("编辑") {
                         editorTarget = .edit(item)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                 }
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
             }
         }
         .padding(14)
@@ -537,7 +535,7 @@ struct FoodEditorSheet: View {
                     Label("拍照识别成分", systemImage: "camera.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppPrimaryPillButtonStyle())
                 .disabled(isRecognizingOCR)
 
                 Button {
@@ -546,11 +544,9 @@ struct FoodEditorSheet: View {
                     Label("相册识图", systemImage: "photo.on.rectangle")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
                 .disabled(isRecognizingOCR)
             }
-            .appFont(.subheadline.weight(.semibold))
-            .controlSize(.regular)
 
             if isRecognizingOCR {
                 HStack(spacing: 10) {

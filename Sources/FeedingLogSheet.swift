@@ -605,10 +605,7 @@ struct FeedingLogSheet: View {
                         autoStart: .camera
                     )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.success)
-                .controlSize(.small)
-                .appFont(.caption.weight(.semibold))
+                .buttonStyle(AppPrimaryPillButtonStyle(tint: AppTheme.success, compact: true))
 
                 Button("选图") {
                     isKeyboardActive = false
@@ -618,9 +615,7 @@ struct FeedingLogSheet: View {
                         autoStart: .photoLibrary
                     )
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .appFont(.caption.weight(.semibold))
+                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
             }
             .padding(12)
             .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
@@ -826,20 +821,22 @@ struct FeedingLogSheet: View {
     private var actionButtons: some View {
         if let entry = editingEntry {
             HStack(spacing: 12) {
-                Button("删除记录", role: .destructive) {
+                Button(role: .destructive) {
                     store.deleteLogEntry(id: entry.id)
                     dismiss()
+                } label: {
+                    Text("删除记录")
+                        .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.danger))
 
-                Button("保存修改") {
+                Button {
                     commitAction()
+                } label: {
+                    Text("保存修改")
+                        .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(AppPrimaryPillButtonStyle())
                 .disabled(!canSubmit)
             }
         } else {
@@ -852,8 +849,7 @@ struct FeedingLogSheet: View {
                     .appFont(.subheadline.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(AppPrimaryPillButtonStyle())
             .disabled(!canSubmit)
         }
     }
@@ -1164,21 +1160,21 @@ struct FoodPickerFloatingSheet: View {
                 Button("查看全部分类") {
                     selectedCategory = nil
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             if filter == .recommended && pet != nil {
                 Button("查看全部宠物适用") {
                     filter = .all
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             Button(selectedCategory != nil ? "新建此分类项目" : "拍照识别包装") {
                 dismiss()
                 onCreateNew(selectedCategory == nil ? .camera : nil, selectedCategory)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppPrimaryPillButtonStyle())
         }
         .padding(.top, 24)
     }

@@ -210,8 +210,7 @@ struct MedicalReportDetailView: View {
                             Text(alreadyAdded ? "已关注" : "+ 关注")
                                 .appFont(.caption2.weight(.semibold))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .buttonStyle(AppTintedCapsuleButtonStyle())
                         .disabled(alreadyAdded)
                     }
                 }
@@ -1017,8 +1016,7 @@ struct MedicalVisitEditorSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.brand)
+                .buttonStyle(AppPrimaryPillButtonStyle())
                 .disabled(remainingSymptomPhotoSlots == 0 || isLoadingSymptomPhotos)
 
                 Button {
@@ -1032,11 +1030,10 @@ struct MedicalVisitEditorSheet: View {
                     .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
                 .disabled(remainingSymptomPhotoSlots == 0 || isLoadingSymptomPhotos)
             }
             .appFont(.caption.weight(.semibold))
-            .controlSize(.small)
 
             if isLoadingSymptomPhotos {
                 HStack(spacing: 8) {
@@ -1147,8 +1144,7 @@ struct MedicalVisitEditorSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.brand)
+                .buttonStyle(AppPrimaryPillButtonStyle())
                 .disabled(isScanningPreventiveBox)
 
                 Button {
@@ -1162,11 +1158,10 @@ struct MedicalVisitEditorSheet: View {
                     .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
                 .disabled(isScanningPreventiveBox)
             }
             .appFont(.caption.weight(.semibold))
-            .controlSize(.small)
 
             if isScanningPreventiveBox {
                 HStack(spacing: 8) {
@@ -1272,8 +1267,7 @@ struct MedicalVisitEditorSheet: View {
                             dueDate: preventiveNextDue
                         )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                 }
             }
         } header: {
@@ -1378,8 +1372,7 @@ struct MedicalVisitEditorSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.brand)
+                .buttonStyle(AppPrimaryPillButtonStyle())
 
                 Button {
                     medicationSheetTarget = .create(autoScan: nil)
@@ -1392,10 +1385,9 @@ struct MedicalVisitEditorSheet: View {
                     .foregroundStyle(AppTheme.brand)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
             .appFont(.caption.weight(.semibold))
-            .controlSize(.small)
         } header: {
             Text("用药记录（点击条目可修改品牌与计量）")
         }
@@ -1443,8 +1435,7 @@ struct MedicalVisitEditorSheet: View {
                             dueDate: followUpDate
                         )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                 }
             }
         } header: {
@@ -1454,9 +1445,7 @@ struct MedicalVisitEditorSheet: View {
 
     private func quickOffsetButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
-            .appFont(.caption.weight(.medium))
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
+            .buttonStyle(AppTintedCapsuleButtonStyle())
     }
 
     private func launchSymptomCamera() {
@@ -1862,8 +1851,7 @@ struct MedicationEntryEditorSheet: View {
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(AppTheme.brand)
+                        .buttonStyle(AppPrimaryPillButtonStyle())
                         .disabled(isRecognizing)
 
                         Button {
@@ -1877,11 +1865,10 @@ struct MedicationEntryEditorSheet: View {
                             .foregroundStyle(AppTheme.brand)
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(AppSecondaryPillButtonStyle())
                         .disabled(isRecognizing)
                     }
                     .appFont(.caption.weight(.semibold))
-                    .controlSize(.small)
 
                     if isRecognizing {
                         HStack(spacing: 8) {
@@ -1958,9 +1945,7 @@ struct MedicationEntryEditorSheet: View {
                                 Button(preset) {
                                     frequency = preset
                                 }
-                                .appFont(.caption2.weight(.medium))
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
+                                .buttonStyle(AppTintedCapsuleButtonStyle())
                             }
                         }
                     }

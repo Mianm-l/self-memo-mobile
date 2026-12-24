@@ -170,6 +170,7 @@ struct AppBadge: View {
 struct AppPrimaryPillButtonStyle: ButtonStyle {
     var tint: Color = AppTheme.brand
     var compact: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -193,6 +194,7 @@ struct AppPrimaryPillButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .contentShape(Capsule())
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
@@ -200,6 +202,7 @@ struct AppPrimaryPillButtonStyle: ButtonStyle {
 struct AppSecondaryPillButtonStyle: ButtonStyle {
     var tint: Color = AppTheme.brand
     var compact: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -217,12 +220,14 @@ struct AppSecondaryPillButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .contentShape(Capsule())
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
 /// 胶囊幽灵按钮（第 3 层级）：中性内嵌填充底
 struct AppGhostPillButtonStyle: ButtonStyle {
     var compact: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -237,12 +242,14 @@ struct AppGhostPillButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .contentShape(Capsule())
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
 /// 紧凑胶囊次按钮：浅底 + 语义色文字，适合行内/卡片头部操作
 struct AppTintedCapsuleButtonStyle: ButtonStyle {
     var tint: Color = AppTheme.brand
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -252,6 +259,7 @@ struct AppTintedCapsuleButtonStyle: ButtonStyle {
             .padding(.vertical, 5)
             .background(AppTheme.soft(tint, opacity: configuration.isPressed ? 0.24 : 0.13), in: Capsule())
             .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 

@@ -304,8 +304,7 @@ struct PetWeightEntrySheet: View {
                     weightText = WeightFormat.kg(diff)
                     focusedField = nil
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             } else {
                 Text("kg")
                     .appFont(.caption)

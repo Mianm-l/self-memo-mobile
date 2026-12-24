@@ -592,8 +592,7 @@ struct ReportScannerSheet: View {
                     Button("按报告信息创建宠物\(detectedPetName.isEmpty ? "" : "「\(detectedPetName)」")") {
                         createPetFromDetectedInfo()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                 }
             } else {
                 Picker("目标宠物", selection: $selectedPetID) {

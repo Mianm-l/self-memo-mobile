@@ -369,9 +369,7 @@ struct FeedingSuggestionSheet: View {
                     )
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             }
         }
         .padding(14)
@@ -505,9 +503,7 @@ struct FeedingSuggestionSheet: View {
                     dismiss()
                     onCustomizeSingle(food, grams, targetSlot)
                 }
-                .buttonStyle(.bordered)
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
+                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
 
                 Button("记入\(mealSlot.label)") {
                     store.addLogEntry(
@@ -520,9 +516,7 @@ struct FeedingSuggestionSheet: View {
                     )
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             }
         }
         .padding(14)
@@ -557,20 +551,20 @@ struct FeedingSuggestionSheet: View {
                 Button("查看全部分类") {
                     selectedCategory = nil
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             if advice.incompatibleSpeciesCount > 0 && !includeAllSpecies {
                 Button("显示全部物种项目") {
                     includeAllSpecies = true
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             NavigationLink("去设定进食项目") {
                 FoodLibraryView(store: store)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppPrimaryPillButtonStyle())
         }
         .padding(.top, 20)
     }

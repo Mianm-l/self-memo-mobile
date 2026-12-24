@@ -272,8 +272,7 @@ struct FeedingRecalcSheet: View {
                     store.restoreLogEntries(outcome.originals)
                     lastOutcome = nil
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
             }
         } header: {
             Text("重算结果")

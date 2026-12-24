@@ -32,7 +32,7 @@ struct PetManagerSheet: View {
                         Button("添加宠物") {
                             editorTarget = .create
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AppPrimaryPillButtonStyle())
                     }
                 } else {
                     Section {
@@ -129,9 +129,7 @@ struct PetManagerSheet: View {
             Button("编辑") {
                 editorTarget = .edit(pet)
             }
-            .appFont(.caption.weight(.semibold))
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
         }
         .padding(.vertical, 2)
     }
@@ -258,8 +256,7 @@ struct PetEditorSheet: View {
                             Button("记体重") {
                                 weightLogTarget = .create(petID: pet.id)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                         }
                     } else {
                         HStack {
@@ -296,8 +293,7 @@ struct PetEditorSheet: View {
                             targetKcalText = String(Int(estimatedMER.rounded()))
                             focusedField = nil
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                     }
                 } header: {
                     Text("\(species.emoji) \(species.shortLabel)用 RER / MER 热量估算助手")

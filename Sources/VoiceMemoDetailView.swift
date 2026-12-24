@@ -1843,8 +1843,7 @@ private struct VoiceSpeakerEditorSheet: View {
                                 Button(label) {
                                     nameText = label
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(AppTintedCapsuleButtonStyle())
                             }
                         }
                         .padding(.vertical, 2)

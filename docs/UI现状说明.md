@@ -333,7 +333,7 @@ Form 三段，导航栏「取消 / 保存」，medium / large 高度 + 拖拽指
 
 ## 9. 建议补截的真机截图清单
 
-按顺序每个页签截 2–3 张（浅色 + 深色各一套更佳）：
+按顺序每个页签截 2–3 张（浅色 + 深色各一套更佳）。逐张状态、文件名与验收点见 [`docs/真机截图清单.md`](真机截图清单.md)（当前 86 张待真机执行）：
 
 1. 今日待办：有数据（分组模式）、清单模式、空态、新建弹窗
 2. 宠物进食：有数据（含缺口建议）、体重卡空/有读数、进食汇总（按日/按周）、记一笔弹窗、拍照识食
@@ -350,6 +350,6 @@ Form 三段，导航栏「取消 / 保存」，medium / large 高度 + 拖拽指
 - **UI 2.0 已统一**：`Sources/AppTheme.swift` 落地 Design Token 2.0（自适应语义色、矿石白/曜石表面、20/14 圆角、三层级胶囊按钮）；`Sources/AppChrome.swift` 提供全站统一紧凑玻璃页头 `AppPageHeader` 与 `AppSearchBar`；5 个页签全部改用统一页头（26pt 标题 + 状态胶囊 + 玻璃工具胶囊 + ⚙️ 设置），底部为系统原生 `TabView`（2 字短标签），设置改为顶栏 ⚙️ 弹窗。
 - **全局字体缩放**：全部文字经 `AppFont` / `.appFont()` 渲染，设置页「通用与小组件 → 字体大小」可调 12–24pt（标准 17pt，滑块 + 自定义输入），根视图注入缩放倍率。
 - **颜色语义已拆分**：钴蓝只作主强调/选中态，未达标改中性灰，琥珀=警示/待确认，冷灰 `deviceBadge`=手表/手机/补录来源徽标，薄荷绿=达标/完成/正向，珊瑚红=删除/停止/高强，医疗紫=用药/病史，户外青=遛狗低速。
-- **按钮风格收敛**：主/次/幽灵三层级胶囊按钮 `AppPrimaryPillButtonStyle` / `AppSecondaryPillButtonStyle` / `AppGhostPillButtonStyle` 统一；部分历史页面仍残留旧样式，后续可按需替换。
+- **按钮风格收敛**：主/次/幽灵三层级胶囊按钮 `AppPrimaryPillButtonStyle` / `AppSecondaryPillButtonStyle` / `AppGhostPillButtonStyle` 统一，禁用态 45% 透明度；历史页面残留的 `.buttonStyle(.bordered / .borderedProminent)` 已全部迁移到胶囊样式（行内小胶囊走 `AppTintedCapsuleButtonStyle`，删除类动作走 `tint: AppTheme.danger`），仅保留少量 Form 内文本链接型 `.borderless`。
 - **多页含口径说明小字**：统计/能量结余/体重等卡片底部常带 1–2 行灰色免责或口径说明，属于信息块的一部分。
 - **深色模式**：语义色与表面层级均有深色专属取值（曜石画布 / 浮层 / 内嵌）；透明背景小组件单独走壁纸切片流程。

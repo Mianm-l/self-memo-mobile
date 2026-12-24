@@ -36,7 +36,7 @@
 - `.appCard(padding:heroWash:)`：大卡片容器（20pt 连续圆角 + 16pt 内边距 + 卡片底色 + 0.5pt 细描边 + 微投影；`heroWash` 在顶部叠一层 6.5% 语义色光晕，用于各页 Hero 卡）。
 - `.appInnerCard(padding:fill:)`：内嵌块容器（14pt 连续圆角 + 12pt 内边距）。
 - `AppBadge(text:color:font:)`：胶囊徽标（语义色 14% 底 + 语义色文字）。
-- 三层级胶囊按钮（全站唯一标准）：`AppPrimaryPillButtonStyle(tint:compact:)` 实心渐变主按钮（白字 + 同色柔影）/ `AppSecondaryPillButtonStyle(tint:compact:)` 语义色浅底次按钮（12% 底 + 24% 描边）/ `AppGhostPillButtonStyle(compact:)` 灰底幽灵按钮；`AppTintedCapsuleButtonStyle(tint:)` 保留给行内小胶囊。
+- 三层级胶囊按钮（全站唯一标准）：`AppPrimaryPillButtonStyle(tint:compact:)` 实心渐变主按钮（白字 + 同色柔影）/ `AppSecondaryPillButtonStyle(tint:compact:)` 语义色浅底次按钮（12% 底 + 24% 描边）/ `AppGhostPillButtonStyle(compact:)` 灰底幽灵按钮；`AppTintedCapsuleButtonStyle(tint:)` 保留给行内小胶囊。禁用态统一 45% 透明度（`@Environment(\.isEnabled)`）；`compact: true` 对应原 `.controlSize(.small)` 的 32pt 行内按钮。历史页面的系统 `.buttonStyle(.bordered / .borderedProminent)` 已全部迁移，不再新增。
 - `AppPageHeader`（`Sources/AppChrome.swift`）：全站统一紧凑玻璃页头 = 26pt 粗体标题 + 可选状态胶囊 `AppHeaderStatusPill` + 右侧玻璃工具胶囊（`AppHeaderIcon` 页内工具 + `AppHeaderToolDivider` + ⚙️ 设置按钮，`appGlassCapsule()` 在 iOS 26+ 用 `.glassEffect`，旧系统降级 `.ultraThinMaterial`）。⚙️ 通过环境值 `\.openAppSettings` 唤起设置 sheet，`\.hasSettingsAlert` 控制红点。
 - `AppSearchBar(text:placeholder:)`：36pt 胶囊搜索框（病史 & 语音备忘共用）。
 - 文字统一用 `.appFont(...)`（`Sources/AppFont.swift`），按根视图注入的 `\.appFontScale`（`FontSizeStore.scale`，默认 1.0）缩放。
