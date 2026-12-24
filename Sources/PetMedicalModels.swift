@@ -1562,6 +1562,7 @@ enum LabIndicatorCatalog {
         var bestCode = ""
         for m in matches {
             let segName = nsWorking.substring(with: m.range(at: 1))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: #"^\d{1,2}(?:-\d{1,2})?\s*[\.\、]\s*"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let segCode = nsWorking.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)

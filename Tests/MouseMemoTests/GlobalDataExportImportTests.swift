@@ -28,7 +28,7 @@ final class GlobalDataExportImportTests: XCTestCase {
         let data = GlobalCSV.sheet([["a", "b,c"], ["d\"e", "f"]])
         let bytes = [UInt8](data.prefix(3))
         XCTAssertEqual(bytes, [0xEF, 0xBB, 0xBF])
-        XCTAssertEqual(csvText(data), "\u{FEFF}a,\"b,c\"\r\nd\"\"e,f\r\n")
+        XCTAssertEqual(csvText(data), "\u{FEFF}a,\"b,c\"\r\n\"d\"\"e\",f\r\n")
     }
 
     func testSafeFileName() {
