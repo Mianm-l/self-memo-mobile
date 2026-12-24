@@ -115,7 +115,11 @@ enum WalkEnergyWeeklyPDFExporter {
             }
             y = drawKeyValueRow("实际体重变化", actualText, y: y)
             if let maintenance = report.maintenanceIntakeKcal {
-                y = drawKeyValueRow("维持摄入估计", "约 \(Int(maintenance.rounded())) kcal", y: y)
+                y = drawKeyValueRow(
+                    "维持摄入估计",
+                    "约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，\(report.isCalibrated ? "已校准" : "未校准")）",
+                    y: y
+                )
             }
             y = drawKeyValueRow("遛狗系数", report.isCalibrated
                 ? String(format: "%.2f（已校准）", report.walkCoefficient)
@@ -178,7 +182,7 @@ enum WalkEnergyWeeklyPDFExporter {
             }
 
             // 免责说明
-            let note = "这是估算，误差可能在 10% 以上，只看趋势不看单日。摄入或遛狗未知的日子不参与校准。"
+            let note = "这是估算，误差可能在 10% 以上，只看趋势不看单日。摄入未记录的日子不参与校准。"
             _ = drawText(note, x: marginX, y: pageHeight - bottomMargin + 6, width: contentWidth,
                          font: .systemFont(ofSize: 8, weight: .regular), color: secondaryColor)
         }

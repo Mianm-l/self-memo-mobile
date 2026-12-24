@@ -19,9 +19,12 @@ enum WalkEnergyBalance {
     static let calibratedCStdCap = 0.15
     /// 摄入里热量未知的克重不超过这个比例，这一天的摄入才算已知
     static let unknownKcalGramShare = 0.20
-    /// 噪声：max(40 kcal, 12% × 平均摄入)
+    /// 噪声：max(40 kcal, 12% × 平均摄入, 称重噪声)
     static let noiseFloorKcal = 40.0
     static let noiseIntakeShare = 0.12
+    /// 单次称重误差（kg）：家用秤 + 进食排便时机。校准的 y 里有 7500×ΔW/7，
+    /// 0.05 kg 就相当于每天 53 kcal，不写进噪声里回归会被噪声带着跑
+    static let weightNoiseKg = 0.05
     /// 残差超过 2.5σ 的日子剔除后重算一次
     static let outlierSigmaMultiple = 2.5
     /// 图上画今天之前 14 天，校准用最近 56 天
@@ -76,7 +79,7 @@ struct WalkEnergyDay: Identifiable, Equatable {
     var spendKcal: Double
     /// 结余 = 摄入 − 支出；摄入未知时为 nil
     var balanceKcal: Double?
-    /// 摄入、遛狗都已知（能量有效日）
+    /// 摄入已知（能量有效日）。遛狗不是每天都发生，没记录的日子按 0 km 计，不影响有效性
     var isValid: Bool
 
     var id: String { dayKey }
@@ -98,6 +101,8 @@ struct WalkEnergyAnalysis: Equatable {
     var directionsAgree: Bool?
     /// 维持摄入估计：RER_当前 × (f + k)
     var maintenanceIntakeKcal: Double?
+    /// 维持摄入相对 RER 的倍数（f + k）。界面上要显示出来，避免把默认系数当成实测消耗
+    var maintenanceFactor: Double
     /// 遛狗系数 c（校准后；数据不足时是先验 1.1）
     var walkCoefficient: Double
     /// c 的后验标准差
@@ -188,8 +193,11 @@ enum WalkEnergyBalanceAnalyzer {
             let weight = dayWeight(day)
             let rer = 70.0 * pow(weight, 0.75)
             currentRER = rer
-            let spend = rer * (maintenanceFactor + k) + c * weight * ((walkKm ?? baselineDistanceKm) - baselineDistanceKm)
-            let isValid = intake != nil && walkKm != nil
+            // 遛狗不是每天都发生：没有记录的日子按 0 km 计入，不整日作废。
+            // 整日作废会让校准样本少掉一大半（一周只遛 5 天 → 校准永远凑不够 14 天）
+            let walkKmForEnergy = (distanceByDay[key] ?? 0) / 1000
+            let spend = rer * (maintenanceFactor + k) + c * weight * (walkKmForEnergy - baselineDistanceKm)
+            let isValid = intake != nil
             days.append(WalkEnergyDay(
                 dayKey: key,
                 date: day,
@@ -239,6 +247,7 @@ enum WalkEnergyBalanceAnalyzer {
             actualWeightChangeKg: actualChange,
             directionsAgree: agree,
             maintenanceIntakeKcal: currentRER > 0 ? currentRER * (maintenanceFactor + k) : nil,
+            maintenanceFactor: maintenanceFactor + k,
             walkCoefficient: c,
             walkCoefficientStd: calibration.cStd,
             isCalibrated: calibration.isCalibrated,
@@ -282,16 +291,24 @@ enum WalkEnergyBalanceAnalyzer {
             let totalGrams = logs.reduce(0) { $0 + $1.grams }
             guard totalGrams <= 0 || unknownGrams / totalGrams <= WalkEnergyBalance.unknownKcalGramShare else { continue }
             let intake = logs.reduce(0) { $0 + $1.kcal }
-            guard let meters = distanceByDay[key] else { continue }
+            // 没遛狗的日子按 0 km 计入，不跳过
+            let meters = distanceByDay[key] ?? 0
 
-            // 有效体重：两个时点都得有读数（档案体重不算，餐后波动比信号大）
+            // 有效体重：当天之前至少有一次称重就算这天可用；
+            // 7 天前没有读数时按「体重没变」处理（dW = 0），不把整天丢掉
             let endOfToday = min(day.addingTimeInterval(24 * 3600), now)
             guard let weightAtDay = PetWeightAnalyzer.effectiveWeight(entries: weightEntries, factors: weightFactors, asOf: endOfToday),
                   weightAtDay.usesProfileFallback == false else { continue }
-            guard let weekBefore = calendar.date(byAdding: .day, value: -7, to: endOfToday),
-                  let weightWeekBefore = PetWeightAnalyzer.effectiveWeight(entries: weightEntries, factors: weightFactors, asOf: weekBefore),
-                  weightWeekBefore.usesProfileFallback == false else { continue }
-            let deltaPerDay = (weightAtDay.value - weightWeekBefore.value) / 7
+            let weekBefore = calendar.date(byAdding: .day, value: -7, to: endOfToday)
+            let weightWeekBefore = weekBefore.flatMap {
+                PetWeightAnalyzer.effectiveWeight(entries: weightEntries, factors: weightFactors, asOf: $0)
+            }
+            let deltaPerDay: Double
+            if let before = weightWeekBefore, before.usesProfileFallback == false {
+                deltaPerDay = (weightAtDay.value - before.value) / 7
+            } else {
+                deltaPerDay = 0
+            }
 
             let weight = weightAtDay.value
             let rer = 70.0 * pow(weight, 0.75)
@@ -305,7 +322,12 @@ enum WalkEnergyBalanceAnalyzer {
         }
 
         let meanIntake = intakeSum / Double(rows.count)
-        let sigma = max(WalkEnergyBalance.noiseFloorKcal, meanIntake * WalkEnergyBalance.noiseIntakeShare)
+        let weightNoiseKcalPerDay = WalkEnergyBalance.kcalPerKgBodyFat * WalkEnergyBalance.weightNoiseKg / 7
+        let sigma = max(
+            WalkEnergyBalance.noiseFloorKcal,
+            meanIntake * WalkEnergyBalance.noiseIntakeShare,
+            weightNoiseKcalPerDay
+        )
         var result = solve(rows: rows, sigma: sigma, pet: pet)
         // 剔掉残差超过 2.5σ 的日子重算一次
         let outliers = rows.filter { row in

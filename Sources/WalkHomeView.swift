@@ -1115,7 +1115,7 @@ struct WalkHomeView: View {
                         if analysis.isCalibrated {
                             AppBadge(text: "已校准", color: Self.mintGreen)
                         } else {
-                            AppBadge(text: "系数 \(String(format: "%.2f", analysis.walkCoefficient)) · 数据不足", color: AppTheme.neutralData)
+                            AppBadge(text: "遛狗系数 \(String(format: "%.2f", analysis.walkCoefficient)) · 未校准", color: AppTheme.neutralData)
                         }
                         NavigationLink {
                             WalkEnergyWeeklyReportView(store: store)
@@ -1196,11 +1196,11 @@ struct WalkHomeView: View {
                     }
                 }
                 if let maintenance = analysis.maintenanceIntakeKcal {
-                    Text("维持摄入约 \(Int(maintenance.rounded())) kcal（按近 8 周记录）")
+                    Text("维持摄入约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", analysis.maintenanceFactor))×RER，\(analysis.isCalibrated ? "已校准" : "未校准")）")
                         .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Text("这是估算，误差可能在 10% 以上，只看趋势不看单日。灰柱是摄入或遛狗未知的日子，不参与校准。")
+                Text("这是估算，误差可能在 10% 以上，只看趋势不看单日。灰柱是摄入未记录的日子，不参与校准。")
                     .appFont(.caption2)
                     .foregroundStyle(.tertiary)
             }
