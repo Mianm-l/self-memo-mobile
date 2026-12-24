@@ -100,7 +100,7 @@ final class GlobalSearchIndexTests: XCTestCase {
             feedingLogs: [feedingLog(food: "三文鱼冻干", grams: 30, note: "加了一点鱼油")],
             walkSessions: [
                 walk(distanceM: 1200, note: "河边公园", events: [WalkEvent(kind: .poop, timestamp: date())]),
-                walk(ended: false, distanceM: 300)
+                walk(distanceM: 300, ended: false)
             ],
             visits: [visit(title: "年度体检", diagnosis: "轻微牙结石", hospital: "安心宠物医院", daysAgo: 1, medications: [med])],
             voiceMemos: [voice(title: "周会纪要", transcript: "下周交预算表", keyPoint: "预算要压缩", action: "李四改预算表", daysAgo: 2)],
