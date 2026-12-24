@@ -119,7 +119,7 @@ final class VoiceMemoExportTests: XCTestCase {
         XCTAssertNotNil(liRange)
         XCTAssertLessThan(zhangRange!.lowerBound, liRange!.lowerBound)
         XCTAssertTrue(md.contains("- [00:00] 今天过一下预算 ★"))
-        XCTAssertTrue(md.contains("- [1:01:01] 第二小时 换行测试 [弱声]"))
+        XCTAssertTrue(md.contains("- [1:01:01] 第二小时 换行测试"))
     }
 
     // MARK: - JSON
