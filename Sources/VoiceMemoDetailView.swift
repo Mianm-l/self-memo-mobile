@@ -212,6 +212,7 @@ struct VoiceMemoDetailView: View {
     @State private var showingReprocessSheet = false
     @State private var showingNewActionSheet = false
     @State private var showingSettings = false
+    @State private var showingExportSheet = false
     @State private var retranscribingUtteranceID: UUID? = nil
     @State private var isDownloadingModernModel = false
     @State private var isReExtractingSummary = false
@@ -306,6 +307,11 @@ struct VoiceMemoDetailView: View {
                 }
 
                 Menu {
+                    Button {
+                        showingExportSheet = true
+                    } label: {
+                        Label("导出…", systemImage: "square.and.arrow.up.on.square")
+                    }
                     Button {
                         copyFullTranscript(memo)
                     } label: {
@@ -447,6 +453,9 @@ struct VoiceMemoDetailView: View {
         }
         .sheet(isPresented: $showingSettings) {
             VoiceMemoSettingsSheet(store: store)
+        }
+        .sheet(isPresented: $showingExportSheet) {
+            VoiceExportSheet(memo: memo)
         }
     }
 

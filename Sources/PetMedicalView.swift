@@ -329,7 +329,16 @@ struct PetMedicalView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 medicalHeader(for: pet)
-                petSwitcherStrip(activePet: pet)
+                GlobalPetSwitcherStrip(
+                    store: feedingStore,
+                    tint: Self.cobaltBlue,
+                    badgeText: { pet in
+                        let reportCount = medicalStore.reports(for: pet.id).count
+                        let visitCount = medicalStore.visits(for: pet.id).count
+                        return (reportCount > 0 || visitCount > 0) ? "\(visitCount)诊·\(reportCount)单" : nil
+                    },
+                    onAdd: { directPetEditorTarget = .create }
+                )
                 healthHeroCard(for: pet)
                 searchAndFilterSection
 
@@ -346,59 +355,6 @@ struct PetMedicalView: View {
             .appTabBarBottomInset()
         }
         .background(AppTheme.pageBackground)
-    }
-
-    // MARK: - Pet Switcher
-
-    private func petSwitcherStrip(activePet: PetProfile) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(feedingStore.pets) { pet in
-                    let isSelected = pet.id == activePet.id
-                    let reportCount = medicalStore.reports(for: pet.id).count
-                    let visitCount = medicalStore.visits(for: pet.id).count
-
-                    Button {
-                        feedingStore.selectedPetID = pet.id
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(pet.species.emoji) \(pet.name)")
-                                .appFont(.caption.weight(.semibold))
-                            if reportCount > 0 || visitCount > 0 {
-                                Text("\(visitCount)诊·\(reportCount)单")
-                                    .appFont(.caption2.monospacedDigit())
-                                    .foregroundStyle(isSelected ? .primary : .secondary)
-                            }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(
-                            isSelected ? Self.cobaltBlue.opacity(0.16) : AppTheme.cardBackground,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(isSelected ? Self.cobaltBlue : Color.clear, lineWidth: 1.2)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button {
-                    directPetEditorTarget = .create
-                } label: {
-                    Label("添加", systemImage: "plus")
-                        .appFont(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.cardBackground, in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 
     // MARK: - Health Hero Card

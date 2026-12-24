@@ -307,17 +307,18 @@ enum VoiceTranscriptCorrector {
         }
 
         // 若单字差异恰好处于多字汉字词内部，尝试向外扩 1 字提供完整词组建议（如「玉」→「预」扩成「玉算」→「预算」）
+        // 优先向右扩（后面的字常与错字组成词），右侧没有汉字时再向左扩
         if wrong.count == 1 && right.count == 1 {
-            if prefixLen > 0 {
-                let prevChar = oldChars[prefixLen - 1]
-                if isCJK(prevChar) {
-                    return (String(prevChar) + wrong, String(prevChar) + right)
-                }
-            }
             if oldChars.count - suffixLen < oldChars.count {
                 let nextChar = oldChars[oldChars.count - suffixLen]
                 if isCJK(nextChar) {
                     return (wrong + String(nextChar), right + String(nextChar))
+                }
+            }
+            if prefixLen > 0 {
+                let prevChar = oldChars[prefixLen - 1]
+                if isCJK(prevChar) {
+                    return (String(prevChar) + wrong, String(prevChar) + right)
                 }
             }
             return nil

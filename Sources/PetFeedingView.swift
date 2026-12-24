@@ -178,7 +178,22 @@ struct PetFeedingView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 feedingHeader
-                petSwitcherStrip(activePet: pet)
+                GlobalPetSwitcherStrip(
+                    store: store,
+                    tint: AppTheme.brand,
+                    badgeText: { pet in
+                        let daySummary = store.summary(for: pet.id, on: store.selectedDate)
+                        let target = Swift.max(1, pet.dailyTargetKcal)
+                        let pct = Int(((daySummary.totalKcal / target) * 100).rounded())
+                        return "\(pct)%"
+                    },
+                    statusDotColor: { pet in
+                        let daySummary = store.summary(for: pet.id, on: store.selectedDate)
+                        let target = Swift.max(1, pet.dailyTargetKcal)
+                        return statusColor(forRatio: daySummary.totalKcal / target)
+                    },
+                    onAdd: { directPetEditorTarget = .create }
+                )
                 dateSwitcherBar
 
                 let staleNutritionCount = store.staleNutritionEntryCount
@@ -208,62 +223,6 @@ struct PetFeedingView: View {
             .appTabBarBottomInset()
         }
         .background(AppTheme.pageBackground)
-    }
-
-    // MARK: - Pet Switcher
-
-    private func petSwitcherStrip(activePet: PetProfile) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(store.pets) { pet in
-                    let isSelected = pet.id == activePet.id
-                    let daySummary = store.summary(for: pet.id, on: store.selectedDate)
-                    let target = Swift.max(1, pet.dailyTargetKcal)
-                    let pct = Int(((daySummary.totalKcal / target) * 100).rounded())
-                    let dotColor = statusColor(forRatio: daySummary.totalKcal / target)
-
-                    Button {
-                        store.selectPet(id: pet.id)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(pet.species.emoji) \(pet.name)")
-                                .appFont(.caption.weight(.semibold))
-                            Circle()
-                                .fill(dotColor)
-                                .frame(width: 6, height: 6)
-                            Text("\(pct)%")
-                                .appFont(.caption.monospacedDigit())
-                                .foregroundStyle(isSelected ? .primary : .secondary)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(
-                            isSelected ? AppTheme.soft(AppTheme.brand, opacity: 0.16) : AppTheme.cardBackground,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(isSelected ? AppTheme.brand : Color.clear, lineWidth: 1.2)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button {
-                    directPetEditorTarget = .create
-                } label: {
-                    Label("添加", systemImage: "plus")
-                        .appFont(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.cardBackground, in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 
     // MARK: - Date Switcher
