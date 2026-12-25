@@ -10,6 +10,10 @@ private struct HasSettingsAlertKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+private struct SwitchAppTabKey: EnvironmentKey {
+    static let defaultValue: (AppTab) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     var openAppSettings: () -> Void {
         get { self[OpenAppSettingsKey.self] }
@@ -20,11 +24,17 @@ extension EnvironmentValues {
         get { self[HasSettingsAlertKey.self] }
         set { self[HasSettingsAlertKey.self] = newValue }
     }
+
+    /// 跨页签跳转（用于宠物进食 / 遛狗 / 病史脉冲胶囊直接切换，未注入时静默空操作）
+    var switchAppTab: (AppTab) -> Void {
+        get { self[SwitchAppTabKey.self] }
+        set { self[SwitchAppTabKey.self] = newValue }
+    }
 }
 
-// MARK: - 统一紧凑玻璃页头（方案 A：5 页签共用，释放首屏视野 + 一键直达设置）
+// MARK: - 统一紧凑玻璃页头（保留 iOS 26 原生 Liquid Glass 胶囊，标题采用素纸手记衬线混排）
 
-/// 全站统一紧凑页头：左侧 26pt 粗体标题 + 可选状态胶囊，右侧 Liquid Glass 工具胶囊（页内工具 + ⚙️ 设置）。
+/// 全站统一紧凑页头：左侧 25pt 衬线粗体标题 + 可选状态胶囊，右侧 Liquid Glass 工具胶囊（页内工具 + ⚙️ 设置）。
 struct AppPageHeader<TrailingTools: View>: View {
     @Environment(\.openAppSettings) private var openAppSettings
     @Environment(\.hasSettingsAlert) private var hasSettingsAlert
@@ -40,8 +50,8 @@ struct AppPageHeader<TrailingTools: View>: View {
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .center, spacing: 8) {
                 Text(title)
-                    .tracking(-0.4)
-                    .appFont(.system(size: 26, weight: .bold))
+                    .tracking(-0.3)
+                    .appFont(.system(size: 25, weight: .bold).design(.serif))
                     .lineLimit(1)
 
                 if let statusText, !statusText.isEmpty {

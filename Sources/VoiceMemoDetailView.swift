@@ -1850,6 +1850,7 @@ private struct VoiceSpeakerEditorSheet: View {
                     }
                     Toggle("设为重点发言人（提炼要点优先保留）", isOn: $isPriority)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 let others = memo.speakers.filter { $0.id != speaker.id }
                 if !others.isEmpty {
@@ -1874,8 +1875,10 @@ private struct VoiceSpeakerEditorSheet: View {
                     } footer: {
                         Text("当同一位领导因距离或音量变化被拆成两个编号时，可在这里一键合并。")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .navigationTitle("编辑说话人")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1938,12 +1941,15 @@ private struct VoiceUtteranceEditorSheet: View {
                         }
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("发言文本（\(VoiceMemoRecord.formatClock(utterance.startTime))）") {
                     TextEditor(text: $textDraft)
                         .frame(minHeight: 130)
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle("校对本段发言")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2071,13 +2077,16 @@ private struct VoiceQuickWordReplaceSheet: View {
                             .foregroundStyle(matchCount > 0 ? AppTheme.success : .secondary)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     Toggle("同时记住到全局「错词 → 正词」词典", isOn: $saveToGlobal)
                 } footer: {
                     Text("开启后，后续新录音出现同样错词也会自动纠偏。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle("批量纠错错词")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2133,6 +2142,7 @@ private struct VoiceReprocessSheet: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("多人区分") {
                     Picker("声纹聚类灵敏度", selection: $diarization) {
@@ -2141,7 +2151,9 @@ private struct VoiceReprocessSheet: View {
                         }
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle("全篇重新增强并转写")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2187,7 +2199,9 @@ private struct VoiceNewActionSheet: View {
                     TextField("负责人（可选，如：我）", text: $owner)
                     TextField("时间节点（可选，如：本周五前）", text: $due)
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle("添加备忘行动项")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

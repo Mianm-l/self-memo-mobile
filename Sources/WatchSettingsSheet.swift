@@ -35,6 +35,7 @@ struct WatchSettingsSheet: View {
                 } footer: {
                     Text("把表配对到手机后在手表 App 里改个名字，关掉「手腕检测」和体能训练的「自动暂停」。回到手机会自动读 Apple 健康里的训练。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     Button {
@@ -69,6 +70,7 @@ struct WatchSettingsSheet: View {
                 } footer: {
                     Text("只重读 Apple 健康，不动忽略列表。GPS 版的表要连上手机才同步。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     if importer.ignored.isEmpty {
@@ -97,6 +99,7 @@ struct WatchSettingsSheet: View {
                 } footer: {
                     Text("撤销或删除过的训练在这里，逐条恢复后会重新参与自动导入。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if importer.devices.isEmpty {
                     if let diagnosis = importer.missingEntitlementDiagnosis {
@@ -104,6 +107,7 @@ struct WatchSettingsSheet: View {
                             Text(diagnosis)
                                 .appFont(.subheadline)
                         }
+                        .listRowBackground(AppTheme.cardBackground)
                     } else {
                         Section {
                             Text("还没有检测到手表")
@@ -119,6 +123,7 @@ struct WatchSettingsSheet: View {
                         } footer: {
                             Text("健康 App 里明明有训练却查不到：到「设置 → 隐私 → 健康 → \(appDisplayName)」打开「体能训练」「锻炼路线」「心率」和「步行跑步距离」的读取权限。")
                         }
+                        .listRowBackground(AppTheme.cardBackground)
                     }
                 }
 
@@ -133,7 +138,9 @@ struct WatchSettingsSheet: View {
                 } footer: {
                     Text("保留已有记录，只停止后续自动导入。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("设置手表")
             .navigationBarTitleDisplayMode(.inline)
@@ -228,6 +235,7 @@ private struct WatchDevicePicker: View {
                 ProgressView()
             }
         }
+        .appFormSurface()
         .navigationTitle("选择手表")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

@@ -252,7 +252,7 @@ struct PetWeightTrendView: View {
             )
         }
         .padding(.vertical, 10)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+        .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
     }
 
     private func statCell(label: String, value: String, detail: String) -> some View {
@@ -556,7 +556,7 @@ struct PetWeightTrendView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+        .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
     }
 
     /// 选中读数较有效体重的差；首次记录没有可比对象

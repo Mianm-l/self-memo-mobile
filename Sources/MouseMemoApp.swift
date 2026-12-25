@@ -46,7 +46,7 @@ struct MouseMemoApp: App {
                 }
                 .tag(AppTab.today)
 
-                PetFeedingView(store: feedingStore)
+                PetFeedingView(store: feedingStore, medicalStore: medicalStore)
                     .tabItem {
                         Label(AppTab.feeding.title, systemImage: AppTab.feeding.icon)
                     }
@@ -80,6 +80,7 @@ struct MouseMemoApp: App {
             .environment(\.appFontScale, fontStore.scale)
             .environment(\.openAppSettings, { showingSettings = true })
             .environment(\.hasSettingsAlert, hasSettingsNotice)
+            .environment(\.switchAppTab, { tab in router.selectedTab = tab })
             .sheet(isPresented: $showingSettings) {
                 SettingsView(
                     feedingStore: feedingStore,

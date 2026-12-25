@@ -1,10 +1,10 @@
 import SwiftUI
 import WidgetKit
 
-/// 小组件 / 实时活动共用视觉 Token：与 App 主体（AppTheme）同一套语义色、圆角与状态口径。
-/// - 进度环/进度条固定品牌蓝表示当前进度；
-/// - 达标 / 已清空 = 薄荷绿，超限 / 逾期 = 暖琥珀，未达标 = 中性灰（文字弱化为次要色）；
-/// - 透明 / Liquid Glass 外观下叠一层半透明系统底色，壁纸杂乱时仍保证文字与图标对比度。
+/// 小组件 / 实时活动共用视觉 Token（3.0 素纸手记）：与 App 主体（AppTheme）同一套语义色、圆角与状态口径。
+/// - 进度环/进度条用鼠尾草墨绿表示当前进度；
+/// - 达标 / 已清空 = 青苔薄荷，超限 / 逾期 = 姜黄琥珀，未达标 = 铅笔灰（文字弱化为次要色）；
+/// - 常规外观用奶油宣纸 / 胡桃纸底；透明 / Liquid Glass 外观下叠一层暖纸磨砂护目底（Warm Scrim），壁纸杂乱时仍保证文字与图标对比度。
 enum WidgetTheme {
     static let brand = AppTheme.brand
     static let success = AppTheme.success
@@ -16,28 +16,24 @@ enum WidgetTheme {
     static let innerRadius: CGFloat = AppTheme.innerRadius
     static let smallInnerRadius: CGFloat = 10
 
-    /// 透明外观下垫在壁纸切片之上的系统底色不透明度（浅色模式压白、深色模式压黑）
-    static let readableScrimOpacity: Double = 0.62
+    /// 透明外观下垫在壁纸切片之上的暖纸磨砂护目底（Warm Scrim）不透明度：浅色压宣纸 78%、深色压胡桃 80%
+    static let readableScrimOpacity: Double = 0.78
 
-    /// 容器底色：透明外观时叠在壁纸切片上，保证内容可读
+    /// 容器底色：透明外观时叠在壁纸切片上的暖纸磨砂护目底，保证内容可读
     static func containerFill(isTransparent: Bool) -> Color {
-        isTransparent
-            ? Color(uiColor: .systemBackground).opacity(readableScrimOpacity)
-            : Color(uiColor: .systemBackground)
+        isTransparent ? AppTheme.widgetScrim : AppTheme.cardBackground
     }
 
-    /// 内嵌块底色
+    /// 内嵌块底色（透明外观用墨色 6%/8% 薄纱，常规用亚麻 / 深咖亚麻）
     static func innerFill(isTransparent: Bool) -> Color {
-        isTransparent
-            ? Color.primary.opacity(0.08)
-            : Color(uiColor: .secondarySystemBackground)
+        isTransparent ? AppTheme.widgetInnerFill : AppTheme.innerFill
     }
 
     /// 进度条 / 进度环底轨
     static func track(isTransparent: Bool) -> Color {
         isTransparent
             ? Color.primary.opacity(0.16)
-            : Color(uiColor: .tertiarySystemFill)
+            : AppTheme.trackFill
     }
 
     /// 待办强调色：已清空 = 薄荷绿；有未完成 = 分类色（全部分类时传品牌蓝）
@@ -62,19 +58,19 @@ enum WidgetTheme {
 
 // MARK: - 进度指示
 
-/// 进度环：品牌蓝表示当前进度（与主 App Hero 卡同一语义），中心可放百分比 / 剩余数
+/// 进度环：鼠尾草墨绿表示当前进度（与主 App Hero 卡同一语义），中心可放百分比 / 剩余数
 struct WidgetProgressRing<Content: View>: View {
     let progress: Double
     var lineWidth: CGFloat = 5
     var tint: Color = WidgetTheme.brand
-    var track: Color = Color(uiColor: .tertiarySystemFill)
+    var track: Color = AppTheme.trackFill
     private let content: Content
 
     init(
         progress: Double,
         lineWidth: CGFloat = 5,
         tint: Color = WidgetTheme.brand,
-        track: Color = Color(uiColor: .tertiarySystemFill),
+        track: Color = AppTheme.trackFill,
         @ViewBuilder content: () -> Content
     ) {
         self.progress = progress
@@ -101,7 +97,7 @@ struct WidgetProgressRing<Content: View>: View {
 struct WidgetProgressBar: View {
     let progress: Double
     var tint: Color = WidgetTheme.brand
-    var track: Color = Color(uiColor: .tertiarySystemFill)
+    var track: Color = AppTheme.trackFill
     var height: CGFloat = 4
 
     var body: some View {
@@ -121,7 +117,7 @@ struct WidgetProgressBar: View {
 
 // MARK: - 徽标
 
-/// 小组件计数 / 状态胶囊：填充款（白字语义底）或浅底款（语义字 14% 底）
+/// 小组件计数 / 状态胶囊：填充款（白字语义底）或浅底款（语义字 13% 底）
 struct WidgetCountBadge: View {
     let text: String
     var color: Color = WidgetTheme.brand

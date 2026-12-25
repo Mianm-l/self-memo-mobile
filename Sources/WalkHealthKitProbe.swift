@@ -40,25 +40,30 @@ struct WalkHealthKitProbeView: View {
                 } footer: {
                     Text("先在表上录一次户外步行，回家等它同步进「健康」再点。会弹出健康读取授权；只读，不写入，读到的内容也不保存。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if !errorText.isEmpty {
                     Section("出错") {
                         Text(errorText)
                             .appFont(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.danger)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
                 if !workoutText.isEmpty {
                     Section("最近一条训练") {
                         Text(workoutText).appFont(.footnote)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
                 if !routeText.isEmpty {
                     Section("这条训练的路线") {
                         Text(routeText).appFont(.footnote)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("遛狗 · 阶段 0 验证")
             .navigationBarTitleDisplayMode(.inline)

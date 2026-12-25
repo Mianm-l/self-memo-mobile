@@ -97,6 +97,7 @@ struct SettingsView: View {
                     Text("一次备份全部模块；导入前先核对模块与数量，再选择覆盖或合并。")
                         .appFont(.footnote)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     rowButton(
@@ -130,6 +131,7 @@ struct SettingsView: View {
                     Text("单模块导出 · 报告")
                         .appFont(.footnote)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     rowButton(
@@ -153,6 +155,7 @@ struct SettingsView: View {
                     Text("通用与小组件")
                         .appFont(.footnote)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     rowButton(
@@ -256,6 +259,7 @@ struct SettingsView: View {
                     Text("遛狗与定位")
                         .appFont(.footnote)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     rowButton(
@@ -272,6 +276,7 @@ struct SettingsView: View {
                     Text("模型与云端")
                         .appFont(.footnote)
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)

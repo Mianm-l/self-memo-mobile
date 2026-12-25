@@ -399,7 +399,7 @@ struct MedicalReportDetailView: View {
                                 .appFont(.caption2.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .background(AppTheme.innerFill, in: Capsule())
                         }
                         Spacer()
                         if item.isAbnormal {
@@ -518,7 +518,7 @@ struct MedicalReportDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(10)
-                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+                    .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                 }
                 .buttonStyle(.plain)
             } else {
@@ -586,7 +586,7 @@ struct IndicatorRangeBar: View {
 
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color(uiColor: .tertiarySystemFill))
+                        .fill(AppTheme.trackFill)
                         .frame(height: 5)
 
                     // 中段 25% ~ 75% 为正常参考绿区
@@ -794,6 +794,7 @@ struct MedicalVisitEditorSheet: View {
                         }
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if eventType == .vaccineDeworm {
                     preventiveSection
@@ -815,6 +816,7 @@ struct MedicalVisitEditorSheet: View {
                                 .lineLimit(1...4)
                         }
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                     if !symptomDrafts.isEmpty {
                         symptomPhotosSection
                     }
@@ -832,12 +834,14 @@ struct MedicalVisitEditorSheet: View {
                             .appFont(.footnote)
                             .foregroundStyle(AppTheme.success)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 Section("其他备注") {
                     TextField("可选备注", text: $note, axis: .vertical)
                         .lineLimit(2...4)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if let existing = existingVisit {
                     let attachedCount = medicalStore.reports(forVisit: existing.id).count
@@ -850,8 +854,10 @@ struct MedicalVisitEditorSheet: View {
                             Text("该就诊下关联了 \(attachedCount) 份检测报告，删除就诊时可选择保留报告。")
                         }
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .navigationTitle(existingVisit == nil ? "新增病史记录" : "编辑病史记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1000,6 +1006,7 @@ struct MedicalVisitEditorSheet: View {
             TextField("医嘱与处置方案（如：禁食观察、清淡饮食、输液）", text: $treatmentPlan, axis: .vertical)
                 .lineLimit(1...4)
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var symptomPhotosSection: some View {
@@ -1062,7 +1069,7 @@ struct MedicalVisitEditorSheet: View {
                                     .scaledToFill()
                             } else {
                                 ZStack {
-                                    Color(uiColor: .tertiarySystemFill)
+                                    AppTheme.innerFill
                                     Image(systemName: "photo")
                                         .foregroundStyle(.secondary)
                                 }
@@ -1095,7 +1102,7 @@ struct MedicalVisitEditorSheet: View {
                             if draft.existingAttachment != nil && draft.previewImage == nil {
                                 Text("· 原图未在当前设备")
                                     .appFont(.caption2)
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(AppTheme.warning)
                             }
                         }
                     }
@@ -1128,6 +1135,7 @@ struct MedicalVisitEditorSheet: View {
         } footer: {
             Text("每条记录最多 \(MedicalVisit.maxSymptomPhotos) 张，可为每张图片单独写备注；点击缩略图可放大查看，图片仅保存在本机。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var preventiveSection: some View {
@@ -1177,7 +1185,7 @@ struct MedicalVisitEditorSheet: View {
                         systemImage: preventiveScanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
                     .appFont(.caption)
-                    .foregroundStyle(preventiveScanIsError ? Color.red : AppTheme.success)
+                    .foregroundStyle(preventiveScanIsError ? AppTheme.danger : AppTheme.success)
 
                     if !preventiveRawOCR.isEmpty {
                         Button("查看药盒识别原文") {
@@ -1273,6 +1281,7 @@ struct MedicalVisitEditorSheet: View {
         } header: {
             Text("疫苗 / 驱虫详情（支持扫盒或手填）")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     /// 停药日期的可选范围：开始日期当天 ~ 今天（都按当天零点比较，避免同日带时刻时选中值落到范围外）
@@ -1391,6 +1400,7 @@ struct MedicalVisitEditorSheet: View {
         } header: {
             Text("用药记录（点击条目可修改品牌与计量）")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var followUpSection: some View {
@@ -1441,6 +1451,7 @@ struct MedicalVisitEditorSheet: View {
         } header: {
             Text("复诊提醒（联动系统「提醒事项」与今日待办）")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private func quickOffsetButton(_ label: String, action: @escaping () -> Void) -> some View {
@@ -1884,7 +1895,7 @@ struct MedicationEntryEditorSheet: View {
                                 systemImage: scanIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                             )
                             .appFont(.caption)
-                            .foregroundStyle(scanIsError ? Color.red : AppTheme.success)
+                            .foregroundStyle(scanIsError ? AppTheme.danger : AppTheme.success)
 
                             if !rawOCRText.isEmpty {
                                 Button("查看识别原文") {
@@ -1898,6 +1909,7 @@ struct MedicationEntryEditorSheet: View {
                 } header: {
                     Text("药盒扫描自动填表（可选）")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("药品品牌与规格") {
                     HStack {
@@ -1925,6 +1937,7 @@ struct MedicationEntryEditorSheet: View {
                             .multilineTextAlignment(.trailing)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("使用计量与频次") {
                     HStack {
@@ -1967,7 +1980,9 @@ struct MedicationEntryEditorSheet: View {
                     }
                     TextField("备注（如：饭后喂服 / 掰半粒）", text: $note)
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle(existingEntry == nil ? "添加用药记录" : "编辑用药记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2163,6 +2178,7 @@ struct CreateSystemReminderSheet: View {
                     TextField("备注（可选）", text: $notes, axis: .vertical)
                         .lineLimit(2...4)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("时间与所属分类") {
                     Toggle("指定具体时间点", isOn: $includeDueTime)
@@ -2180,15 +2196,18 @@ struct CreateSystemReminderSheet: View {
                         }
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
                             .appFont(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.danger)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .navigationTitle("写入系统提醒事项")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2279,6 +2298,7 @@ struct PetHealthTagsEditorSheet: View {
                         .disabled(newChronicText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("过敏史 / 忌口提醒") {
                     ForEach(allergies, id: \.self) { tag in
@@ -2299,6 +2319,7 @@ struct PetHealthTagsEditorSheet: View {
                         .disabled(newAllergyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("关注检验指标（病史首页常驻追踪）") {
                     ForEach(trackedIndicatorCodes, id: \.self) { code in
@@ -2338,7 +2359,9 @@ struct PetHealthTagsEditorSheet: View {
                         .disabled(newTrackedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle("\(pet?.name ?? "宠物") · 健康标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -97,6 +97,12 @@ struct AppFont {
         return copy
     }
 
+    func design(_ design: Font.Design) -> AppFont {
+        var copy = self
+        copy.explicitDesign = design
+        return copy
+    }
+
     func monospacedDigit() -> AppFont {
         var copy = self
         copy.usesMonospacedDigit = true

@@ -2108,6 +2108,7 @@ struct FeedingReportExportSheet: View {
             } header: {
                 SheetStepHeader(step: 1, title: "选择范围与选项", subtitle: "范围、区间与排序")
             }
+            .listRowBackground(AppTheme.cardBackground)
 
             Section {
                 Picker("时间范围", selection: $options.timeRangeMode) {
@@ -2176,6 +2177,7 @@ struct FeedingReportExportSheet: View {
                     Text("起止日期均包含当天（按记录所属日期筛选，支持跨日补录）。")
                 }
             }
+            .listRowBackground(AppTheme.cardBackground)
 
             if scope == .singlePet {
                 singlePetPreviewSection
@@ -2190,8 +2192,10 @@ struct FeedingReportExportSheet: View {
                 } header: {
                     Text("结果反馈")
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
         }
+        .appFormSurface()
         .contentMargins(.bottom, 24, for: .scrollContent)
     }
 
@@ -2249,6 +2253,7 @@ struct FeedingReportExportSheet: View {
             } header: {
                 SheetStepHeader(step: 2, title: "预览与导出", subtitle: "确认预览后保存或发送")
             }
+            .listRowBackground(AppTheme.cardBackground)
         }
     }
 
@@ -2275,7 +2280,7 @@ struct FeedingReportExportSheet: View {
                                         .foregroundStyle(.secondary)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 1.5)
-                                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                        .background(AppTheme.innerFill, in: Capsule())
                                 }
                                 Text("\(bundle.dayCount) 天 · \(bundle.entryCount) 笔 · 累计 \(Int(bundle.totalKcal.rounded())) kcal")
                                     .appFont(.caption.monospacedDigit())
@@ -2322,6 +2327,7 @@ struct FeedingReportExportSheet: View {
         } footer: {
             Text("点击任意宠物行可全屏预览其 PDF；也可点右侧分享按钮单独转发某一只，或使用下方按钮一次性批量导出多份独立 PDF。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     // MARK: - Helpers

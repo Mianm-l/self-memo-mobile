@@ -1,7 +1,7 @@
 # 随手备忘 App · UI 现状说明（交给 UI 设计师的交接稿）
 
-> 依据：`Sources/` 与 `WidgetSources/` 源码（2026-12-17，含 UI 2.0 整体改版方案 A 与全局字体大小）。只描述**现在长什么样、有哪些信息块**，不包含改版方案。
-> 截图说明：仓库里**没有当前实现的真机截图**。早期局部设计稿（遛狗 / 体重）已清理，`.zcode/design/` 仅保留 UI 2.0 整体设计稿 `overall-ui-redesign.html` 与遛狗设计文档 `walk-activity-design.md`，均不等于现状。真机补截清单见 §9。
+> 依据：`Sources/` 与 `WidgetSources/` 源码（2026-12-25，含 UI 3.0「素纸手记」整体改版与全局字体大小）。只描述**现在长什么样、有哪些信息块**，不包含改版方案。
+> 截图说明：仓库里**没有当前实现的真机截图**。`.zcode/design/` 现保留 UI 3.0 设计稿 `ui-3.0-warm-editorial.html`、历史 UI 2.0 设计稿 `overall-ui-redesign.html` 与遛狗设计文档 `walk-activity-design.md`，均不等于真机现状。真机补截清单见 §9。
 
 ---
 
@@ -15,7 +15,7 @@
 | 系统 | 最低 iOS 17，实机 iOS 26/27 |
 | 技术 | SwiftUI 原生；无自定义字体，全部系统字体（SF）；图标全部 SF Symbols |
 | 语言 | 简体中文 |
-| 主题 | 跟随系统浅色/深色：浅色矿石白画布 `#F4F5F8` + 纯白卡片，深色曜石 `#0B0E14` → 浮层 `#141923` → 内嵌 `#1C2331`；语义色深浅各一套自适应 hex；全局字号可在「设置 → 字体大小」按 12–24pt 缩放 |
+| 主题 | 跟随系统浅色/深色（UI 3.0 素纸手记）：浅色奶油宣纸画布 `#F6F2EA` + 象牙浮层 `#FFFDF9` + 亚麻内嵌 `#EFE9DD`，深色深夜书房 `#13110F` → 胡桃纸 `#1D1916` → 深咖亚麻 `#26211D`；语义色深浅各一套自适应 hex；全局字号可在「设置 → 字体大小」按 12–24pt 缩放 |
 
 ### 1.2 导航结构
 
@@ -30,26 +30,28 @@
 | 4 | 病史 | `cross.case.fill` |
 | 5 | 语音 | `mic.fill` |
 
-- **设置入口**：不再占底部页签；5 个页签根页统一隐藏系统导航栏，使用 `AppPageHeader` 紧凑玻璃页头（左侧 26pt 粗体标题 + 可选状态胶囊，右侧 Liquid Glass 工具胶囊 = 页内工具 + 分隔线 + ⚙️ 设置）。点 ⚙️ 以 sheet 弹出 `SettingsView`（内嵌 `NavigationStack`，右上角「完成」关闭），数据异常时 ⚙️ 右上角带红点。
+- **设置入口**：不再占底部页签；5 个页签根页统一隐藏系统导航栏，使用 `AppPageHeader` 紧凑玻璃页头（左侧 25pt 衬线粗体标题 + 可选状态胶囊，右侧 Liquid Glass 工具胶囊 = 页内工具 + 分隔线 + ⚙️ 设置）。点 ⚙️ 以 sheet 弹出 `SettingsView`（内嵌 `NavigationStack`，右上角「完成」关闭），数据异常时 ⚙️ 右上角带红点。
 - **每页各自带 `NavigationStack`**；压栈二级页恢复系统导航栏（inline 标题 + 返回），滚动内容底部统一 `.appTabBarBottomInset()`（`tabBarClearance = 16pt` + 系统安全区）。
 - **统一搜索框**：`AppSearchBar`（36pt 胶囊，放大镜 + 清除按钮），病史与语音备忘共用。
+- **跨页签宠物脉冲条**：进食 / 遛狗 / 病史三页的切宠卡底部内置「今日状态脉冲条」（🥣 进食 % · 🐾 今日遛狗 · 🩺 用药/异常/就诊数），点非当前页签的胶囊直接切页。
 
 ### 1.3 视觉规范（源码里的实际取值）
 
 | 项 | 值 |
 |---|---|
-| 页面背景 | `AppTheme.pageBackground`：浅 `#F4F5F8` / 深 `#0B0E14` |
-| 标准卡片 | `AppTheme.cardBackground`（浅白 / 深 `#141923`），20pt 连续圆角，16pt 内边距，0.5pt 细描边 + 微投影（`.appCard()`，Hero 卡可叠 `heroWash` 顶部语义光晕），卡片间距 14 |
-| 小卡/内嵌块 | 14pt 连续圆角 + 12pt 内边距（`.appInnerCard()`，`innerFill` 浅 `#F0F2F7` / 深 `#1C2331`） |
-| 钴蓝（主强调、主按钮、选中态、当前进度） | 浅 `#2563EB` / 深 `#4F8EFF` |
-| 薄荷绿（达标、完成、正向、已同步） | 浅 `#10B981` / 深 `#34D399` |
-| 琥珀（超限、警示、需确认） | 浅 `#F59E0B` / 深 `#FBBF24` |
-| 珊瑚红（删除、停止、高强、危险） | 浅 `#EF4444` / 深 `#F87171` |
-| 医疗紫（用药相关） | 浅 `#7C3AED` / 深 `#A78BFA` |
-| 户外青（遛狗低速/户外） | 浅 `#0D9488` / 深 `#2DD4BF` |
-| 冷灰（设备来源徽标） | 浅 `#64748B` / 深 `#94A3B8` |
-| 字号 | 全部经 `AppFont` / `.appFont()` 解析（默认倍率 1.0，随「设置 → 字体大小」全局缩放）；语义字号 headline / subheadline / caption 等 + 少量固定值（页头 26、Hero 数字等） |
-| 常用控件 | 三层级胶囊按钮：`AppPrimaryPillButtonStyle`（实心渐变主按钮）/ `AppSecondaryPillButtonStyle`（语义色浅底次按钮）/ `AppGhostPillButtonStyle`（灰底幽灵按钮）；横向滚动胶囊 chips；`AppBadge` 徽标；Form 包裹的 sheet |
+| 页面背景 | `AppTheme.pageBackground`：浅 `#F6F2EA` / 深 `#13110F`（奶油宣纸 / 深夜书房） |
+| 标准卡片 | `AppTheme.cardBackground`（浅 `#FFFDF9` / 深 `#1D1916`），18pt 连续圆角，14pt 内边距，0.6pt 细描边 + 微暖投影（`.appCard(padding:heroWash:leftStripe:)`，Hero 卡可叠 `heroWash` 顶部语义光晕，分组/记录/纪要卡可叠 `leftStripe` 左边线印记色条），卡片间距 12 |
+| 小卡/内嵌块 | 13pt 连续圆角 + 11pt 内边距（`.appInnerCard()`，`innerFill` 浅 `#EFE9DD` / 深 `#26211D`）；进度底轨 `AppTheme.trackFill`；虚线分隔 `AppDashedDivider` |
+| 鼠尾草墨绿（主强调、主按钮、选中态、当前进度） | 浅 `#3D6B58` / 深 `#6FA88E` |
+| 陶土暖橘（进食缺口、重点手帐点缀） | 浅 `#C86D44` / 深 `#E28B64` |
+| 青苔薄荷（达标、完成、正向、已同步） | 浅 `#4B8B6B` / 深 `#6BC295` |
+| 姜黄琥珀（超限、警示、需确认） | 浅 `#C98A2B` / 深 `#E5AD4B` |
+| 朱砂印泥（删除、停止、录音中、高强） | 浅 `#C44536` / 深 `#E56E5E` |
+| 乌梅紫褐（用药相关） | 浅 `#7A5378` / 深 `#B388B1` |
+| 湖山青（遛狗低速/户外） | 浅 `#2F7A78` / 深 `#5CB3B0` |
+| 铅笔灰（设备来源徽标） | 浅 `#7B746C` / 深 `#A0988E` |
+| 字号 | 全部经 `AppFont` / `.appFont()` 解析（默认倍率 1.0，随「设置 → 字体大小」全局缩放）；语义字号 headline / subheadline / caption 等 + 少量固定值（页头 25、Hero 数字等）；Hero 数字 / 进度环百分比 / 标题用 `.design(.serif)` 衬线混排 |
+| 常用控件 | 三层级胶囊按钮：`AppPrimaryPillButtonStyle`（实心渐变主按钮）/ `AppSecondaryPillButtonStyle`（语义色浅底次按钮）/ `AppGhostPillButtonStyle`（亚麻底幽灵按钮）；横向滚动胶囊 chips；`AppBadge` 徽标；Form / List 弹窗统一 `.appFormSurface()` + 每段 `.listRowBackground(AppTheme.cardBackground)` 象牙分组卡 |
 
 ### 1.4 页面地图
 
@@ -347,9 +349,10 @@ Form 三段，导航栏「取消 / 保存」，medium / large 高度 + 拖拽指
 
 ## 10. 现状观察（给设计师的客观输入，不是改版方案）
 
-- **UI 2.0 已统一**：`Sources/AppTheme.swift` 落地 Design Token 2.0（自适应语义色、矿石白/曜石表面、20/14 圆角、三层级胶囊按钮）；`Sources/AppChrome.swift` 提供全站统一紧凑玻璃页头 `AppPageHeader` 与 `AppSearchBar`；5 个页签全部改用统一页头（26pt 标题 + 状态胶囊 + 玻璃工具胶囊 + ⚙️ 设置），底部为系统原生 `TabView`（2 字短标签），设置改为顶栏 ⚙️ 弹窗。
+- **UI 3.0 已落地（素纸手记 · 2026-12-25）**：`Sources/AppTheme.swift` 切到 Design Token 3.0（奶油宣纸 / 深夜书房三层表面、鼠尾草墨绿主色 + 陶土暖橘点缀、18/13 圆角、`AppDashedDivider`、`.appCard(leftStripe:)`、`.appFormSurface()`）；页头标题改 25pt 衬线粗体，Hero 数字与进度环百分比 Serif 混排；进食餐次合并为单张「今日餐单手帐卡」、病史摘要卡精简为两层并合并关注指标与异常；`GlobalPetSwitcherStrip` 增加「今日状态脉冲条」跨页签联动；全部 Form/List 弹窗与设置页统一暖纸象牙分组卡；`WidgetTheme` 常规/透明外观改暖纸底 + 暖纸磨砂护目底（Warm Scrim 78% / 80%），详见 `docs/设计Token规范.md` §12。
+- **UI 2.0 框架保留**：`Sources/AppChrome.swift` 提供全站统一紧凑玻璃页头 `AppPageHeader` 与 `AppSearchBar`；5 个页签全部使用统一页头（标题 + 状态胶囊 + 玻璃工具胶囊 + ⚙️ 设置），底部为系统原生 `TabView`（2 字短标签，保留 iOS 26 Liquid Glass 悬浮胶囊），设置改为顶栏 ⚙️ 弹窗。
 - **全局字体缩放**：全部文字经 `AppFont` / `.appFont()` 渲染，设置页「通用与小组件 → 字体大小」可调 12–24pt（标准 17pt，滑块 + 自定义输入），根视图注入缩放倍率。
-- **颜色语义已拆分**：钴蓝只作主强调/选中态，未达标改中性灰，琥珀=警示/待确认，冷灰 `deviceBadge`=手表/手机/补录来源徽标，薄荷绿=达标/完成/正向，珊瑚红=删除/停止/高强，医疗紫=用药/病史，户外青=遛狗低速。
+- **颜色语义**：鼠尾草墨绿只作主强调/选中态/进度，陶土暖橘=进食缺口/重点点缀，未达标/中性数据用暖灰 `neutralData`，姜黄琥珀=警示/待确认，铅笔灰 `deviceBadge`=手表/手机/补录来源徽标，青苔薄荷=达标/完成/正向，朱砂印泥=删除/停止/录音中/异常，乌梅紫褐=用药/病史，湖山青=遛狗/标本。
 - **按钮风格收敛**：主/次/幽灵三层级胶囊按钮 `AppPrimaryPillButtonStyle` / `AppSecondaryPillButtonStyle` / `AppGhostPillButtonStyle` 统一，禁用态 45% 透明度；历史页面残留的 `.buttonStyle(.bordered / .borderedProminent)` 已全部迁移到胶囊样式（行内小胶囊走 `AppTintedCapsuleButtonStyle`，删除类动作走 `tint: AppTheme.danger`），仅保留少量 Form 内文本链接型 `.borderless`。
 - **多页含口径说明小字**：统计/能量结余/体重等卡片底部常带 1–2 行灰色免责或口径说明，属于信息块的一部分。
-- **深色模式**：语义色与表面层级均有深色专属取值（曜石画布 / 浮层 / 内嵌）；透明背景小组件单独走壁纸切片流程。
+- **深色模式**：语义色与表面层级均有深色专属取值（深夜书房：`#13110F` 画布 / `#1D1916` 浮层 / `#26211D` 内嵌）；透明背景小组件单独走壁纸切片 + 暖纸磨砂护目底流程。

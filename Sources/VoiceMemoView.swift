@@ -294,17 +294,25 @@ struct VoiceMemoView: View {
                         .foregroundStyle(.white.opacity(0.75))
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.vertical, 11)
                 .frame(maxWidth: .infinity)
-                .background(recordButtonTint, in: Capsule())
-                .shadow(color: recordButtonTint.opacity(0.24), radius: 10, x: 0, y: 5)
+                .background(
+                    LinearGradient(
+                        colors: [recordButtonTint.opacity(0.90), recordButtonTint],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    in: Capsule()
+                )
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5))
+                .shadow(color: recordButtonTint.opacity(0.22), radius: 9, x: 0, y: 4)
             }
             .buttonStyle(VoiceMemoHomePressStyle())
             .accessibilityLabel(recordButtonTitle)
 
             filterChips
         }
-        .appCard(padding: 16, heroWash: Self.cobaltBlue)
+        .appCard(padding: 14, heroWash: recorder.isRecording ? Self.coralRed : Self.cobaltBlue)
     }
 
     private var recordButtonTint: Color {
@@ -345,7 +353,7 @@ struct VoiceMemoView: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 7)
                         .background(
-                            selected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.12) : Color(uiColor: .tertiarySystemFill),
+                            selected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.14) : AppTheme.innerFill,
                             in: Capsule()
                         )
                         .overlay(
@@ -432,7 +440,12 @@ struct VoiceMemoView: View {
                 speakerChips(memo.speakers)
             }
         }
-        .appCard(padding: 16)
+        .appCard(
+            padding: 14,
+            leftStripe: memo.processingState == .processing
+                ? Self.cobaltBlue
+                : (memo.softVoiceCount > 0 ? Self.amberOrange : Self.cobaltBlue)
+        )
         .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .contextMenu {
             Button(role: .destructive) {
@@ -606,9 +619,9 @@ struct VoiceMemoView: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppTheme.innerFill.opacity(0.65), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+            .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
         } else if !memo.statusNote.isEmpty {
             Text(memo.statusNote)
                 .appFont(.caption)

@@ -243,7 +243,7 @@ struct VoiceMemoRecorderSheet: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color(uiColor: .tertiarySystemFill))
+                        .fill(AppTheme.trackFill)
                     Capsule()
                         .fill(tint)
                         .frame(width: geo.size.width * normalized)

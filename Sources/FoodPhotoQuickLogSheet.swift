@@ -565,14 +565,14 @@ struct FoodPhotoQuickLogSheet: View {
             if let warning = result.petSafetyWarning {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(AppTheme.danger)
                     Text(warning)
                         .appFont(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(AppTheme.danger)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding(12)
@@ -652,7 +652,7 @@ struct FoodPhotoQuickLogSheet: View {
                     } label: {
                         Image(systemName: "trash")
                             .appFont(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.danger)
                     }
                     .buttonStyle(.plain)
                 }
@@ -691,7 +691,7 @@ struct FoodPhotoQuickLogSheet: View {
                             Text("-5")
                                 .appFont(.caption.weight(.bold).monospacedDigit())
                                 .frame(width: 30, height: 32)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
 
@@ -714,7 +714,7 @@ struct FoodPhotoQuickLogSheet: View {
                             Text("+5")
                                 .appFont(.caption.weight(.bold).monospacedDigit())
                                 .frame(width: 30, height: 32)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
                     }
@@ -764,7 +764,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
                                 .background(
-                                    selected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .tertiarySystemFill),
+                                    selected ? Self.cobaltBlue.opacity(0.16) : AppTheme.innerFill,
                                     in: Capsule()
                                 )
                                 .foregroundStyle(selected ? Self.cobaltBlue : .primary)

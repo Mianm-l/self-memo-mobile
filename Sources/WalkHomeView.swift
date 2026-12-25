@@ -99,6 +99,8 @@ struct WalkHomeView: View {
                 GlobalPetSwitcherStrip(
                     store: store,
                     tint: Self.cobaltBlue,
+                    currentTab: .walk,
+                    medicalStore: medicalStore,
                     recordingPetID: tracking.state != .idle ? tracking.petID : nil,
                     confirmMessage: { pet in
                         guard tracking.state != .idle, let recordingID = tracking.petID, recordingID != pet.id else { return nil }
@@ -332,7 +334,7 @@ struct WalkHomeView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(
-                                store.isTodaySelected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.16) : Color(uiColor: .tertiarySystemFill),
+                                store.isTodaySelected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.16) : AppTheme.innerFill,
                                 in: Capsule()
                             )
                     }
@@ -459,7 +461,7 @@ struct WalkHomeView: View {
                 candidateRow(candidate)
             }
         }
-        .appCard()
+        .appCard(leftStripe: Self.amberOrange)
     }
 
     @ViewBuilder
@@ -478,7 +480,7 @@ struct WalkHomeView: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(
-                    boundPet == nil ? AppTheme.soft(Self.amberOrange, opacity: 0.14) : Color(uiColor: .tertiarySystemFill),
+                    boundPet == nil ? AppTheme.soft(Self.amberOrange, opacity: 0.14) : AppTheme.innerFill,
                     in: Capsule()
                 )
             }
@@ -657,7 +659,7 @@ struct WalkHomeView: View {
             }
             .buttonStyle(AppPrimaryPillButtonStyle(tint: Self.coralRed))
         }
-        .appCard(heroWash: Self.coralRed)
+        .appCard(heroWash: Self.coralRed, leftStripe: Self.coralRed)
     }
 
     /// 进行中快捷标记：尿 / 便 / 拍照
@@ -697,7 +699,7 @@ struct WalkHomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background(
-                count > 0 ? AppTheme.soft(Self.coralRed, opacity: 0.12) : Color(uiColor: .tertiarySystemFill),
+                count > 0 ? AppTheme.soft(Self.coralRed, opacity: 0.12) : AppTheme.innerFill,
                 in: Capsule()
             )
             .contentShape(Capsule())
@@ -713,13 +715,13 @@ struct WalkHomeView: View {
             if liveTimeline {
                 TimelineView(.periodic(from: Date(), by: 1)) { context in
                     Text(liveElapsedText(at: context.date))
-                        .appFont(.title2.weight(.bold).monospacedDigit())
+                        .appFont(.title2.weight(.bold).design(.serif).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
             } else if let value {
                 Text(value)
-                    .appFont(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).design(.serif).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -887,7 +889,7 @@ struct WalkHomeView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .background(AppTheme.innerFill, in: Capsule())
                 }
                 Spacer()
                 if mark != nil {
@@ -930,12 +932,12 @@ struct WalkHomeView: View {
                         sessionRow(session, weightKg: weightKg, factors: factors, subject: pet.species.shortLabel, profile: intensityProfile)
                     }
                     if session.id != sessions.last?.id {
-                        Divider()
+                        AppDashedDivider()
                     }
                 }
             }
         }
-        .appCard()
+        .appCard(leftStripe: AppTheme.walkTeal)
     }
 
     private func sessionRow(
@@ -1018,10 +1020,10 @@ struct WalkHomeView: View {
             if let route = routeCache[session.id], route.pointCount >= 2,
                let projection = WalkRouteProjection(route: route) {
                 WalkRouteShape(projection: projection, in: CGRect(x: 0, y: 0, width: 44, height: 44), inset: 3)
-                    .stroke(Self.cobaltBlue, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    .stroke(AppTheme.walkTeal, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             } else {
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .fill(AppTheme.innerFill)
                     .overlay {
                         Image(systemName: "figure.walk")
                             .appFont(.caption)
@@ -1137,8 +1139,8 @@ struct WalkHomeView: View {
                                 y: .value("结余", balance)
                             )
                             .foregroundStyle(day.isValid
-                                ? (balance >= 0 ? Self.mintGreen.opacity(0.75) : Self.amberOrange.opacity(0.75))
-                                : Color(uiColor: .tertiarySystemFill))
+                                ? (balance >= 0 ? Self.mintGreen.opacity(0.80) : AppTheme.terracotta.opacity(0.80))
+                                : AppTheme.innerFill)
                             .cornerRadius(2)
                         }
                     }
@@ -1167,7 +1169,7 @@ struct WalkHomeView: View {
                 .chartYAxis {
                     AxisMarks(position: .leading)
                 }
-                .frame(height: 130)
+                .frame(height: 104)
                 if let total = analysis.recent7BalanceKcal {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1175,8 +1177,8 @@ struct WalkHomeView: View {
                                 .appFont(.caption)
                                 .foregroundStyle(.secondary)
                             Text(signedKcal(total))
-                                .appFont(.title3.weight(.bold).monospacedDigit())
-                                .foregroundStyle(total >= 0 ? Self.mintGreen : Self.amberOrange)
+                                .appFont(.title3.weight(.bold).design(.serif).monospacedDigit())
+                                .foregroundStyle(total >= 0 ? Self.mintGreen : AppTheme.terracotta)
                             if let estimated = analysis.estimatedWeightChangeKg {
                                 Text("≈ \(WeightFormat.signedKg(estimated))")
                                     .appFont(.subheadline.weight(.semibold))
@@ -1248,11 +1250,7 @@ struct WalkHomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(
-                    AppTheme.soft(Self.cobaltBlue, opacity: 0.08),
-                    in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
-                )
+                .appCard(padding: 13, heroWash: Self.cobaltBlue, leftStripe: Self.cobaltBlue)
             }
         }
     }
@@ -1384,14 +1382,14 @@ private struct WalkSoftPillButtonStyle: ButtonStyle {
             .padding(.vertical, verticalPadding)
             .background(
                 tint.map { AppTheme.soft($0, opacity: configuration.isPressed ? 0.24 : 0.12) }
-                    ?? Color(uiColor: .tertiarySystemFill).opacity(configuration.isPressed ? 0.95 : 0.75),
+                    ?? AppTheme.innerFill.opacity(configuration.isPressed ? 0.95 : 0.85),
                 in: Capsule()
             )
             .contentShape(Capsule())
     }
 }
 
-/// 通栏动作按钮：主按钮填充品牌色，次按钮浅灰底；胶囊形与全页按钮统一
+/// 通栏动作按钮：主按钮填充品牌色，次按钮亚麻底；胶囊形与全页按钮统一
 private struct WalkActionButtonStyle: ButtonStyle {
     let prominent: Bool
     var tint: Color = AppTheme.brand
@@ -1401,11 +1399,11 @@ private struct WalkActionButtonStyle: ButtonStyle {
             .appFont(.subheadline.weight(.semibold))
             .foregroundStyle(prominent ? Color.white : Color.primary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .padding(.vertical, 11)
             .background(
                 prominent
                     ? tint.opacity(configuration.isPressed ? 0.82 : 1)
-                    : Color(uiColor: .tertiarySystemFill).opacity(configuration.isPressed ? 0.95 : 0.75),
+                    : AppTheme.innerFill.opacity(configuration.isPressed ? 0.95 : 0.85),
                 in: Capsule()
             )
             .contentShape(Capsule())

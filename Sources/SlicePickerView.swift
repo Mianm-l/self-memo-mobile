@@ -39,7 +39,7 @@ struct SlicePickerView: View {
                             systemImage: "exclamationmark.triangle"
                         )
                         .appFont(.footnote)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(AppTheme.warning)
                     }
 
                     guideSection
@@ -63,12 +63,13 @@ struct SlicePickerView: View {
                     if let message {
                         Text(message)
                             .appFont(.footnote)
-                            .foregroundStyle(messageIsError ? Color.red : Color.green)
+                            .foregroundStyle(messageIsError ? AppTheme.danger : AppTheme.success)
                     }
                 }
                 .padding()
                 .padding(.bottom, 24)
             }
+            .appFormSurface()
             .navigationTitle("透明背景")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -188,7 +189,7 @@ struct SlicePickerView: View {
             if layout.pixelWidth >= layout.pixelHeight {
                 Label("检测到当前图片不是竖屏截图，请更换为竖屏桌面空白页截图", systemImage: "exclamationmark.triangle")
                     .appFont(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(AppTheme.warning)
             }
 
             Picker("桌面图标模式", selection: $iconMode) {
@@ -214,23 +215,23 @@ struct SlicePickerView: View {
                                 .appFont(.footnote.weight(.semibold))
                             if hasSaved {
                                 Circle()
-                                    .fill(Color.green)
+                                    .fill(AppTheme.success)
                                     .frame(width: 6, height: 6)
                             }
                         }
                         Text(fam.gridSpec)
                             .appFont(.caption2.monospacedDigit())
-                            .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                            .foregroundStyle(isSelected ? AppTheme.brand : .secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(
-                        isSelected ? Color.accentColor.opacity(0.16) : Color(uiColor: .tertiarySystemFill),
+                        isSelected ? AppTheme.brand.opacity(0.16) : AppTheme.innerFill,
                         in: RoundedRectangle(cornerRadius: 10)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 1.5)
+                            .strokeBorder(isSelected ? AppTheme.brand : .clear, lineWidth: 1.5)
                     )
                 }
                 .buttonStyle(.plain)
@@ -336,11 +337,11 @@ struct SlicePickerView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Color.green, in: Capsule())
+                            .background(AppTheme.success, in: Capsule())
                     } else if isSaved {
                         Image(systemName: "checkmark.circle.fill")
                             .appFont(.caption2)
-                            .foregroundStyle(.green)
+                            .foregroundStyle(AppTheme.success)
                     }
                 }
                 if let subtitle, !subtitle.isEmpty {
@@ -352,12 +353,12 @@ struct SlicePickerView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background(
-                isSelected ? Color.accentColor.opacity(0.16) : Color(uiColor: .tertiarySystemFill),
+                isSelected ? AppTheme.brand.opacity(0.16) : AppTheme.innerFill,
                 in: RoundedRectangle(cornerRadius: 10)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 1.5)
+                    .strokeBorder(isSelected ? AppTheme.brand : .clear, lineWidth: 1.5)
             )
         }
         .buttonStyle(.plain)
@@ -442,7 +443,7 @@ struct SlicePickerView: View {
                 // 当前选中的定位高亮边框 + 模拟透明内容预览
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .strokeBorder(Color.white, lineWidth: 2)
-                    .shadow(color: Color.accentColor.opacity(0.6), radius: 4)
+                    .shadow(color: AppTheme.brand.opacity(0.6), radius: 4)
                     .frame(width: activeDisplayRect.width, height: activeDisplayRect.height)
                     .overlay {
                         if showWidgetOverlayPreview {
@@ -455,7 +456,7 @@ struct SlicePickerView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color.accentColor, in: Capsule())
+                            .background(AppTheme.brand, in: Capsule())
                             .padding(6)
                     }
                     .offset(x: activeDisplayRect.minX, y: activeDisplayRect.minY)
@@ -728,13 +729,13 @@ struct SlicePickerView: View {
                                     if isDef {
                                         Text("默认")
                                             .appFont(.system(size: 9.5, weight: .bold))
-                                            .foregroundStyle(.green)
+                                            .foregroundStyle(AppTheme.success)
                                     }
                                 }
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
                                 .background(
-                                    isDef ? Color.green.opacity(0.14) : Color(uiColor: .tertiarySystemFill),
+                                    isDef ? AppTheme.success.opacity(0.14) : AppTheme.innerFill,
                                     in: Capsule()
                                 )
                             }

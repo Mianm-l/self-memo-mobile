@@ -2218,6 +2218,7 @@ struct MedicalSummaryExportSheet: View {
                     Toggle("化验单包含全部正常指标", isOn: $options.includeNormalLabItems)
                     Toggle("附带临床意义 / 诊断提示原文", isOn: $options.includeClinicalHints)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if let shareURL {
                     Section("PDF 预览与发送") {
@@ -2265,6 +2266,7 @@ struct MedicalSummaryExportSheet: View {
                             Label("保存到「文件」App", systemImage: "folder.badge.plus")
                         }
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 if let statusMessage {
@@ -2273,8 +2275,10 @@ struct MedicalSummaryExportSheet: View {
                             .appFont(.footnote)
                             .foregroundStyle(AppTheme.success)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .navigationTitle("\(pet?.name ?? "宠物") · 生成病历 PDF")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

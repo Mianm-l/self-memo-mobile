@@ -46,7 +46,7 @@ struct WalkWidgetView: View {
                         }
                         .clipped()
                 } else {
-                    Color(uiColor: .systemBackground)
+                    AppTheme.cardBackground
                 }
             }
             .widgetURL(deepLinkURL)
@@ -91,7 +91,7 @@ struct WalkWidgetView: View {
             headerRow(pet: pet, snapshot: snapshot)
             Spacer(minLength: 0)
             Text(primaryValue(snapshot))
-                .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 26, weight: .bold, design: .serif).monospacedDigit())
                 .foregroundStyle(primaryColor(snapshot))
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
@@ -113,7 +113,7 @@ struct WalkWidgetView: View {
                 headerRow(pet: pet, snapshot: snapshot)
                 Spacer(minLength: 0)
                 Text(primaryValue(snapshot))
-                    .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 26, weight: .bold, design: .serif).monospacedDigit())
                     .foregroundStyle(primaryColor(snapshot))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

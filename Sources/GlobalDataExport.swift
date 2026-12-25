@@ -665,6 +665,7 @@ struct GlobalDataExportSheet: View {
                 } footer: {
                     Text("一次生成一个 .zip，内含 3 个模块的完整数据，按模块分目录存放，并附 manifest.json 与导出说明。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第二步 · 打包（进度）
                 Section {
@@ -713,6 +714,7 @@ struct GlobalDataExportSheet: View {
                 } footer: {
                     Text("所有数据都在本机生成，不会上传到任何服务器。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第三步 · 保存与分享
                 Section {
@@ -735,6 +737,7 @@ struct GlobalDataExportSheet: View {
                 } header: {
                     SheetStepHeader(step: 3, title: "保存与分享", subtitle: result == nil ? "等待打包" : "zip 已就绪")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if let statusMessage {
                     Section {
@@ -743,8 +746,10 @@ struct GlobalDataExportSheet: View {
                     } header: {
                         Text("结果反馈")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("全量数据导出")
             .navigationBarTitleDisplayMode(.inline)

@@ -370,7 +370,7 @@ struct WalkStatsView: View {
             Spacer(minLength: 0)
             if day.status == .restDay {
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .fill(AppTheme.innerFill)
                     .frame(height: 16)
                     .overlay {
                         Text("没遛")

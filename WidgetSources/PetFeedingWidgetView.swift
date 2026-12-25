@@ -49,7 +49,7 @@ struct PetFeedingWidgetView: View {
                         }
                         .clipped()
                 } else {
-                    Color(uiColor: .systemBackground)
+                    AppTheme.cardBackground
                 }
             }
             .widgetURL(widgetDeepLinkURL)
@@ -115,7 +115,7 @@ struct PetFeedingWidgetView: View {
             HStack(spacing: 10) {
                 WidgetProgressRing(progress: clamped, lineWidth: 4.5, tint: WidgetTheme.brand, track: trackColor) {
                     Text("\(pct)%")
-                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .font(.system(size: 10, weight: .bold, design: .serif).monospacedDigit())
                         .foregroundStyle(.primary)
                 }
                 .frame(width: 44, height: 44)
@@ -202,7 +202,7 @@ struct PetFeedingWidgetView: View {
                 WidgetProgressRing(progress: clamped, lineWidth: 5, tint: WidgetTheme.brand, track: trackColor) {
                     VStack(spacing: 0) {
                         Text("\(pct)%")
-                            .font(.system(size: 13, weight: .heavy).monospacedDigit())
+                            .font(.system(size: 13, weight: .heavy, design: .serif).monospacedDigit())
                         Text("kcal")
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)

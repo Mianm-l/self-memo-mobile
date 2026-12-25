@@ -703,7 +703,7 @@ struct FeedingSummaryView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(
-                                !period.canStepForward ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .tertiarySystemFill),
+                                !period.canStepForward ? Self.cobaltBlue.opacity(0.16) : AppTheme.innerFill,
                                 in: Capsule()
                             )
                     }
@@ -763,7 +763,7 @@ struct FeedingSummaryView: View {
             HStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 5)
+                        .stroke(AppTheme.trackFill, lineWidth: 5)
                     Circle()
                         .trim(from: 0, to: clampedProgress)
                         .stroke(ringColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
@@ -855,7 +855,7 @@ struct FeedingSummaryView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-            dotColor?.opacity(0.12) ?? Color(uiColor: .tertiarySystemFill),
+            dotColor?.opacity(0.12) ?? AppTheme.innerFill,
             in: Capsule()
         )
     }
@@ -925,7 +925,7 @@ struct FeedingSummaryView: View {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color(uiColor: .tertiarySystemFill))
+                                .fill(AppTheme.trackFill)
                             if bucket.totalKcal > 0 {
                                 Capsule()
                                     .fill(bucket.slot.color.opacity(0.85))
@@ -958,7 +958,7 @@ struct FeedingSummaryView: View {
             ForEach(buckets) { bucket in
                 let kcal = bucket.summary.totalKcal
                 let barColor: Color = kcal <= 0
-                    ? Color(uiColor: .tertiarySystemFill)
+                    ? AppTheme.innerFill
                     : statusColor(forRatio: kcal / targetKcal, hasData: true)
 
                 BarMark(
@@ -994,7 +994,7 @@ struct FeedingSummaryView: View {
             ForEach(buckets) { bucket in
                 let kcal = bucket.summary.totalKcal
                 let barColor: Color = kcal <= 0
-                    ? Color(uiColor: .tertiarySystemFill)
+                    ? AppTheme.innerFill
                     : statusColor(forRatio: kcal / targetKcal, hasData: true)
 
                 BarMark(
@@ -1164,7 +1164,7 @@ struct FeedingSummaryView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(
-                isSelected ? Self.cobaltBlue : Color(uiColor: .tertiarySystemFill),
+                isSelected ? Self.cobaltBlue : AppTheme.innerFill,
                 in: Capsule()
             )
         }
@@ -1205,7 +1205,7 @@ struct FeedingSummaryView: View {
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
-                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                    .background(AppTheme.innerFill, in: Capsule())
                             }
 
                             if granularity == .day {
@@ -1237,7 +1237,7 @@ struct FeedingSummaryView: View {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color(uiColor: .tertiarySystemFill))
+                                .fill(AppTheme.trackFill)
                             Capsule()
                                 .fill(item.category.color.opacity(0.85))
                                 .frame(width: Swift.max(4, geo.size.width * barRatio))

@@ -1,65 +1,93 @@
 import SwiftUI
 import UIKit
 
-/// 全局 Design Token 2.0（「温润秩序 · Warm Precision」）与通用卡片/胶囊样式。
+/// 全局 Design Token 3.0（「素纸手记 · Paper & Ink」）与通用手帐卡片/胶囊样式。
 /// App 主体与 MemoWidget 扩展共用：
-/// - 浅色：温润矿石白画布 #F4F5F8 + 纯白浮层卡片 + 0.5pt 细描边与微投影；
-/// - 深色：深邃曜石 #0B0E14 + 浮层 #141923 + 内嵌 #1C2331 + 高亮自适应语义色；
-/// - `brand` 只用于主按钮、选中态、当前进度/活跃指示，不再表示「未达标 / 差值」；
-/// - 未达标用 `neutralData`，达标用 `success`，超限/需确认用 `warning`，删除/高危用 `danger`；
-/// - 医疗/用药用 `medical`，户外/低速用 `walkTeal`，设备来源徽标用冷灰 `deviceBadge`；
-/// - 大卡片圆角 20、内嵌块/子卡 14、徽标/按钮统一 Capsule。
+/// - 浅色（奶油宣纸）：画布 #F6F2EA + 象牙浮层 #FFFDF9 + 亚麻内嵌 #EFE9DD + 松烟墨文字；
+/// - 深色（深夜书房）：黑胡桃画布 #13110F + 胡桃纸浮层 #1D1916 + 深咖亚麻 #26211D；
+/// - `brand`（鼠尾草墨绿 #3D6B58 / #6FA88E）用于主操作、活跃进度、选中态；
+/// - `terracotta`（陶土暖橘 #C86D44 / #E28B64）用于进食缺口补餐、重点手帐点缀；
+/// - `success` 青苔薄荷、`warning` 姜黄琥珀、`danger` 朱砂印泥、`medical` 乌梅紫褐、`walkTeal` 湖山青、`deviceBadge` 铅笔灰；
+/// - 保持系统原生 iOS 26 Liquid Glass 悬浮标签栏与顶栏玻璃工具胶囊。
 enum AppTheme {
     // MARK: - 自适应语义色
 
-    static let brand = adaptiveColor(light: "#2563EB", dark: "#4F8EFF")
-    static let success = adaptiveColor(light: "#10B981", dark: "#34D399")
-    static let warning = adaptiveColor(light: "#F59E0B", dark: "#FBBF24")
-    static let danger = adaptiveColor(light: "#EF4444", dark: "#F87171")
-    static let medical = adaptiveColor(light: "#7C3AED", dark: "#A78BFA")
-    static let walkTeal = adaptiveColor(light: "#0D9488", dark: "#2DD4BF")
-    /// 手表 / 手机等设备来源徽标：冷灰，避免和「超限 / 提醒」的琥珀色混淆
-    static let deviceBadge = adaptiveColor(light: "#64748B", dark: "#94A3B8")
-    /// 未达标 / 中性数据（柱状图、状态圆点）：不再用品牌蓝表示「差值」
-    static let neutralData = Color(uiColor: .systemGray2)
+    static let brand = adaptiveColor(light: "#3D6B58", dark: "#6FA88E")
+    static let terracotta = adaptiveColor(light: "#C86D44", dark: "#E28B64")
+    static let success = adaptiveColor(light: "#4B8B6B", dark: "#6BC295")
+    static let warning = adaptiveColor(light: "#C98A2B", dark: "#E5AD4B")
+    static let danger = adaptiveColor(light: "#C44536", dark: "#E56E5E")
+    static let medical = adaptiveColor(light: "#7A5378", dark: "#B388B1")
+    static let walkTeal = adaptiveColor(light: "#2F7A78", dark: "#5CB3B0")
+    /// 手表 / 手机等设备来源徽标：铅笔灰，避免和「超限 / 提醒」的琥珀色混淆
+    static let deviceBadge = adaptiveColor(light: "#7B746C", dark: "#A0988E")
+    /// 未达标 / 中性数据（柱状图、状态圆点）
+    static let neutralData = adaptiveColor(light: "#A89E91", dark: "#7C7368")
 
-    // MARK: - 表面层级（浅色矿石白 / 深色曜石）
+    // MARK: - 表面层级（浅色奶油宣纸 / 深色深夜书房）
 
-    static let pageBackground = adaptiveColor(light: "#F4F5F8", dark: "#0B0E14")
-    static let cardBackground = adaptiveColor(light: "#FFFFFF", dark: "#141923")
-    static let innerFill = adaptiveColor(light: "#F0F2F7", dark: "#1C2331")
+    static let pageBackground = adaptiveColor(light: "#F6F2EA", dark: "#13110F")
+    static let cardBackground = adaptiveColor(light: "#FFFDF9", dark: "#1D1916")
+    static let innerFill = adaptiveColor(light: "#EFE9DD", dark: "#26211D")
 
     static let cardBorder = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.08)
-            : UIColor(red: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.06)
+            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.085)
+            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.085)
+    })
+
+    static let dashedLine = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.12)
+            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.12)
+    })
+
+    /// 进度条 / 进度环底轨（宣纸墨色 9% / 深夜暖白 11%）
+    static let trackFill = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.11)
+            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.09)
+    })
+
+    /// 透明小组件暖纸磨砂护目底（浅色 #FCF9F2 78% / 深色 #1C1815 80%）
+    static let widgetScrim = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 28 / 255, green: 24 / 255, blue: 21 / 255, alpha: 0.80)
+            : UIColor(red: 252 / 255, green: 249 / 255, blue: 242 / 255, alpha: 0.78)
+    })
+
+    /// 透明小组件内嵌块底（浅色墨 6% / 深色暖白 8%）
+    static let widgetInnerFill = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.08)
+            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.06)
     })
 
     static let cardShadow = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor.black.withAlphaComponent(0.32)
-            : UIColor(red: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.04)
+            ? UIColor.black.withAlphaComponent(0.40)
+            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.045)
     })
 
     // MARK: - 圆角与间距
 
     /// 大卡片（Hero 卡、主功能卡、餐次/汇总大卡）
-    static let cardRadius: CGFloat = 20
+    static let cardRadius: CGFloat = 18
     /// 内嵌块 / 子卡（小图框、记录行容器、提示条）
-    static let innerRadius: CGFloat = 14
+    static let innerRadius: CGFloat = 13
     /// 卡片内边距
-    static let cardPadding: CGFloat = 16
+    static let cardPadding: CGFloat = 14
     /// 内嵌块内边距
-    static let innerPadding: CGFloat = 12
+    static let innerPadding: CGFloat = 11
     /// 卡片 / 区块间距
-    static let sectionSpacing: CGFloat = 14
+    static let sectionSpacing: CGFloat = 12
     /// 原生 TabView 自动下发底部安全区，滚动内容只需轻度呼吸留白
     static let tabBarClearance: CGFloat = 16
 
     // MARK: - 色底与内部解析
 
-    /// 语义色浅底（默认 14% 不透明度），用于徽标底、轻提示底
-    static func soft(_ color: Color, opacity: Double = 0.14) -> Color {
+    /// 语义色浅底（默认 13% 不透明度），用于徽标底、轻提示底
+    static func soft(_ color: Color, opacity: Double = 0.13) -> Color {
         color.opacity(opacity)
     }
 
@@ -86,12 +114,33 @@ enum AppTheme {
     }
 }
 
-// MARK: - 卡片修饰器
+// MARK: - 卡片与手帐装帧修饰器
 
-/// 大卡片：白/深石浮层 + 20pt 连续圆角 + 细描边 + 微投影 + 可选顶部微光晕
+/// 素纸手记虚线分隔：比生硬灰线更轻量，保留手帐段落呼吸感
+struct AppDashedDivider: View {
+    var color: Color = AppTheme.dashedLine
+
+    var body: some View {
+        DashedLineShape()
+            .stroke(color, style: StrokeStyle(lineWidth: 0.9, dash: [4, 3]))
+            .frame(height: 1)
+    }
+}
+
+private struct DashedLineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
+/// 大卡片：象牙纸/胡桃纸浮层 + 18pt 连续圆角 + 细描边 + 微暖影 + 可选顶部微光晕 + 可选左边线印记色条
 struct AppCardModifier: ViewModifier {
     var padding: CGFloat = AppTheme.cardPadding
     var heroWash: Color? = nil
+    var leftStripe: Color? = nil
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
@@ -103,7 +152,7 @@ struct AppCardModifier: ViewModifier {
                     if let heroWash {
                         shape.fill(
                             LinearGradient(
-                                colors: [heroWash.opacity(0.065), Color.clear],
+                                colors: [heroWash.opacity(0.068), Color.clear],
                                 startPoint: .top,
                                 endPoint: .center
                             )
@@ -111,12 +160,20 @@ struct AppCardModifier: ViewModifier {
                     }
                 }
             }
-            .overlay(shape.strokeBorder(AppTheme.cardBorder, lineWidth: 0.5))
-            .shadow(color: AppTheme.cardShadow, radius: 10, x: 0, y: 2)
+            .overlay(alignment: .leading) {
+                if let leftStripe {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(leftStripe)
+                        .frame(width: 3.5)
+                        .padding(.vertical, 13)
+                }
+            }
+            .overlay(shape.strokeBorder(AppTheme.cardBorder, lineWidth: 0.6))
+            .shadow(color: AppTheme.cardShadow, radius: 9, x: 0, y: 2)
     }
 }
 
-/// 内嵌块 / 子卡：14pt 连续圆角 + 12pt 内边距 + 指定底色
+/// 内嵌块 / 子卡：13pt 连续圆角 + 11pt 内边距 + 指定亚麻底色
 struct AppInnerCardModifier: ViewModifier {
     var padding: CGFloat = AppTheme.innerPadding
     var fill: Color = AppTheme.innerFill
@@ -131,10 +188,23 @@ struct AppInnerCardModifier: ViewModifier {
     }
 }
 
+/// Form / List 统一暖纸底色修饰器：消除系统弹窗或二级列表页的冷灰底色割裂感
+struct AppFormSurfaceModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.pageBackground.ignoresSafeArea())
+    }
+}
+
 extension View {
     /// 大卡片容器（Hero 卡、主功能卡、餐次/汇总大卡）
-    func appCard(padding: CGFloat = AppTheme.cardPadding, heroWash: Color? = nil) -> some View {
-        modifier(AppCardModifier(padding: padding, heroWash: heroWash))
+    func appCard(
+        padding: CGFloat = AppTheme.cardPadding,
+        heroWash: Color? = nil,
+        leftStripe: Color? = nil
+    ) -> some View {
+        modifier(AppCardModifier(padding: padding, heroWash: heroWash, leftStripe: leftStripe))
     }
 
     /// 内嵌块 / 子卡容器（提示条、判定块、目标同步条等）
@@ -146,11 +216,16 @@ extension View {
     func appTabBarBottomInset() -> some View {
         padding(.bottom, AppTheme.tabBarClearance)
     }
+
+    /// Form / List 统一暖宣纸/深夜胡桃画布背景
+    func appFormSurface() -> some View {
+        modifier(AppFormSurfaceModifier())
+    }
 }
 
 // MARK: - 徽标与三层级胶囊按钮
 
-/// 胶囊徽标：语义色 14% 底 + 语义色文字
+/// 胶囊徽标：语义色 13% 底 + 语义色文字
 struct AppBadge: View {
     let text: String
     var color: Color = AppTheme.brand
@@ -177,7 +252,7 @@ struct AppPrimaryPillButtonStyle: ButtonStyle {
             .appFont(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, compact ? 13 : 16)
-            .frame(minHeight: compact ? 32 : 44)
+            .frame(minHeight: compact ? 32 : 42)
             .background(
                 LinearGradient(
                     colors: [tint.opacity(0.90), tint],
@@ -189,7 +264,7 @@ struct AppPrimaryPillButtonStyle: ButtonStyle {
             .overlay(
                 Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
             )
-            .shadow(color: tint.opacity(configuration.isPressed ? 0.14 : 0.24), radius: 8, x: 0, y: 3)
+            .shadow(color: tint.opacity(configuration.isPressed ? 0.14 : 0.22), radius: 8, x: 0, y: 3)
             .opacity(configuration.isPressed ? 0.90 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .contentShape(Capsule())
@@ -209,13 +284,13 @@ struct AppSecondaryPillButtonStyle: ButtonStyle {
             .appFont(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, compact ? 12 : 14)
-            .frame(minHeight: compact ? 32 : 44)
+            .frame(minHeight: compact ? 32 : 42)
             .background(
                 AppTheme.soft(tint, opacity: configuration.isPressed ? 0.22 : 0.12),
                 in: Capsule()
             )
             .overlay(
-                Capsule().strokeBorder(tint.opacity(0.24), lineWidth: 0.8)
+                Capsule().strokeBorder(tint.opacity(0.26), lineWidth: 0.8)
             )
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .contentShape(Capsule())
@@ -224,7 +299,7 @@ struct AppSecondaryPillButtonStyle: ButtonStyle {
     }
 }
 
-/// 胶囊幽灵按钮（第 3 层级）：中性内嵌填充底
+/// 胶囊幽灵按钮（第 3 层级）：中性亚麻填充底
 struct AppGhostPillButtonStyle: ButtonStyle {
     var compact: Bool = false
     @Environment(\.isEnabled) private var isEnabled

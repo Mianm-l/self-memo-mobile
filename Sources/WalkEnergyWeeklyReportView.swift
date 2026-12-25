@@ -188,7 +188,7 @@ struct WalkEnergyWeeklyReportView: View {
                             )
                             .foregroundStyle(day.isValid
                                 ? (balance >= 0 ? Self.mintGreen.opacity(0.75) : Self.amberOrange.opacity(0.75))
-                                : Color(uiColor: .tertiarySystemFill))
+                                : AppTheme.innerFill)
                             .cornerRadius(3)
                         }
                     }

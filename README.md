@@ -214,8 +214,8 @@ self-memo-mobile/
 ├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
 │   ├── MouseMemoApp.swift             # 入口:5 个页签系统原生 TabView、设置 sheet 唤起与外部文件/URL 分发
-│   ├── AppChrome.swift                # 全站统一紧凑玻璃页头 AppPageHeader(标题+状态胶囊+工具胶囊+⚙️)、AppSearchBar 与设置环境值
-│   ├── AppTheme.swift                 # 全局 Design Token 2.0(自适应语义色/矿石白与曜石表面/圆角/间距)与 appCard、AppBadge、三层级胶囊按钮(两个 target 共用)
+│   ├── AppChrome.swift                # 全站统一紧凑玻璃页头 AppPageHeader(25pt 衬线标题+状态胶囊+工具胶囊+⚙️)、AppSearchBar 与设置/跨页签环境值
+│   ├── AppTheme.swift                 # 全局 Design Token 3.0「素纸手记」(自适应语义色/奶油宣纸与深夜书房表面/圆角/间距)与 appCard(leftStripe)、AppDashedDivider、appFormSurface、AppBadge、三层级胶囊按钮(两个 target 共用)
 │   ├── AppFont.swift                  # 可缩放字体 AppFont 与 .appFont() 修饰器,按全局倍率解析字号(两个 target 共用,小组件默认 1.0)
 │   ├── FontSizeSettings / FontSizeSettingsView   # 字体大小配置(区间/标准值/动态刻度)、持久化 Store 与微信样式预览 + 滑块页
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView / ToggleLiveActivityIntent   # 今日待办、实时活动、快捷指令

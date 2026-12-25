@@ -18,6 +18,7 @@ struct VoiceExportSheet: View {
                 optionsSection
                 previewSection
             }
+            .appFormSurface()
             .navigationTitle("导出纪要")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -38,6 +39,7 @@ struct VoiceExportSheet: View {
         } header: {
             Text("导出格式")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private func formatRow(_ format: VoiceExportFormat) -> some View {
@@ -81,6 +83,7 @@ struct VoiceExportSheet: View {
             } header: {
                 Text("内容选项")
             }
+            .listRowBackground(AppTheme.cardBackground)
         } else if options.format.usesUtteranceOptions {
             Section {
                 Toggle("显示说话人", isOn: $options.includeSpeakers)
@@ -94,6 +97,7 @@ struct VoiceExportSheet: View {
             } header: {
                 Text("内容选项")
             }
+            .listRowBackground(AppTheme.cardBackground)
         }
     }
 
@@ -107,6 +111,7 @@ struct VoiceExportSheet: View {
         } footer: {
             previewFooter
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     @ViewBuilder

@@ -386,7 +386,7 @@ struct TodayView: View {
             HStack(spacing: 14) {
                 ZStack {
                     Circle()
-                        .stroke(Color(uiColor: .tertiarySystemFill), lineWidth: 5)
+                        .stroke(AppTheme.innerFill, lineWidth: 5)
                     Circle()
                         .trim(from: 0, to: min(max(ringProgress, 0), 1))
                         .stroke(ringColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
@@ -399,7 +399,7 @@ struct TodayView: View {
                             .foregroundStyle(AppTheme.success)
                     } else {
                         Text("\(pct)%")
-                            .appFont(.system(size: 12, weight: .bold).monospacedDigit())
+                            .appFont(.system(size: 13, weight: .bold).design(.serif).monospacedDigit())
                             .foregroundStyle(.primary)
                     }
                 }
@@ -431,8 +431,7 @@ struct TodayView: View {
                 }
             }
 
-            Divider()
-                .opacity(0.7)
+            AppDashedDivider()
 
             VStack(alignment: .leading, spacing: 10) {
                 if !nonEmptyGroups.isEmpty {
@@ -453,7 +452,7 @@ struct TodayView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .background(AppTheme.innerFill, in: Capsule())
                 .fixedSize()
         } else if isAllDone {
             HStack(spacing: 3) {
@@ -473,7 +472,7 @@ struct TodayView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .background(AppTheme.innerFill, in: Capsule())
                 .fixedSize()
         }
     }
@@ -493,7 +492,7 @@ struct TodayView: View {
         } else {
             HStack(spacing: 6) {
                 Text("还剩 \(stats.pending) 项待办")
-                    .appFont(.headline.weight(.bold))
+                    .appFont(.headline.weight(.bold).design(.serif))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -639,7 +638,7 @@ struct TodayView: View {
             .padding(.trailing, 8)
             .padding(.vertical, 7)
             .background(
-                Color(uiColor: .tertiarySystemFill).opacity(0.65),
+                AppTheme.innerFill,
                 in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
             )
 
@@ -700,7 +699,7 @@ struct TodayView: View {
                 }
             }
             .padding(3)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .background(AppTheme.innerFill, in: Capsule())
 
             Spacer()
 
@@ -738,10 +737,6 @@ struct TodayView: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(group.readableColor)
-                    .frame(width: 4, height: 18)
-
                 Text(group.listName)
                     .appFont(.headline.weight(.bold))
                     .lineLimit(1)
@@ -786,7 +781,7 @@ struct TodayView: View {
             .padding(.bottom, 10)
 
             if !group.pending.isEmpty {
-                Divider()
+                AppDashedDivider()
                     .padding(.horizontal, 14)
 
                 ForEach(Array(group.pending.enumerated()), id: \.element.itemID) { index, item in
@@ -805,7 +800,7 @@ struct TodayView: View {
                     .transition(.opacity)
 
                     if index < group.pending.count - 1 {
-                        Divider()
+                        AppDashedDivider()
                             .padding(.leading, 48)
                             .padding(.trailing, 14)
                     }
@@ -817,7 +812,7 @@ struct TodayView: View {
                     Text("已完成 \(group.completed.count)")
                         .appFont(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
-                    VStack { Divider() }
+                    AppDashedDivider()
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, group.pending.isEmpty ? 2 : 8)
@@ -840,7 +835,7 @@ struct TodayView: View {
                     .transition(.opacity)
 
                     if index < group.completed.count - 1 {
-                        Divider()
+                        AppDashedDivider()
                             .padding(.leading, 48)
                             .padding(.trailing, 14)
                     }
@@ -848,7 +843,7 @@ struct TodayView: View {
             }
         }
         .padding(.bottom, 6)
-        .appCard(padding: 0)
+        .appCard(padding: 0, leftStripe: group.readableColor)
     }
 
     // MARK: - Unified Agenda Section (Calendar-style)
@@ -890,7 +885,7 @@ struct TodayView: View {
             .padding(.top, 13)
             .padding(.bottom, 10)
 
-            Divider()
+            AppDashedDivider()
                 .padding(.horizontal, 14)
 
             if pending.isEmpty {
@@ -920,7 +915,7 @@ struct TodayView: View {
                     .transition(.opacity)
 
                     if index < pending.count - 1 {
-                        Divider()
+                        AppDashedDivider()
                             .padding(.leading, 48)
                             .padding(.trailing, 14)
                     }
@@ -928,7 +923,7 @@ struct TodayView: View {
             }
         }
         .padding(.bottom, 6)
-        .appCard(padding: 0)
+        .appCard(padding: 0, leftStripe: AppTheme.brand)
 
         if showCompleted, !completed.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -1290,7 +1285,7 @@ private struct TodayChip<Trailing: View>: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            isSelected ? accent.opacity(0.16) : Color(uiColor: .tertiarySystemFill),
+            isSelected ? accent.opacity(0.16) : AppTheme.innerFill,
             in: Capsule()
         )
         .overlay(
@@ -1332,7 +1327,7 @@ private struct TodaySecondaryPillButtonStyle: ButtonStyle {
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .background(
-                Color(uiColor: .tertiarySystemFill).opacity(configuration.isPressed ? 0.95 : 0.65),
+                AppTheme.innerFill.opacity(configuration.isPressed ? 0.95 : 0.65),
                 in: Capsule()
             )
             .contentShape(Capsule())
@@ -1367,6 +1362,7 @@ private struct QuickCreateReminderSheet: View {
                     TextField("备注（可选）", text: $notes, axis: .vertical)
                         .lineLimit(2...4)
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if !listOptions.isEmpty {
                     Section("所属分类") {
@@ -1394,6 +1390,7 @@ private struct QuickCreateReminderSheet: View {
                             .padding(.vertical, 4)
                         }
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 Section("时间与重复") {
@@ -1410,6 +1407,7 @@ private struct QuickCreateReminderSheet: View {
                         }
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if let errorMessage {
                     Section {
@@ -1417,8 +1415,10 @@ private struct QuickCreateReminderSheet: View {
                             .appFont(.footnote)
                             .foregroundStyle(AppTheme.danger)
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .animation(.snappy(duration: 0.2), value: includeDueTime)
             .navigationTitle("新建今日待办")
             .navigationBarTitleDisplayMode(.inline)

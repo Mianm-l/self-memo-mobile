@@ -638,7 +638,7 @@ struct FeedingLogSheet: View {
                     Text("-5")
                         .appFont(.subheadline.weight(.bold).monospacedDigit())
                         .frame(width: 40, height: 36)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
 
@@ -658,7 +658,7 @@ struct FeedingLogSheet: View {
                     Text("+5")
                         .appFont(.subheadline.weight(.bold).monospacedDigit())
                         .frame(width: 40, height: 36)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
             }

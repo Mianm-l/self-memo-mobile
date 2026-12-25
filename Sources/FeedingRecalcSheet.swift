@@ -98,6 +98,7 @@ struct FeedingRecalcSheet: View {
                 }
                 previewSection(plan)
             }
+            .appFormSurface()
             .navigationTitle("重算进食记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -181,6 +182,7 @@ struct FeedingRecalcSheet: View {
         } footer: {
             Text("只重算关联了进食项目的记录。单次识图记录与已删除项目的记录没有最新数据可依，不会被改动。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private func previewSection(_ plan: FeedingRecalcPlan) -> some View {
@@ -220,6 +222,7 @@ struct FeedingRecalcSheet: View {
         } footer: {
             Text("重算只更新记录的热量与蛋白/脂肪/碳水，并同步项目的计算方式与分类；克重、餐次与备注保持不变。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private func groupRow(_ group: FeedingRecalcGroup) -> some View {
@@ -279,6 +282,7 @@ struct FeedingRecalcSheet: View {
         } footer: {
             Text("关闭本页面后无法再撤销。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     // MARK: - Helpers

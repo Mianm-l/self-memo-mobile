@@ -17,7 +17,7 @@ private struct ScannedPageThumbnail: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Color(uiColor: .tertiarySystemFill)
+                AppTheme.innerFill
             }
         }
         .task(id: ObjectIdentifier(image)) {
@@ -224,6 +224,7 @@ struct ReportScannerSheet: View {
                 noteSection
                 saveSection
             }
+            .appFormSurface()
             .navigationTitle(isEditingExisting ? "编辑检测报告" : "扫描录入检测报告")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -357,6 +358,7 @@ struct ReportScannerSheet: View {
         } footer: {
             Text(isEditingExisting ? "正在编辑已有报告：核对表头与指标后保存。" : "按「采集 → 核对 → 保存」三步完成录入，识别结果可逐项修改。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private func scanStepBadge(index: Int, title: String, state: ReportScanStepState) -> some View {
@@ -369,7 +371,7 @@ struct ReportScannerSheet: View {
         return HStack(spacing: 5) {
             ZStack {
                 Circle()
-                    .fill(state == .pending ? Color(uiColor: .tertiarySystemFill) : AppTheme.soft(tint, opacity: 0.16))
+                    .fill(state == .pending ? AppTheme.innerFill : AppTheme.soft(tint, opacity: 0.16))
                 if state == .done {
                     Image(systemName: "checkmark")
                         .appFont(.system(size: 9, weight: .heavy))
@@ -422,6 +424,7 @@ struct ReportScannerSheet: View {
         } footer: {
             Text(isRecognizing ? "正在识别中，完成后即可保存。" : "保存后可在报告详情中继续编辑、校对或追加扫描页。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var scanAcquisitionSection: some View {
@@ -503,6 +506,7 @@ struct ReportScannerSheet: View {
         } footer: {
             Text("支持拍照、相册多图或导入 PDF 报告；在微信里打开 PDF 点右上角「用其他应用打开」→「随手备忘」也可直接转发导入识别。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var thumbnailStripSection: some View {
@@ -565,6 +569,7 @@ struct ReportScannerSheet: View {
         } header: {
             Text(importedPDFURL != nil ? "PDF 页面预览（共 \(importedPDFPageCount) 页）" : "已采集页面（\(capturedImages.count) 页）")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private func statusBannerSection(message: String, isError: Bool) -> some View {
@@ -580,6 +585,7 @@ struct ReportScannerSheet: View {
                 .appFont(.caption.weight(.semibold))
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var petAndMergeSection: some View {
@@ -640,6 +646,7 @@ struct ReportScannerSheet: View {
                 }
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var headerMetadataSection: some View {
@@ -687,6 +694,7 @@ struct ReportScannerSheet: View {
                     .multilineTextAlignment(.trailing)
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var labItemsReviewSection: some View {
@@ -759,6 +767,7 @@ struct ReportScannerSheet: View {
         } header: {
             Text("② 核对：检验指标（点击行可修改数值）")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var narrativeReviewSection: some View {
@@ -779,7 +788,7 @@ struct ReportScannerSheet: View {
                     } label: {
                         Image(systemName: "trash")
                             .appFont(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.danger)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 4)
@@ -847,6 +856,7 @@ struct ReportScannerSheet: View {
                 }
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var noteSection: some View {
@@ -854,6 +864,7 @@ struct ReportScannerSheet: View {
             TextField("例如：医生口头交代、复查安排等", text: $note, axis: .vertical)
                 .lineLimit(2...5)
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var rawTextSheet: some View {
@@ -1215,6 +1226,7 @@ struct LabIndicatorEditorSheet: View {
                             .multilineTextAlignment(.trailing)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("检测数值与参考") {
                     HStack {
@@ -1244,6 +1256,7 @@ struct LabIndicatorEditorSheet: View {
                             .multilineTextAlignment(.trailing)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("异常状态") {
                     Toggle("按参考范围自动判定", isOn: $useAutoFlag)
@@ -1256,7 +1269,9 @@ struct LabIndicatorEditorSheet: View {
                         .pickerStyle(.segmented)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle(existingItem == nil ? "添加指标" : "校对指标")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -79,6 +79,7 @@ struct PetFeedingBackupSheet: View {
                 } header: {
                     SheetStepHeader(step: 1, title: "当前本地数据", subtitle: "备份范围：宠物进食全量")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第二步 · 导出备份
                 Section {
@@ -98,6 +99,7 @@ struct PetFeedingBackupSheet: View {
                 } footer: {
                     Text("导出的 JSON 包含全部宠物档案、设定的进食项目（含营养比例与单一原料）以及所有历史喂食明细。如需一次导出全部模块，用「设置 → 全量数据导出」。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第三步 · 从备份恢复
                 Section {
@@ -111,6 +113,7 @@ struct PetFeedingBackupSheet: View {
                 } footer: {
                     Text("选择备份文件后会先解析预览条目数量，再由你选择「全量覆盖恢复」或「按 ID 合并补充」。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if !store.pets.isEmpty {
                     Section {
@@ -124,6 +127,7 @@ struct PetFeedingBackupSheet: View {
                     } footer: {
                         Text("支持选择单只宠物或全部宠物逐只生成独立 A4 PDF 报告，默认导出全量时间，也可手动选择起止日期。")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 if let statusMessage {
@@ -133,8 +137,10 @@ struct PetFeedingBackupSheet: View {
                     } header: {
                         Text("结果反馈")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("数据导出与导入")
             .navigationBarTitleDisplayMode(.inline)

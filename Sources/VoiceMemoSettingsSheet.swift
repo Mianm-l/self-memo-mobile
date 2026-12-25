@@ -54,6 +54,7 @@ struct VoiceMemoSettingsSheet: View {
                 dictionaryHotwordsSection
                 systemPermissionSection
             }
+            .appFormSurface()
             .tint(Self.cobaltBlue)
             .navigationTitle("语音备忘设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -177,6 +178,7 @@ struct VoiceMemoSettingsSheet: View {
         } footer: {
             Text("SenseVoiceSmall (int8) 在本机 CPU 运行，7 分钟录音约十几秒转完，下载后 100% 离线可用。云端接口默认关闭并保持 0 网络请求，与「宠物进食 → 食物拍照识图 → 模型设置」共用同一份服务商、地址与 API Key；若共用服务商不提供语音转写接口，会自动用本地 SenseVoice 转字再由大模型提炼重点。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     // MARK: - 2. 拾音与识别
@@ -211,6 +213,7 @@ struct VoiceMemoSettingsSheet: View {
         } footer: {
             Text("拾音场景与弱声灵敏度决定录音时的高通滤波和动态增益；声纹区分灵敏度控制多人对话中同一人被拆成多个说话人的倾向。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     // MARK: - 3. 词典与热词
@@ -311,6 +314,7 @@ struct VoiceMemoSettingsSheet: View {
         } footer: {
             Text("热词在识别阶段把同音词拉回专有名词；错词词典在转写完成后自动替换，详情页改错字时也可一键记住到此处。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     // MARK: - 4. 系统与权限
@@ -382,6 +386,7 @@ struct VoiceMemoSettingsSheet: View {
         } footer: {
             Text("苹果系统引擎作为未下载离线模型时的兜底；录音、纪要、词典均保存在本机，可在设置页全量导出。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     // MARK: - Subviews

@@ -130,6 +130,7 @@ struct PetMedicalBackupSheet: View {
                 } header: {
                     SheetStepHeader(step: 1, title: "当前本地数据", subtitle: "备份范围：宠物病史全量")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第二步 · 导出备份（轻量 JSON / 完整 ZIP 同区两层）
                 Section {
@@ -194,6 +195,7 @@ struct PetMedicalBackupSheet: View {
                 } footer: {
                     Text("轻量 JSON 只含就诊、用药/驱虫、报告指标与健康标签；完整 ZIP 另打包症状图、药盒图与报告 PDF 原文件，适合换机迁移或完整归档。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第三步 · 从备份恢复
                 Section {
@@ -217,6 +219,7 @@ struct PetMedicalBackupSheet: View {
                 } footer: {
                     Text("支持轻量 .json 或完整 .zip 备份包；选择文件后会先预览数据量，再由你选择「全量覆盖恢复」或「按 ID 合并补充」。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if let activePet = feedingStore.activePet {
                     Section {
@@ -230,6 +233,7 @@ struct PetMedicalBackupSheet: View {
                     } footer: {
                         Text("把宠物的就诊记录、异常检验结果和影像印象排成 A4 PDF，方便直接发送给宠物医生查看。")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 if let statusMessage {
@@ -239,8 +243,10 @@ struct PetMedicalBackupSheet: View {
                     } header: {
                         Text("结果反馈")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("病史数据导出与导入")
             .navigationBarTitleDisplayMode(.inline)

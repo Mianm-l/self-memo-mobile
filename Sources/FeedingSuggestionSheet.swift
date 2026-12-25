@@ -131,7 +131,7 @@ struct FeedingSuggestionSheet: View {
                                 .appFont(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .background(AppTheme.innerFill, in: Capsule())
                         }
                     }
                     Text("\(dayLabel)已摄入 \(consumedInt) / 目标 \(targetInt) kcal")
@@ -172,7 +172,7 @@ struct FeedingSuggestionSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                             .background(
-                                isSelected ? Self.cobaltBlue.opacity(0.14) : Color(uiColor: .tertiarySystemFill),
+                                isSelected ? Self.cobaltBlue.opacity(0.14) : AppTheme.innerFill,
                                 in: RoundedRectangle(cornerRadius: 10)
                             )
                             .overlay(
@@ -208,7 +208,7 @@ struct FeedingSuggestionSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Self.cobaltBlue.opacity(0.14) : Color(uiColor: .tertiarySystemFill),
+                                isSelected ? Self.cobaltBlue.opacity(0.14) : AppTheme.innerFill,
                                 in: RoundedRectangle(cornerRadius: 10)
                             )
                             .overlay(
