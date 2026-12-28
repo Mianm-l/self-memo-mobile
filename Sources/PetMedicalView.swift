@@ -335,13 +335,12 @@ struct PetMedicalView: View {
                 GlobalPetSwitcherStrip(
                     store: feedingStore,
                     tint: Self.cobaltBlue,
-                    currentTab: .medical,
-                    medicalStore: medicalStore,
                     badgeText: { pet in
                         let reportCount = medicalStore.reports(for: pet.id).count
                         let visitCount = medicalStore.visits(for: pet.id).count
                         return (reportCount > 0 || visitCount > 0) ? "\(visitCount)诊·\(reportCount)单" : nil
                     },
+                    hidesBadgeWhenSelected: true,
                     onAdd: { directPetEditorTarget = .create }
                 )
                 healthHeroCard(for: pet)
@@ -387,14 +386,16 @@ struct PetMedicalView: View {
                 heroActionsRow(pet: pet)
             }
         }
-        .appCard(heroWash: AppTheme.medical)
+        .appCard(padding: 15, heroWash: AppTheme.brand)
     }
 
     private func heroIdentityRow(pet: PetProfile) -> some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 10) {
+            PetAvatarView(species: pet.species, size: 44, cornerRadius: 14)
+
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text("\(pet.species.emoji) \(pet.name)")
+                    Text(pet.name)
                         .appFont(.headline)
                     Text(petProfileMetaText(pet))
                         .appFont(.caption.monospacedDigit())
@@ -607,7 +608,13 @@ struct PetMedicalView: View {
                 Button {
                     managingTrackedIndicatorsPetID = pet.id
                 } label: {
-                    Text(snapshots.isEmpty ? "＋ 添加关注" : "管理")
+                    HStack(spacing: 3) {
+                        if snapshots.isEmpty {
+                            Image(systemName: "plus")
+                                .appFont(.system(size: 10, weight: .bold))
+                        }
+                        Text(snapshots.isEmpty ? "添加关注" : "管理")
+                    }
                 }
                 .buttonStyle(AppTintedCapsuleButtonStyle(tint: Self.cobaltBlue))
             }

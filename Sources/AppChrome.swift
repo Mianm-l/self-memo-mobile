@@ -10,10 +10,6 @@ private struct HasSettingsAlertKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
-private struct SwitchAppTabKey: EnvironmentKey {
-    static let defaultValue: (AppTab) -> Void = { _ in }
-}
-
 extension EnvironmentValues {
     var openAppSettings: () -> Void {
         get { self[OpenAppSettingsKey.self] }
@@ -23,12 +19,6 @@ extension EnvironmentValues {
     var hasSettingsAlert: Bool {
         get { self[HasSettingsAlertKey.self] }
         set { self[HasSettingsAlertKey.self] = newValue }
-    }
-
-    /// 跨页签跳转（用于宠物进食 / 遛狗 / 病史脉冲胶囊直接切换，未注入时静默空操作）
-    var switchAppTab: (AppTab) -> Void {
-        get { self[SwitchAppTabKey.self] }
-        set { self[SwitchAppTabKey.self] = newValue }
     }
 }
 
@@ -222,5 +212,77 @@ struct AppSearchBar: View {
         .background(AppTheme.cardBackground, in: Capsule())
         .overlay(Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 0.6))
         .shadow(color: AppTheme.cardShadow, radius: 6, x: 0, y: 2)
+    }
+}
+
+// MARK: - 轻量无框行内日期切换条（进食 & 遛狗共用，去除厚重白卡套娃）
+
+struct AppInlineDateBar: View {
+    let title: String
+    let badge: String?
+    let isToday: Bool
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+    let onTapDate: () -> Void
+    let onSelectToday: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onPrevious) {
+                Image(systemName: "chevron.left")
+                    .appFont(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("前一天")
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 6) {
+                Button(action: onTapDate) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .appFont(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        if let badge, isToday {
+                            Text(badge)
+                                .appFont(.caption2.weight(.bold))
+                                .foregroundStyle(AppTheme.brand)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(AppTheme.soft(AppTheme.brand, opacity: 0.13), in: Capsule())
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if !isToday {
+                    Button("回今天", action: onSelectToday)
+                        .appFont(.caption2.weight(.semibold))
+                        .foregroundStyle(AppTheme.brand)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(AppTheme.soft(AppTheme.brand, opacity: 0.12), in: Capsule())
+                        .buttonStyle(.plain)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Button(action: onNext) {
+                Image(systemName: "chevron.right")
+                    .appFont(.footnote.weight(.semibold))
+                    .foregroundStyle(isToday ? Color.secondary.opacity(0.28) : Color.secondary)
+                    .frame(width: 34, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isToday)
+            .accessibilityLabel("后一天")
+        }
+        .frame(height: 32)
     }
 }

@@ -99,9 +99,17 @@ struct WalkHomeView: View {
                 GlobalPetSwitcherStrip(
                     store: store,
                     tint: Self.cobaltBlue,
-                    currentTab: .walk,
-                    medicalStore: medicalStore,
                     recordingPetID: tracking.state != .idle ? tracking.petID : nil,
+                    badgeText: { item in
+                        let sessions = store.walkSessions(for: item.id, on: store.selectedDate)
+                        if !sessions.isEmpty {
+                            let distance = sessions.reduce(0) { $0 + $1.effectiveDistanceM }
+                            return WalkActivityAnalyzer.distanceText(distance)
+                        }
+                        if item.species == .cat { return "休息" }
+                        return nil
+                    },
+                    hidesBadgeWhenSelected: true,
                     confirmMessage: { pet in
                         guard tracking.state != .idle, let recordingID = tracking.petID, recordingID != pet.id else { return nil }
                         let name = store.pets.first { $0.id == recordingID }?.name ?? "另一只宠物"
@@ -306,71 +314,18 @@ struct WalkHomeView: View {
         return (store.isTodaySelected ? "今天还没遛" : "这天没有记录", AppTheme.neutralData)
     }
 
-    // MARK: 切换条
+    // MARK: 切换条（无厚卡行内日期条）
 
     private var dateSwitcherBar: some View {
-        HStack(spacing: 6) {
-            Button {
-                store.shiftSelectedDate(by: -1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 0)
-
-            Button {
-                showingDatePicker = true
-            } label: {
-                HStack(spacing: 6) {
-                    Text(PetFeedingStore.displayDateTitle(for: store.selectedDate))
-                        .appFont(.subheadline.weight(.semibold))
-                    if let badge = PetFeedingStore.dateBadgeText(for: store.selectedDate) {
-                        Text(badge)
-                            .appFont(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                store.isTodaySelected ? AppTheme.soft(Self.cobaltBlue, opacity: 0.16) : AppTheme.innerFill,
-                                in: Capsule()
-                            )
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-
-            if !store.isTodaySelected {
-                Button("回今天") {
-                    store.selectToday()
-                }
-                .buttonStyle(AppTintedCapsuleButtonStyle(tint: Self.cobaltBlue))
-            }
-
-            Spacer(minLength: 0)
-
-            Button {
-                store.shiftSelectedDate(by: 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                    .foregroundStyle(store.isTodaySelected ? Color.secondary.opacity(0.35) : Color.primary)
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isTodaySelected)
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
-                .strokeBorder(AppTheme.cardBorder, lineWidth: 0.5)
+        AppInlineDateBar(
+            title: PetFeedingStore.displayDateTitle(for: store.selectedDate),
+            badge: PetFeedingStore.dateBadgeText(for: store.selectedDate),
+            isToday: store.isTodaySelected,
+            onPrevious: { store.shiftSelectedDate(by: -1) },
+            onNext: { store.shiftSelectedDate(by: 1) },
+            onTapDate: { showingDatePicker = true },
+            onSelectToday: { store.selectToday() }
         )
-        .shadow(color: AppTheme.cardShadow, radius: 6, x: 0, y: 2)
         .sheet(isPresented: $showingDatePicker) {
             NavigationStack {
                 DatePicker("", selection: Binding(
@@ -1210,12 +1165,35 @@ struct WalkHomeView: View {
         }
     }
 
-    // MARK: 今日遛狗建议
+    // MARK: 今日遛狗建议 / 猫咪安心居家卡
 
-    /// 今日遛狗建议卡：只给参考区间，不设目标、不提醒补做
+    /// 今日遛狗建议卡：狗狗展示参考区间（不设强制目标），猫咪展示温柔的安心居家提示
     @ViewBuilder
     private func recommendationCard(for pet: PetProfile) -> some View {
-        if pet.species == .dog {
+        if pet.species == .cat {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    PetAvatarView(species: .cat, size: 42, cornerRadius: 13)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(pet.name)
+                            .appFont(.subheadline.weight(.bold))
+                        Text("室内猫咪 · 无需日常遛弯")
+                            .appFont(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 6)
+                    AppBadge(text: "猫咪居家日", color: AppTheme.neutralData)
+                }
+
+                Text("\(pet.name)今天好好在家休息即可；如需记录逗猫棒互动或外出牵引，可点下方「补录」。")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .appInnerCard(padding: 10, fill: AppTheme.innerFill.opacity(0.68))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .appCard(padding: 14, heroWash: Self.cobaltBlue)
+        } else {
             let weightAnalysis = store.weightAnalysis(for: pet, now: clockNow)
             let factors = calorieFactors(for: pet)
             if let recommendation = WalkRecommendationAnalyzer.recommend(
@@ -1226,31 +1204,31 @@ struct WalkHomeView: View {
                 sessions: store.walkSessions(for: pet.id),
                 now: clockNow
             ) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "figure.walk.circle.fill")
-                            .appFont(.subheadline)
-                            .foregroundStyle(Self.cobaltBlue)
-                        Text("今日遛狗建议")
-                            .appFont(.subheadline.weight(.bold))
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        PetAvatarView(species: .dog, size: 40, cornerRadius: 13)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("今日遛狗建议 · \(pet.name)")
+                                .appFont(.subheadline.weight(.bold))
+                            if let progress = recommendation.progressText {
+                                Text(progress)
+                                    .appFont(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer(minLength: 6)
                         AppBadge(text: "仅建议", color: AppTheme.neutralData)
                     }
                     Text(recommendation.headline)
                         .appFont(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    if let progress = recommendation.progressText {
-                        Text(progress)
-                            .appFont(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                     Text(recommendation.basisText)
                         .appFont(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .appCard(padding: 13, heroWash: Self.cobaltBlue, leftStripe: Self.cobaltBlue)
+                .appCard(padding: 14, heroWash: Self.cobaltBlue)
             }
         }
     }

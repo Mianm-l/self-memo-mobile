@@ -111,8 +111,9 @@ struct PetFeedingWidgetView: View {
         let targetInt = Int(advice.dailyTargetKcal.rounded())
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Text("\(pet.species.emoji) \(pet.name)")
+            HStack(spacing: 6) {
+                PetAvatarView(species: pet.species, size: 20)
+                Text(pet.name)
                     .font(.system(size: 13, weight: .bold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -197,8 +198,9 @@ struct PetFeedingWidgetView: View {
         return HStack(spacing: 10) {
             // 左侧：宠物热量环与状态
             VStack(spacing: 5) {
-                HStack(spacing: 4) {
-                    Text("\(pet.species.emoji) \(pet.name)")
+                HStack(spacing: 5) {
+                    PetAvatarView(species: pet.species, size: 20)
+                    Text(pet.name)
                         .font(.system(size: 12.5, weight: .bold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -322,8 +324,9 @@ struct PetFeedingWidgetView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             // 顶部汇总头
-            HStack(spacing: 6) {
-                Text("\(pet.species.emoji) \(pet.name)")
+            HStack(spacing: 7) {
+                PetAvatarView(species: pet.species, size: 24, cornerRadius: 8)
+                Text(pet.name)
                     .font(.system(size: 15, weight: .bold))
                     .lineLimit(1)
                 Text("\(PetFeedingStore.formatDecimal(pet.weightKg))kg")

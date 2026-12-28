@@ -1,10 +1,10 @@
 import SwiftUI
 import WidgetKit
 
-/// 小组件 / 实时活动共用视觉 Token（3.0 素纸手记）：与 App 主体（AppTheme）同一套语义色、圆角与状态口径。
-/// - 进度环/进度条用鼠尾草墨绿表示当前进度；
-/// - 达标 / 已清空 = 青苔薄荷，超限 / 逾期 = 姜黄琥珀，未达标 = 铅笔灰（文字弱化为次要色）；
-/// - 常规外观用奶油宣纸 / 胡桃纸底；透明 / Liquid Glass 外观下叠一层暖纸磨砂护目底（Warm Scrim），壁纸杂乱时仍保证文字与图标对比度。
+/// 小组件 / 实时活动共用视觉 Token（4.0 清屿宠记冷调）：与 App 主体（AppTheme）同一套语义色、圆角与状态口径。
+/// - 进度环/进度条用冰川钴蓝表示当前进度；
+/// - 达标 / 已清空 = 极地松绿，超限 / 逾期 = 冷雾琥珀，未达标 = 冷雾灰（文字弱化为次要色）；
+/// - 常规外观用纯白 / 深板岩蓝底；透明 / Liquid Glass 外观下叠一层冰雾磨砂护目底，壁纸杂乱时仍保证文字与图标对比度。
 enum WidgetTheme {
     static let brand = AppTheme.brand
     static let success = AppTheme.success

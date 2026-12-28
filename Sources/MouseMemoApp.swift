@@ -80,7 +80,6 @@ struct MouseMemoApp: App {
             .environment(\.appFontScale, fontStore.scale)
             .environment(\.openAppSettings, { showingSettings = true })
             .environment(\.hasSettingsAlert, hasSettingsNotice)
-            .environment(\.switchAppTab, { tab in router.selectedTab = tab })
             .sheet(isPresented: $showingSettings) {
                 SettingsView(
                     feedingStore: feedingStore,

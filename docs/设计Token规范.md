@@ -3,21 +3,23 @@
 > 落地文件：`Sources/AppTheme.swift`（App 与 MemoWidget 共用，已在 `project.yml` 的 MemoWidget sources 里登记）、`Sources/AppChrome.swift`（统一页头 / 搜索框）、`Sources/AppFont.swift`（可缩放字体）。
 > 首屏样板：`Sources/PetFeedingView.swift`（宠物进食主页）与 `Sources/PetWeightCard.swift`。
 > 2026-12-17 UI 2.0（方案 A）起：底部改系统原生 `TabView`，`tabBarClearance` 由 84pt 降为 16pt（系统自动下发安全区）；语义色、表面色改为深浅自适应；第 4–10 节中历史「84pt / 大标题」描述仅代表当时改版，实际均走 `.appTabBarBottomInset()` 与 `AppPageHeader`。
-> 2026-12-25 UI 3.0（素纸手记 · Paper & Ink）：第 1–3 节 Token 已全部切换为 3.0 取值（奶油宣纸 / 深夜书房、鼠尾草墨绿主色、陶土暖橘点缀、Serif + Sans 混排、18/13 圆角、虚线装帧与左边线印记色条、`AppFormSurface` 暖纸表单）；设计稿见 `.zcode/design/ui-3.0-warm-editorial.html`，整体改版说明见 §12。
+> 2026-12-25 UI 3.0（素纸手记 · Paper & Ink）：见 §12。
+> 2026-12-28 UI 4.0（清屿宠记 · Cool Pet Journal）：第 1–3 节 Token 已切换为 4.0 统一冰川蓝冷调体系（晨雾清蓝 / 极夜星蓝、彻底去紫调、定制萌宠手绘头像、去红框重复脉冲条、去顶部四层套娃、精简今日餐单统一由 Hero 主入口录入、修复全角 `＋` 缺字方块）；交互设计稿见 `.zcode/design/ui-4.0-cozy-pet-journal.html`，整体改版说明见 §13。
 
 ## 1. 语义色 Token
 
 | Token | 浅色 / 深色 | 用途 |
 |---|---|---|
-| `AppTheme.brand` | `#3D6B58` / `#6FA88E` 鼠尾草墨绿 | 主按钮、选中态、当前进度环/活跃指示；**不再**表示「未达标 / 差值」 |
-| `AppTheme.terracotta` | `#C86D44` / `#E28B64` 陶土暖橘 | 进食缺口补餐、重点手帐点缀、脂肪图例 |
-| `AppTheme.success` | `#4B8B6B` / `#6BC295` 青苔薄荷 | 达标、完成勾选、正常状态、已同步 |
-| `AppTheme.warning` | `#C98A2B` / `#E5AD4B` 姜黄琥珀 | 超热量 / 超时 / 需确认 / 旧营养数据提示 |
-| `AppTheme.danger` | `#C44536` / `#E56E5E` 朱砂印泥 | 删除、停止记录、录音中、高危异常 |
-| `AppTheme.medical` | `#7A5378` / `#B388B1` 乌梅紫褐 | 医疗 / 用药 / 病史页状态胶囊、蛋白图例 |
-| `AppTheme.walkTeal` | `#2F7A78` / `#5CB3B0` 湖山青 | 遛狗户外 / 低速段 / 标本徽标 |
-| `AppTheme.deviceBadge` | `#7B746C` / `#A0988E` 铅笔灰 | 手表 / 手机 / 补录等来源徽标，与琥珀警示区分 |
-| `AppTheme.neutralData` | `#A89E91` / `#7C7368` 暖灰 | 未达标 / 中性数据（状态圆点、趋势柱） |
+| `AppTheme.brand` | `#2563A6` / `#5FA4E8` 冰川钴蓝 | 全站统一主色：主按钮、选中态、当前进度环/活跃指示 |
+| `AppTheme.terracotta` | `#248299` / `#57BED4` 峡湾冰青 | 进食缺口提示、脂肪图例、副渐变辅色（沿用原属性名保持兼容） |
+| `AppTheme.success` | `#258A74` / `#55C2A9` 极地松绿 | 达标、完成勾选、正常状态、已同步 |
+| `AppTheme.warning` | `#B88230` / `#E5B25D` 冷雾琥珀 | 超热量 / 超时 / 需确认 / 旧营养数据提示 |
+| `AppTheme.danger` | `#C94D59` / `#EA7782` 冷绯红 | 删除、停止记录、录音中、高危异常 |
+| `AppTheme.medical` | `#3B6D8C` / `#76AED0` 深海钢蓝 | 医疗 / 用药 / 病史标识、蛋白图例（同色系去紫） |
+| `AppTheme.walkTeal` | `#237E8A` / `#57BFC9` 冰湖青蓝 | 遛狗户外 / 低速段 / 标本徽标 |
+| `AppTheme.deviceBadge` | `#6B7B90` / `#8EA0B6` 冷石板灰 | 手表 / 手机 / 补录等来源徽标，与琥珀警示区分 |
+| `AppTheme.neutralData` | `#94A3B8` / `#73849B` 冷雾灰 | 未达标 / 中性数据（状态圆点、趋势柱） |
+| `AppTheme.dogAvatarTint` / `catAvatarTint` | `#DCEBFA`/`#243A54` · `#D9EFF2`/`#1E3B42` | 宠物头像柔冷底色（天青 / 冰青） |
 
 色底统一用 `AppTheme.soft(color, opacity:)`（默认 13%）。语义色经 `adaptiveColor(light:dark:)` 按 `UIColor` trait 自动切换深浅色。UI 已清除裸写的 `Color.red / .green / .orange / Color.accentColor` 与 `.tertiarySystemFill`，统一改走语义色与表面 Token。
 
@@ -25,10 +27,10 @@
 
 | Token | 值 | 说明 |
 |---|---|---|
-| `pageBackground` / `cardBackground` / `innerFill` | `#F6F2EA`→`#FFFDF9`→`#EFE9DD`（浅：奶油宣纸 / 象牙浮层 / 亚麻）/ `#13110F`→`#1D1916`→`#26211D`（深：深夜书房 / 胡桃纸 / 深咖亚麻） | 三层暖纸表面：页面画布 / 卡片浮层 / 内嵌填充 |
-| `cardBorder` / `dashedLine` / `trackFill` | 墨色 8.5% / 12% / 9%（浅），暖白 8.5% / 12% / 11%（深） | 卡片 0.6pt 细描边、手帐虚线分隔与进度底轨 |
-| `cardShadow` | 浅：暖墨 4.5%；深：黑 40% | 卡片微暖投影（半径 9 / y 2） |
-| `widgetScrim` / `widgetInnerFill` | 浅 `#FCF9F2` 78% / 墨 6%；深 `#1C1815` 80% / 暖白 8% | 透明小组件暖纸磨砂护目底（Warm Scrim）与内嵌薄纱 |
+| `pageBackground` / `cardBackground` / `innerFill` | `#F2F5F9`→`#FFFFFF`→`#E8EEF5`（浅：冰雾蓝白 / 纯白浮层 / 浅雾蓝灰）/ `#0F141C`→`#171E29`→`#202938`（深：深海夜蓝 / 深板岩蓝 / 深蓝内嵌） | 三层冷调表面：页面画布 / 卡片浮层 / 内嵌填充 |
+| `cardBorder` / `dashedLine` / `trackFill` | 深蓝 7.5% / 10% / 8.5%（浅），冰雾白 8.5% / 11% / 11%（深） | 卡片 0.65pt 细描边、手帐虚线分隔与进度底轨 |
+| `cardShadow` | 浅：深蓝 5%；深：黑 42% | 卡片微冷投影（半径 10 / y 3） |
+| `widgetScrim` / `widgetInnerFill` | 浅 `#F5F8FC` 78% / 深蓝 6%；深 `#141C27` 80% / 冰雾白 8% | 透明小组件冰雾磨砂护目底与内嵌薄纱 |
 | `cardRadius` | 18pt | 大卡片：Hero 卡、主功能卡、餐次/汇总大卡 |
 | `innerRadius` | 13pt | 内嵌块 / 子卡 / 提示条 |
 | 胶囊 / 徽标 / 按钮 | `Capsule()` | 不再混用 14 / 12 / 11 / 10 多套圆角（10pt 仅保留给小控件） |
@@ -174,3 +176,13 @@
 - **设置页**：List 分组保持象牙底 + 虚线分组；图标块、状态文字沿用 `SettingsComponents`，`rowButton` 右侧状态走语义色（已就绪青苔绿 / 未配置次要色）。
 - **小组件与实时活动**：`WidgetTheme` 常规外观改奶油宣纸/胡桃纸底（`AppTheme.cardBackground`）、内嵌块 `AppTheme.innerFill`、底轨 `AppTheme.trackFill`；透明外观叠暖纸磨砂护目底 `AppTheme.widgetScrim`（浅色 `#FCF9F2` 78% / 深色 `#1C1815` 80%）与内嵌薄纱 `AppTheme.widgetInnerFill`（6% / 8%）；待办/进食/遛狗小组件进度环中心与主数字改衬线等宽；`WalkWidgetView` 主数字 `rounded → serif`。
 - **杂项收敛**：全部 `Color(uiColor: .tertiarySystemFill)` 迁移到 `AppTheme.innerFill` / `AppTheme.trackFill`；裸写 `Color.red / .green / .orange / Color.accentColor` 迁移到 `AppTheme.danger / success / warning / brand`；模型层分类色 hex 与用户数据保持不变。
+
+## 13. UI 4.0 整体改版（清屿宠记 · Cool Pet Journal · 2026-12-28）
+
+设计稿：`.zcode/design/ui-4.0-cozy-pet-journal.html`（含 5 主页交互预览、浅/深色切换与 UI 3.0/4.0 同屏对比）。落地：`Resources/Assets.xcassets/PetAvatarDog.imageset` & `PetAvatarCat.imageset`、`Sources/AppTheme.swift`、`Sources/AppChrome.swift`、`Sources/PetSwitcher.swift`、`Sources/PetFeedingView.swift`、`Sources/PetWeightCard.swift`、`Sources/WalkHomeView.swift`、`Sources/PetMedicalView.swift`、`Sources/PetProfileViews.swift`、`Sources/MouseMemoApp.swift`、`WidgetSources/WidgetTheme.swift`、`WidgetSources/PetFeedingWidgetView.swift`。
+
+- **统一冰川蓝冷调体系（彻底去紫调）**：浅色「晨雾清蓝」（`#F2F5F9` 画布 / `#FFFFFF` 纯白浮层 / `#E8EEF5` 浅雾内嵌），深色「极夜星蓝」（`#0F141C` / `#171E29` / `#202938`）；5 个页签主操作与 Hero 渐变统一冰川钴蓝 `#2563A6` / `#5FA4E8` 与峡湾冰青 `#248299` / `#57BED4`，病史标识收拢为深海钢蓝 `#3B6D8C` / `#76AED0`，PDF 导出同步去紫。
+- **定制手绘萌宠头像（`PetAvatarView`）**：在 `Assets.xcassets` 内置 512×512 Q 版白博美（`PetAvatarDog`）与蓝金渐层（`PetAvatarCat`）手绘头像，App 与桌面小组件共享；切宠胶囊、宠物三页 Hero 头卡、宠物列表弹窗与进食小组件全面接入。
+- **去红框双层页签 + 去顶部四层套娃**：保留底部 5 个高频页签，彻底删除 `GlobalPetSwitcherStrip` 内与底栏重复的脉冲跳转条和外层白卡外壳；切宠条瘦身为浮在画布上的单行头像胶囊（进食页在头像外圈绘制 2pt 细腻进度环，选中态隐藏重复 `%`，让百分比唯一聚焦在 Hero 主环）；进食 / 遛狗日期切换改用无边框 32pt `AppInlineDateBar`；旧营养数据提示收为轻量单行提示条。
+- **顶栏减负 + 精简餐单统一入口**：进食页顶栏由 4 图标收束为「进食汇总 + `⋯` 更多菜单（宠物列表/设定进食项目/数据重算/备份）+ ⚙️ 设置」；「今日餐单」移除空餐次占位行和每行重复的「记午餐/记晚餐/记加餐」与分餐「记一笔」按钮，只展示已记餐次，所有新增统一由 Hero 主按钮「+ 记一笔 / 拍照识食」完成。
+- **遛狗页猫咪友好态 + 真机豆腐块修复**：切到猫咪进入「遛狗」页时展示「猫咪居家日」安心提示卡；全站排查并清除所有全角 `＋`（`PetFeedingView` / `PetWeightCard` / `PetMedicalView`），统一改为原生 SF Symbol `plus`，彻底消除 iOS 26 缺字方块 `▯`。

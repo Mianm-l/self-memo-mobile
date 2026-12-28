@@ -213,7 +213,7 @@ enum FeedingSummaryPDFExporter {
     private static let softAmberFill = UIColor(red: 1.0, green: 0.984, blue: 0.922, alpha: 1)    // #FFFBEB
     private static let softAmberBorder = UIColor(red: 0.992, green: 0.902, blue: 0.541, alpha: 1)// #FDE68A
 
-    private static let purpleAccent = UIColor(red: 0.427, green: 0.157, blue: 0.851, alpha: 1)   // #6D28D9
+    private static let purpleAccent = UIColor(red: 0.231, green: 0.427, blue: 0.549, alpha: 1)   // #3B6D8C 深海钢蓝（统一冷色系）
 
     private static let inkDark = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1)        // #0F172A
     private static let inkBody = UIColor(red: 0.118, green: 0.161, blue: 0.231, alpha: 1)        // #1E293B

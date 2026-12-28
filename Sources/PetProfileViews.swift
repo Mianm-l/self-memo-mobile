@@ -101,8 +101,7 @@ struct PetManagerSheet: View {
                 dismiss()
             } label: {
                 HStack(spacing: 10) {
-                    Text(pet.species.emoji)
-                        .appFont(.title2)
+                    PetAvatarView(species: pet.species, size: 36, cornerRadius: 11)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(pet.name)

@@ -171,9 +171,13 @@ struct PetWeightCard: View {
             Button {
                 logTarget = .create(petID: pet.id)
             } label: {
-                Text("＋ 记体重")
-                    .lineLimit(1)
-                    .fixedSize()
+                HStack(spacing: 3) {
+                    Image(systemName: "plus")
+                        .appFont(.system(size: 10, weight: .bold))
+                    Text("记体重")
+                }
+                .lineLimit(1)
+                .fixedSize()
             }
             .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
         }
@@ -411,9 +415,13 @@ struct PetWeightCard: View {
                 Button {
                     logTarget = .create(petID: pet.id)
                 } label: {
-                    Text("＋ 记体重")
-                        .lineLimit(1)
-                        .fixedSize()
+                    HStack(spacing: 3) {
+                        Image(systemName: "plus")
+                            .appFont(.system(size: 10, weight: .bold))
+                        Text("记体重")
+                    }
+                    .lineLimit(1)
+                    .fixedSize()
                 }
                 .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
             }

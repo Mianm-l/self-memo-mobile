@@ -1,72 +1,79 @@
 import SwiftUI
 import UIKit
 
-/// 全局 Design Token 3.0（「素纸手记 · Paper & Ink」）与通用手帐卡片/胶囊样式。
+/// 全局 Design Token 4.0（「清屿宠记 · Cool Pet Journal」）与通用手帐卡片/胶囊样式。
 /// App 主体与 MemoWidget 扩展共用：
-/// - 浅色（奶油宣纸）：画布 #F6F2EA + 象牙浮层 #FFFDF9 + 亚麻内嵌 #EFE9DD + 松烟墨文字；
-/// - 深色（深夜书房）：黑胡桃画布 #13110F + 胡桃纸浮层 #1D1916 + 深咖亚麻 #26211D；
-/// - `brand`（鼠尾草墨绿 #3D6B58 / #6FA88E）用于主操作、活跃进度、选中态；
-/// - `terracotta`（陶土暖橘 #C86D44 / #E28B64）用于进食缺口补餐、重点手帐点缀；
-/// - `success` 青苔薄荷、`warning` 姜黄琥珀、`danger` 朱砂印泥、`medical` 乌梅紫褐、`walkTeal` 湖山青、`deviceBadge` 铅笔灰；
+/// - 浅色（晨雾清蓝）：冰雾蓝白画布 #F2F5F9 + 纯白浮层 #FFFFFF + 浅雾内嵌 #E8EEF5 + 深海墨蓝文字；
+/// - 深色（极夜星蓝）：深海夜蓝 #0F141C + 深板岩卡 #171E29 + 深蓝内嵌 #202938；
+/// - 全站统一冷蓝体系（零杂色、零紫调）：
+///   `brand`（冰川钴蓝 #2563A6 / #5FA4E8）用于主操作、活跃进度、选中态；
+///   `terracotta`（峡湾冰青 #248299 / #57BED4，保留原 Token 名兼容引用）用于进食缺口提示与辅色强调；
+///   `success` 极地松绿、`warning` 冷雾琥珀、`danger` 冷绯红、`medical` 深海钢蓝、`walkTeal` 冰湖青蓝、`deviceBadge` 冷石板灰；
 /// - 保持系统原生 iOS 26 Liquid Glass 悬浮标签栏与顶栏玻璃工具胶囊。
 enum AppTheme {
-    // MARK: - 自适应语义色
+    // MARK: - 自适应语义色（统一冰川蓝冷调体系）
 
-    static let brand = adaptiveColor(light: "#3D6B58", dark: "#6FA88E")
-    static let terracotta = adaptiveColor(light: "#C86D44", dark: "#E28B64")
-    static let success = adaptiveColor(light: "#4B8B6B", dark: "#6BC295")
-    static let warning = adaptiveColor(light: "#C98A2B", dark: "#E5AD4B")
-    static let danger = adaptiveColor(light: "#C44536", dark: "#E56E5E")
-    static let medical = adaptiveColor(light: "#7A5378", dark: "#B388B1")
-    static let walkTeal = adaptiveColor(light: "#2F7A78", dark: "#5CB3B0")
-    /// 手表 / 手机等设备来源徽标：铅笔灰，避免和「超限 / 提醒」的琥珀色混淆
-    static let deviceBadge = adaptiveColor(light: "#7B746C", dark: "#A0988E")
+    static let brand = adaptiveColor(light: "#2563A6", dark: "#5FA4E8")
+    /// 辅色强调（峡湾冰青，沿用原属性名保持全站调用兼容）
+    static let terracotta = adaptiveColor(light: "#248299", dark: "#57BED4")
+    static let success = adaptiveColor(light: "#258A74", dark: "#55C2A9")
+    static let warning = adaptiveColor(light: "#B88230", dark: "#E5B25D")
+    static let danger = adaptiveColor(light: "#C94D59", dark: "#EA7782")
+    /// 病史 / 用药 / 蛋白图例：深海钢蓝（同色系去紫）
+    static let medical = adaptiveColor(light: "#3B6D8C", dark: "#76AED0")
+    static let walkTeal = adaptiveColor(light: "#237E8A", dark: "#57BFC9")
+    /// 手表 / 手机等设备来源徽标：冷石板灰，避免和「超限 / 提醒」的琥珀色混淆
+    static let deviceBadge = adaptiveColor(light: "#6B7B90", dark: "#8EA0B6")
     /// 未达标 / 中性数据（柱状图、状态圆点）
-    static let neutralData = adaptiveColor(light: "#A89E91", dark: "#7C7368")
+    static let neutralData = adaptiveColor(light: "#94A3B8", dark: "#73849B")
 
-    // MARK: - 表面层级（浅色奶油宣纸 / 深色深夜书房）
+    /// 宠物头像柔冷底色
+    static let dogAvatarTint = adaptiveColor(light: "#DCEBFA", dark: "#243A54")
+    static let catAvatarTint = adaptiveColor(light: "#D9EFF2", dark: "#1E3B42")
 
-    static let pageBackground = adaptiveColor(light: "#F6F2EA", dark: "#13110F")
-    static let cardBackground = adaptiveColor(light: "#FFFDF9", dark: "#1D1916")
-    static let innerFill = adaptiveColor(light: "#EFE9DD", dark: "#26211D")
+    // MARK: - 表面层级（浅色晨雾清蓝 / 深色极夜星蓝）
+
+    static let pageBackground = adaptiveColor(light: "#F2F5F9", dark: "#0F141C")
+    static let cardBackground = adaptiveColor(light: "#FFFFFF", dark: "#171E29")
+    static let innerFill = adaptiveColor(light: "#E8EEF5", dark: "#202938")
 
     static let cardBorder = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.085)
-            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.085)
+            ? UIColor(red: 214 / 255, green: 230 / 255, blue: 250 / 255, alpha: 0.085)
+            : UIColor(red: 26 / 255, green: 44 / 255, blue: 70 / 255, alpha: 0.075)
     })
 
     static let dashedLine = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.12)
-            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.12)
+            ? UIColor(red: 214 / 255, green: 230 / 255, blue: 250 / 255, alpha: 0.11)
+            : UIColor(red: 26 / 255, green: 44 / 255, blue: 70 / 255, alpha: 0.10)
     })
 
-    /// 进度条 / 进度环底轨（宣纸墨色 9% / 深夜暖白 11%）
+    /// 进度条 / 进度环底轨（深蓝灰 8.5% / 冰雾白 11%）
     static let trackFill = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.11)
-            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.09)
+            ? UIColor(red: 214 / 255, green: 230 / 255, blue: 250 / 255, alpha: 0.11)
+            : UIColor(red: 26 / 255, green: 44 / 255, blue: 70 / 255, alpha: 0.085)
     })
 
-    /// 透明小组件暖纸磨砂护目底（浅色 #FCF9F2 78% / 深色 #1C1815 80%）
+    /// 透明小组件冰雾磨砂护目底（浅色 #F5F8FC 78% / 深色 #141C27 80%）
     static let widgetScrim = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 28 / 255, green: 24 / 255, blue: 21 / 255, alpha: 0.80)
-            : UIColor(red: 252 / 255, green: 249 / 255, blue: 242 / 255, alpha: 0.78)
+            ? UIColor(red: 20 / 255, green: 28 / 255, blue: 39 / 255, alpha: 0.80)
+            : UIColor(red: 245 / 255, green: 248 / 255, blue: 252 / 255, alpha: 0.78)
     })
 
-    /// 透明小组件内嵌块底（浅色墨 6% / 深色暖白 8%）
+    /// 透明小组件内嵌块底（浅色深蓝 6% / 深色冰雾白 8%）
     static let widgetInnerFill = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 243 / 255, green: 237 / 255, blue: 226 / 255, alpha: 0.08)
-            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.06)
+            ? UIColor(red: 214 / 255, green: 230 / 255, blue: 250 / 255, alpha: 0.08)
+            : UIColor(red: 26 / 255, green: 44 / 255, blue: 70 / 255, alpha: 0.06)
     })
 
     static let cardShadow = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor.black.withAlphaComponent(0.40)
-            : UIColor(red: 43 / 255, green: 36 / 255, blue: 28 / 255, alpha: 0.045)
+            ? UIColor.black.withAlphaComponent(0.42)
+            : UIColor(red: 20 / 255, green: 36 / 255, blue: 60 / 255, alpha: 0.05)
     })
 
     // MARK: - 圆角与间距
@@ -136,14 +143,15 @@ private struct DashedLineShape: Shape {
     }
 }
 
-/// 大卡片：象牙纸/胡桃纸浮层 + 18pt 连续圆角 + 细描边 + 微暖影 + 可选顶部微光晕 + 可选左边线印记色条
+/// 大卡片：纯白/深板岩浮层 + 18/20pt 连续圆角 + 细描边 + 微冷影 + 可选冷雾渐变头卡底 + 可选左边线印记色条
 struct AppCardModifier: ViewModifier {
     var padding: CGFloat = AppTheme.cardPadding
     var heroWash: Color? = nil
     var leftStripe: Color? = nil
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+        let radius: CGFloat = heroWash != nil ? 20 : AppTheme.cardRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .padding(padding)
             .background {
@@ -152,9 +160,21 @@ struct AppCardModifier: ViewModifier {
                     if let heroWash {
                         shape.fill(
                             LinearGradient(
-                                colors: [heroWash.opacity(0.068), Color.clear],
-                                startPoint: .top,
-                                endPoint: .center
+                                colors: [
+                                    Color.clear,
+                                    heroWash.opacity(0.065),
+                                    AppTheme.terracotta.opacity(0.055),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        shape.fill(
+                            RadialGradient(
+                                colors: [heroWash.opacity(0.09), Color.clear],
+                                center: .topTrailing,
+                                startRadius: 6,
+                                endRadius: 150
                             )
                         )
                     }
@@ -168,8 +188,8 @@ struct AppCardModifier: ViewModifier {
                         .padding(.vertical, 13)
                 }
             }
-            .overlay(shape.strokeBorder(AppTheme.cardBorder, lineWidth: 0.6))
-            .shadow(color: AppTheme.cardShadow, radius: 9, x: 0, y: 2)
+            .overlay(shape.strokeBorder(AppTheme.cardBorder, lineWidth: 0.65))
+            .shadow(color: AppTheme.cardShadow, radius: 10, x: 0, y: 3)
     }
 }
 
@@ -335,6 +355,57 @@ struct AppTintedCapsuleButtonStyle: ButtonStyle {
             .background(AppTheme.soft(tint, opacity: configuration.isPressed ? 0.24 : 0.13), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+// MARK: - 定制宠物头像组件（内置白博美 / 蓝金渐层手绘头像，App 与小组件共用）
+
+/// 统一宠物头像视图：优先加载 Assets 中的手绘萌宠头像，缺省时优雅降级为物种 Emoji。
+/// - `cornerRadius == nil` 渲染圆形（切宠胶囊用）；传入数值（如 `14`）渲染连续圆角方标（Hero 头卡用）。
+struct PetAvatarView: View {
+    let species: PetSpecies
+    var size: CGFloat = 28
+    var cornerRadius: CGFloat? = nil
+
+    private var assetName: String {
+        switch species {
+        case .dog: return "PetAvatarDog"
+        case .cat: return "PetAvatarCat"
+        }
+    }
+
+    private var backdropColor: Color {
+        switch species {
+        case .dog: return AppTheme.dogAvatarTint
+        case .cat: return AppTheme.catAvatarTint
+        }
+    }
+
+    var body: some View {
+        let base = Group {
+            if let uiImage = UIImage(named: assetName) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .scaleEffect(1.14)
+            } else {
+                Text(species.emoji)
+                    .font(.system(size: size * 0.56))
+            }
+        }
+        .frame(width: size, height: size)
+        .background(backdropColor)
+
+        if let cornerRadius {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            base
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.55), lineWidth: 0.6))
+        } else {
+            base
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 0.6))
+        }
     }
 }
 
