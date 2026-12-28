@@ -1,9 +1,12 @@
+import EventKit
 import SwiftUI
+import UIKit
 
 /// 「设置」页：收纳备份、导出、恢复、小组件外观与设备 / 模型配置入口（方案 A：由各页签顶栏右上角 ⚙️ 唤起）。
 /// 分组顺序：数据与备份（完整备份 → 单模块 / 报告）→ 通用与小组件 → 遛狗与定位 → 模型与云端。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @ObservedObject var feedingStore: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
@@ -28,6 +31,8 @@ struct SettingsView: View {
     /// 实时活动强调色（v3.5 §5.5）：自由取色，存 App Group，随 30 秒卡片推送生效
     @State private var walkLiveAccentColor = Color(hex: WalkLiveAccent.storedHex)
     @State private var dismissedUnreadableNotices = false
+    @State private var widgetBridgeSyncing = false
+    @State private var widgetBridgeFeedback: String?
 
     var body: some View {
         // 数据文件提示的记录存在 UserDefaults；store 每次保存都会触发本页刷新，每次重读即可
@@ -150,6 +155,18 @@ struct SettingsView: View {
                         subtitle: "壁纸切片与透明 / Liquid Glass 外观"
                     ) {
                         showingSlicePicker = true
+                    }
+                    if !TransparentBackgroundStore.isAppGroupAvailable {
+                        rowButton(
+                            "arrow.triangle.2.circlepath",
+                            tint: AppTheme.brand,
+                            title: "小组件同步桥",
+                            subtitle: "免费侧载借「提醒事项」同步进食与遛狗小组件",
+                            status: widgetBridgeStatusText,
+                            statusColor: widgetBridgeStatusColor
+                        ) {
+                            handleWidgetBridgeAction()
+                        }
                     }
                 } header: {
                     Text("通用与小组件")
@@ -344,6 +361,59 @@ struct SettingsView: View {
     private var watchStatusText: String {
         let name = walkImporter.binding.sourceName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "未绑定" : name
+    }
+
+    private var widgetBridgeStatusText: String {
+        if widgetBridgeSyncing { return "同步中…" }
+        if let feedback = widgetBridgeFeedback { return feedback }
+        switch RemindersStore.authorizationStatus {
+        case .fullAccess:
+            return "已启用"
+        case .notDetermined:
+            return "点此授权"
+        default:
+            return "需开权限"
+        }
+    }
+
+    private var widgetBridgeStatusColor: Color {
+        if widgetBridgeSyncing { return .secondary }
+        if widgetBridgeFeedback == "同步失败" { return AppTheme.warning }
+        return RemindersStore.authorizationStatus == .fullAccess ? AppTheme.brand : AppTheme.warning
+    }
+
+    private func handleWidgetBridgeAction() {
+        guard !widgetBridgeSyncing else { return }
+        let auth = RemindersStore.authorizationStatus
+        switch auth {
+        case .notDetermined:
+            widgetBridgeSyncing = true
+            widgetBridgeFeedback = nil
+            Task {
+                _ = await RemindersStore.requestAccess()
+                let ok = await feedingStore.syncWidgetBridgeNow()
+                await MainActor.run {
+                    widgetBridgeSyncing = false
+                    widgetBridgeFeedback = RemindersStore.authorizationStatus == .fullAccess
+                        ? (ok ? "已同步" : "同步失败")
+                        : "需开权限"
+                }
+            }
+        case .fullAccess:
+            widgetBridgeSyncing = true
+            widgetBridgeFeedback = nil
+            Task {
+                let ok = await feedingStore.syncWidgetBridgeNow()
+                await MainActor.run {
+                    widgetBridgeSyncing = false
+                    widgetBridgeFeedback = ok ? "已同步" : "同步失败"
+                }
+            }
+        default:
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                openURL(url)
+            }
+        }
     }
 
     /// 手机定位的诊断文本（单行截断，不撑高行）

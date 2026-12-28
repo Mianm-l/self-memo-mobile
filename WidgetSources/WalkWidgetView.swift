@@ -242,13 +242,30 @@ struct WalkWidgetView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: entry.appGroupUnavailable ? "exclamationmark.triangle" : "figure.walk")
+        let icon: String
+        let title: String
+        let subtitle: String
+        switch entry.unavailableReason {
+        case .needsRemindersPermission:
+            icon = "checklist"
+            title = "需要提醒事项权限"
+            subtitle = "无 App Group 时借提醒事项同步，点此打开 App 授权"
+        case .awaitingInitialSync:
+            icon = "arrow.triangle.2.circlepath"
+            title = "等待首次同步"
+            subtitle = "打开一次随手备忘即可同步遛狗数据"
+        case .none:
+            icon = "figure.walk"
+            title = "还没有宠物档案"
+            subtitle = "打开随手备忘 → 遛狗"
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(accent)
-            Text(entry.appGroupUnavailable ? "共享容器不可用" : "还没有宠物档案")
+            Text(title)
                 .font(.system(size: 13, weight: .semibold))
-            Text(entry.appGroupUnavailable ? "侧载需保留 App Group 权限" : "打开随手备忘 → 遛狗")
+            Text(subtitle)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }

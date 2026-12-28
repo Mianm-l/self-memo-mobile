@@ -5,7 +5,7 @@ struct WalkWidgetEntry: TimelineEntry {
     let date: Date
     let pet: PetProfile?
     let snapshot: WalkWidgetSnapshot?
-    let appGroupUnavailable: Bool
+    let unavailableReason: WidgetBridgeUnavailableReason
     let transparentSlice: UIImage?
     let style: WidgetBackgroundStyle
 
@@ -30,7 +30,7 @@ struct WalkWidgetEntry: TimelineEntry {
             date: Date(),
             pet: pet,
             snapshot: snapshot,
-            appGroupUnavailable: false,
+            unavailableReason: .none,
             transparentSlice: nil,
             style: .card
         )
@@ -43,7 +43,7 @@ struct WalkWidgetProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: PickWalkPetIntent, in context: Context) async -> WalkWidgetEntry {
-        let entry = buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
+        let entry = await buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
         if context.isPreview && entry.pet == nil {
             return .sample()
         }
@@ -51,7 +51,7 @@ struct WalkWidgetProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: PickWalkPetIntent, in context: Context) async -> Timeline<WalkWidgetEntry> {
-        let entry = buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
+        let entry = await buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
         let now = Date()
         let thirtyMin = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
         let tomorrowStart = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? thirtyMin
@@ -59,30 +59,46 @@ struct WalkWidgetProvider: AppIntentTimelineProvider {
         return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 
-    private func buildEntry(configuration: PickWalkPetIntent, family: WidgetFamily, displaySize: CGSize) -> WalkWidgetEntry {
+    private func buildEntry(configuration: PickWalkPetIntent, family: WidgetFamily, displaySize: CGSize) async -> WalkWidgetEntry {
         let now = Date()
         TransparentBackgroundStore.recordDisplaySize(displaySize, family: family)
         let slice = configuration.style == .transparent
             ? TransparentBackgroundStore.load(family: family, positionKey: configuration.position.rawValue)
             : nil
 
-        guard TransparentBackgroundStore.appGroupContainerURL != nil else {
-            return WalkWidgetEntry(
-                date: now,
-                pet: nil,
-                snapshot: nil,
-                appGroupUnavailable: true,
-                transparentSlice: slice,
-                style: configuration.style
-            )
+        let loadedSnapshot: PetFeedingStore.WidgetSnapshot?
+        if TransparentBackgroundStore.appGroupContainerURL != nil {
+            loadedSnapshot = PetFeedingStore.loadWidgetSnapshot()
+        } else {
+            guard EventKitWidgetBridge.isRemindersAuthorized else {
+                return WalkWidgetEntry(
+                    date: now,
+                    pet: nil,
+                    snapshot: nil,
+                    unavailableReason: .needsRemindersPermission,
+                    transparentSlice: slice,
+                    style: configuration.style
+                )
+            }
+            guard let bridgeSnapshot = await EventKitWidgetBridge.loadSnapshot() else {
+                return WalkWidgetEntry(
+                    date: now,
+                    pet: nil,
+                    snapshot: nil,
+                    unavailableReason: .awaitingInitialSync,
+                    transparentSlice: slice,
+                    style: configuration.style
+                )
+            }
+            loadedSnapshot = bridgeSnapshot
         }
 
-        guard let storeSnapshot = PetFeedingStore.loadWidgetSnapshot(), !storeSnapshot.pets.isEmpty else {
+        guard let storeSnapshot = loadedSnapshot, !storeSnapshot.pets.isEmpty else {
             return WalkWidgetEntry(
                 date: now,
                 pet: nil,
                 snapshot: nil,
-                appGroupUnavailable: false,
+                unavailableReason: .none,
                 transparentSlice: slice,
                 style: configuration.style
             )
@@ -106,7 +122,7 @@ struct WalkWidgetProvider: AppIntentTimelineProvider {
                 date: now,
                 pet: nil,
                 snapshot: nil,
-                appGroupUnavailable: false,
+                unavailableReason: .none,
                 transparentSlice: slice,
                 style: configuration.style
             )
@@ -124,7 +140,7 @@ struct WalkWidgetProvider: AppIntentTimelineProvider {
             date: now,
             pet: pet,
             snapshot: walkSnapshot,
-            appGroupUnavailable: false,
+            unavailableReason: .none,
             transparentSlice: slice,
             style: configuration.style
         )

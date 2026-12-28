@@ -220,6 +220,7 @@ final class PetFeedingStore: ObservableObject {
     @Published var selectedDate: Date
 
     private var lastLoadedFileModDate: Date?
+    private var hasPushedEventKitBridgeOnce = false
 
     private static let dayKeyFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -251,6 +252,9 @@ final class PetFeedingStore: ObservableObject {
         self.selectedDate = Calendar.current.startOfDay(for: Date())
         load()
         purgeExpiredWalkRouteSnapshots()
+        if !TransparentBackgroundStore.isAppGroupAvailable {
+            syncWidgetBridgeIfNeeded(forcePush: true)
+        }
     }
 
     // MARK: - Active Selection
@@ -940,6 +944,9 @@ final class PetFeedingStore: ObservableObject {
         if TransparentBackgroundStore.isAppGroupAvailable {
             return "App Group 共享容器 (feeding/pet-feeding-v1.json)"
         }
+        if EventKitWidgetBridge.isRemindersAuthorized {
+            return "App 沙盒目录 + 提醒事项小组件同步桥"
+        }
         return "App 沙盒目录 (MouseMemoFeeding/pet-feeding-v1.json)"
     }
 
@@ -1124,6 +1131,106 @@ final class PetFeedingStore: ObservableObject {
         )
     }
 
+    /// 供小组件异步加载快照：优先 App Group 共享文件，不可用时自动降级到 EventKit 同步桥
+    static func loadWidgetSnapshotAsync() async -> WidgetSnapshot? {
+        if TransparentBackgroundStore.appGroupContainerURL != nil {
+            return loadWidgetSnapshot()
+        }
+        return await EventKitWidgetBridge.loadSnapshot()
+    }
+
+    @discardableResult
+    static func appendWidgetLogEntriesAsync(
+        petID: UUID,
+        date: Date,
+        mealSlot: MealSlot,
+        items: [(foodID: UUID, grams: Double, note: String)]
+    ) async -> Bool {
+        if TransparentBackgroundStore.appGroupContainerURL != nil {
+            return appendWidgetLogEntries(petID: petID, date: date, mealSlot: mealSlot, items: items)
+        }
+        guard !items.isEmpty,
+              let snapshot = await EventKitWidgetBridge.loadSnapshot() else {
+            return false
+        }
+
+        let targetKey = dayKey(for: date)
+        let baseNow = Date()
+        var newEntries: [FeedingLogEntry] = []
+
+        for (offset, item) in items.enumerated() {
+            guard let food = snapshot.foods.first(where: { $0.id == item.foodID }) else { continue }
+            let entry = makeLogEntry(
+                petID: petID,
+                dayKey: targetKey,
+                mealSlot: mealSlot,
+                food: food,
+                grams: item.grams,
+                note: item.note,
+                createdAt: baseNow.addingTimeInterval(TimeInterval(offset) * 0.001)
+            )
+            newEntries.append(entry)
+        }
+
+        guard !newEntries.isEmpty else { return false }
+        return await EventKitWidgetBridge.appendPendingLogs(newEntries)
+    }
+
+    /// 无 App Group 时异步触发一次小组件同步（先消费桌面快捷记一笔的增量记录，再推送最新快照）
+    func syncWidgetBridgeIfNeeded(forcePush: Bool = true) {
+        guard !TransparentBackgroundStore.isAppGroupAvailable else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.performEventKitBridgeSync(forcePush: forcePush)
+        }
+    }
+
+    /// 供设置页手动触发并等待结果（返回是否同步成功）
+    @MainActor
+    func syncWidgetBridgeNow() async -> Bool {
+        guard !TransparentBackgroundStore.isAppGroupAvailable else { return true }
+        return await performEventKitBridgeSync(forcePush: true)
+    }
+
+    @MainActor
+    private func performEventKitBridgeSync(forcePush: Bool) async -> Bool {
+        guard !TransparentBackgroundStore.isAppGroupAvailable,
+              EventKitWidgetBridge.isRemindersAuthorized else {
+            return false
+        }
+
+        let pending = await EventKitWidgetBridge.peekPendingLogs()
+        var mergedAny = false
+        if !pending.isEmpty {
+            let existingIDs = Set(logs.map(\.id))
+            let additions = pending.filter { !existingIDs.contains($0.id) }
+            if !additions.isEmpty {
+                logs.append(contentsOf: additions)
+                save(reloadWidget: false)
+                mergedAny = true
+            }
+            await EventKitWidgetBridge.removePendingLogs(consumedIDs: Set(pending.map(\.id)))
+        }
+
+        guard forcePush || mergedAny || !hasPushedEventKitBridgeOnce else {
+            return true
+        }
+
+        let pushed = await EventKitWidgetBridge.pushSnapshot(
+            pets: pets,
+            foods: foods,
+            logs: logs,
+            selectedPetID: selectedPetID,
+            walkSessions: walkSessions,
+            restDayMarks: restDayMarks,
+            reloadWidgets: true
+        )
+        if pushed {
+            hasPushedEventKitBridgeOnce = true
+        }
+        return pushed
+    }
+
     @discardableResult
     static func appendWidgetLogEntries(
         petID: UUID,
@@ -1168,6 +1275,9 @@ final class PetFeedingStore: ObservableObject {
     }
 
     func reloadFromDiskIfNewer() {
+        if !TransparentBackgroundStore.isAppGroupAvailable {
+            syncWidgetBridgeIfNeeded(forcePush: !hasPushedEventKitBridgeOnce)
+        }
         guard let url = Self.storageFileURL(),
               FileManager.default.fileExists(atPath: url.path),
               let modDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
@@ -1684,8 +1794,33 @@ final class PetFeedingStore: ObservableObject {
         }
         self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         if reloadWidget {
-            WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
-            WidgetCenter.shared.reloadTimelines(ofKind: "WalkWidget")
+            if TransparentBackgroundStore.isAppGroupAvailable {
+                WidgetCenter.shared.reloadTimelines(ofKind: "PetFeedingWidget")
+                WidgetCenter.shared.reloadTimelines(ofKind: "WalkWidget")
+            } else if EventKitWidgetBridge.isRemindersAuthorized {
+                let snapPets = pets
+                let snapFoods = foods
+                let snapLogs = logs
+                let snapSelectedPetID = selectedPetID
+                let snapWalkSessions = walkSessions
+                let snapRestDayMarks = restDayMarks
+                Task { [weak self] in
+                    let pushed = await EventKitWidgetBridge.pushSnapshot(
+                        pets: snapPets,
+                        foods: snapFoods,
+                        logs: snapLogs,
+                        selectedPetID: snapSelectedPetID,
+                        walkSessions: snapWalkSessions,
+                        restDayMarks: snapRestDayMarks,
+                        reloadWidgets: true
+                    )
+                    if pushed {
+                        await MainActor.run {
+                            self?.hasPushedEventKitBridgeOnce = true
+                        }
+                    }
+                }
+            }
         }
     }
 }

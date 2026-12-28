@@ -18,7 +18,7 @@ struct PetFeedingEntry: TimelineEntry {
     let defaultSlot: MealSlot
     let mealSummaries: [PetFeedingMealSlotSummary]
     let recentEntries: [FeedingLogEntry]
-    let appGroupUnavailable: Bool
+    let unavailableReason: WidgetBridgeUnavailableReason
     let transparentSlice: UIImage?
     let style: WidgetBackgroundStyle
 
@@ -117,7 +117,7 @@ struct PetFeedingEntry: TimelineEntry {
             defaultSlot: defaultSlot,
             mealSummaries: slotSummaries,
             recentEntries: Array(summary.entries.reversed()),
-            appGroupUnavailable: false,
+            unavailableReason: .none,
             transparentSlice: nil,
             style: .card
         )
@@ -130,7 +130,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: PickPetFeedingIntent, in context: Context) async -> PetFeedingEntry {
-        let entry = buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
+        let entry = await buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
         if context.isPreview && entry.pet == nil {
             return .sample(family: context.family)
         }
@@ -138,7 +138,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: PickPetFeedingIntent, in context: Context) async -> Timeline<PetFeedingEntry> {
-        let entry = buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
+        let entry = await buildEntry(configuration: configuration, family: context.family, displaySize: context.displaySize)
         let now = Date()
         let thirtyMin = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
         let tomorrowStart = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? thirtyMin
@@ -146,7 +146,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
         return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 
-    private func buildEntry(configuration: PickPetFeedingIntent, family: WidgetFamily, displaySize: CGSize) -> PetFeedingEntry {
+    private func buildEntry(configuration: PickPetFeedingIntent, family: WidgetFamily, displaySize: CGSize) async -> PetFeedingEntry {
         let now = Date()
         TransparentBackgroundStore.recordDisplaySize(displaySize, family: family)
         let slice = configuration.style == .transparent
@@ -154,22 +154,42 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
             : nil
         let defaultSlot = PetFeedingStore.defaultMealSlot(for: now)
 
-        guard TransparentBackgroundStore.appGroupContainerURL != nil else {
-            return PetFeedingEntry(
-                date: now,
-                pet: nil,
-                summary: nil,
-                advice: nil,
-                defaultSlot: defaultSlot,
-                mealSummaries: [],
-                recentEntries: [],
-                appGroupUnavailable: true,
-                transparentSlice: slice,
-                style: configuration.style
-            )
+        let loadedSnapshot: PetFeedingStore.WidgetSnapshot?
+        if TransparentBackgroundStore.appGroupContainerURL != nil {
+            loadedSnapshot = PetFeedingStore.loadWidgetSnapshot()
+        } else {
+            guard EventKitWidgetBridge.isRemindersAuthorized else {
+                return PetFeedingEntry(
+                    date: now,
+                    pet: nil,
+                    summary: nil,
+                    advice: nil,
+                    defaultSlot: defaultSlot,
+                    mealSummaries: [],
+                    recentEntries: [],
+                    unavailableReason: .needsRemindersPermission,
+                    transparentSlice: slice,
+                    style: configuration.style
+                )
+            }
+            guard let bridgeSnapshot = await EventKitWidgetBridge.loadSnapshot() else {
+                return PetFeedingEntry(
+                    date: now,
+                    pet: nil,
+                    summary: nil,
+                    advice: nil,
+                    defaultSlot: defaultSlot,
+                    mealSummaries: [],
+                    recentEntries: [],
+                    unavailableReason: .awaitingInitialSync,
+                    transparentSlice: slice,
+                    style: configuration.style
+                )
+            }
+            loadedSnapshot = bridgeSnapshot
         }
 
-        guard let snapshot = PetFeedingStore.loadWidgetSnapshot(), !snapshot.pets.isEmpty else {
+        guard let snapshot = loadedSnapshot, !snapshot.pets.isEmpty else {
             return PetFeedingEntry(
                 date: now,
                 pet: nil,
@@ -178,7 +198,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
                 defaultSlot: defaultSlot,
                 mealSummaries: [],
                 recentEntries: [],
-                appGroupUnavailable: false,
+                unavailableReason: .none,
                 transparentSlice: slice,
                 style: configuration.style
             )
@@ -206,7 +226,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
                 defaultSlot: defaultSlot,
                 mealSummaries: [],
                 recentEntries: [],
-                appGroupUnavailable: false,
+                unavailableReason: .none,
                 transparentSlice: slice,
                 style: configuration.style
             )
@@ -239,7 +259,7 @@ struct PetFeedingProvider: AppIntentTimelineProvider {
             defaultSlot: defaultSlot,
             mealSummaries: slotSummaries,
             recentEntries: Array(summary.entries.reversed()),
-            appGroupUnavailable: false,
+            unavailableReason: .none,
             transparentSlice: slice,
             style: configuration.style
         )

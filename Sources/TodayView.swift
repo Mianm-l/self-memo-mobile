@@ -56,6 +56,7 @@ struct TodayView: View {
                             Task {
                                 _ = await RemindersStore.requestAccess()
                                 status = RemindersStore.authorizationStatus
+                                feedingStore.syncWidgetBridgeIfNeeded(forcePush: true)
                                 await reload()
                             }
                         }
@@ -75,6 +76,7 @@ struct TodayView: View {
                         secondaryAction: {
                             status = RemindersStore.authorizationStatus
                             if status == .fullAccess || status == .writeOnly {
+                                feedingStore.syncWidgetBridgeIfNeeded(forcePush: true)
                                 Task { await reload() }
                             }
                         }

@@ -142,6 +142,7 @@ targets:
       - path: Sources/AppFont.swift
       - path: Sources/RemindersStore.swift
       - path: Sources/TransparentBackgroundStore.swift
+      - path: Sources/EventKitWidgetBridge.swift
       - path: Sources/MemoActivityAttributes.swift
       - path: Sources/MemoLiveActivityManager.swift
       - path: Sources/ToggleLiveActivityIntent.swift

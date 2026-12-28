@@ -63,11 +63,18 @@ struct PetFeedingWidgetView: View {
             lockScreenView
                 .padding(.horizontal, 2)
                 .padding(.vertical, 1)
-        } else if entry.appGroupUnavailable {
+        } else if entry.unavailableReason == .needsRemindersPermission {
             emptyStateView(
-                icon: "exclamationmark.triangle",
-                title: "共享容器不可用",
-                subtitle: "侧载需保留 App Group 权限"
+                icon: "checklist",
+                title: "需要提醒事项权限",
+                subtitle: "无 App Group 时借提醒事项同步，点此打开 App 授权"
+            )
+            .padding(12)
+        } else if entry.unavailableReason == .awaitingInitialSync {
+            emptyStateView(
+                icon: "arrow.triangle.2.circlepath",
+                title: "等待首次同步",
+                subtitle: "打开一次随手备忘即可同步进食数据"
             )
             .padding(12)
         } else if let pet = entry.pet, let summary = entry.summary, let advice = entry.advice {
@@ -482,11 +489,11 @@ struct PetFeedingWidgetView: View {
 
     @ViewBuilder
     private var lockScreenView: some View {
-        if entry.appGroupUnavailable {
+        if entry.unavailableReason != .none {
             VStack(alignment: .leading, spacing: 2) {
                 Text("宠物进食")
                     .font(.system(size: 12, weight: .semibold))
-                Text("需要 App Group 权限")
+                Text(entry.unavailableReason == .needsRemindersPermission ? "需开启提醒事项权限" : "打开 App 即可同步")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
