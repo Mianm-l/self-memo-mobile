@@ -372,10 +372,10 @@ struct PetFeedingView: View {
                     logSheetTarget = .create(petID: pet.id, mealSlot: defaultMealSlotForCurrentTime())
                 } label: {
                     Label("记一笔", systemImage: "plus")
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(AppPrimaryPillButtonStyle())
-                .layoutPriority(1.2)
 
                 Button {
                     photoQuickLogTarget = FoodPhotoQuickLogTarget(
@@ -385,7 +385,7 @@ struct PetFeedingView: View {
                     )
                 } label: {
                     Label("拍照识食", systemImage: "camera.viewfinder")
-                        .frame(maxWidth: .infinity)
+                        .lineLimit(1)
                 }
                 .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.brand))
 
