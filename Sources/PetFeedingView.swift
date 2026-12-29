@@ -389,42 +389,20 @@ struct PetFeedingView: View {
                 }
                 .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.brand))
 
-                Menu {
-                    if canCopyPreviousDay {
-                        Button {
-                            store.copyPreviousDay(for: pet.id, to: store.selectedDate)
-                        } label: {
-                            Label("复制昨日记录", systemImage: "doc.on.doc")
-                        }
-                        Divider()
-                    }
+                if canCopyPreviousDay {
                     Button {
-                        photoQuickLogTarget = FoodPhotoQuickLogTarget(
-                            petID: pet.id,
-                            mealSlot: defaultMealSlotForCurrentTime(),
-                            autoStart: .photoLibrary
-                        )
+                        store.copyPreviousDay(for: pet.id, to: store.selectedDate)
                     } label: {
-                        Label("从相册选图识食", systemImage: "photo.on.rectangle")
+                        Image(systemName: "doc.on.doc")
+                            .appFont(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 42, height: 42)
+                            .background(AppTheme.innerFill, in: Circle())
+                            .contentShape(Circle())
                     }
-                    Button {
-                        photoQuickLogTarget = FoodPhotoQuickLogTarget(
-                            petID: pet.id,
-                            mealSlot: defaultMealSlotForCurrentTime(),
-                            autoStart: nil
-                        )
-                    } label: {
-                        Label("打开识食面板", systemImage: "viewfinder")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .appFont(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 42, height: 42)
-                        .background(AppTheme.innerFill, in: Circle())
-                        .contentShape(Circle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("复制昨日记录")
                 }
-                .accessibilityLabel("更多记录方式")
             }
         }
         .appCard(padding: 15, heroWash: AppTheme.brand)

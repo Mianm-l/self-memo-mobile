@@ -131,15 +131,12 @@ struct FoodLibraryView: View {
                     Label("新建", systemImage: "plus")
                 }
 
-                Menu {
-                    Button {
-                        openRecalcSheet(scope: .all)
-                    } label: {
-                        Label("按最新数据重算历史记录…", systemImage: "arrow.triangle.2.circlepath")
-                    }
+                Button {
+                    openRecalcSheet(scope: .all)
                 } label: {
-                    Label("更多", systemImage: "ellipsis.circle")
+                    Label("按最新数据重算", systemImage: "arrow.triangle.2.circlepath")
                 }
+                .accessibilityLabel("按最新数据重算历史记录")
             }
         }
         .sheet(item: $editorTarget) { target in
