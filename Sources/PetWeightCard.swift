@@ -158,7 +158,7 @@ struct PetWeightCard: View {
         HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(WeightFormat.kg(analysis.effective.value))
-                    .appFont(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).design(.serif).monospacedDigit())
                 Text("kg")
                     .appFont(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -171,9 +171,13 @@ struct PetWeightCard: View {
             Button {
                 logTarget = .create(petID: pet.id)
             } label: {
-                Text("＋ 记体重")
-                    .lineLimit(1)
-                    .fixedSize()
+                HStack(spacing: 3) {
+                    Image(systemName: "plus")
+                        .appFont(.system(size: 10, weight: .bold))
+                    Text("记体重")
+                }
+                .lineLimit(1)
+                .fixedSize()
             }
             .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
         }
@@ -397,7 +401,7 @@ struct PetWeightCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(PetFeedingStore.formatDecimal(pet.weightKg))
-                    .appFont(.title2.weight(.bold).monospacedDigit())
+                    .appFont(.title2.weight(.bold).design(.serif).monospacedDigit())
                 Text("kg")
                     .appFont(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -406,14 +410,18 @@ struct PetWeightCard: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .background(AppTheme.innerFill, in: Capsule())
                 Spacer(minLength: 4)
                 Button {
                     logTarget = .create(petID: pet.id)
                 } label: {
-                    Text("＋ 记体重")
-                        .lineLimit(1)
-                        .fixedSize()
+                    HStack(spacing: 3) {
+                        Image(systemName: "plus")
+                            .appFont(.system(size: 10, weight: .bold))
+                        Text("记体重")
+                    }
+                    .lineLimit(1)
+                    .fixedSize()
                 }
                 .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
             }

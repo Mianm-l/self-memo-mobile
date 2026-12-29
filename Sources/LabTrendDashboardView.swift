@@ -444,10 +444,10 @@ struct LabTrendDashboardView: View {
                     if !series.specimenLabel.isEmpty {
                         Text(series.specimenLabel)
                             .appFont(.caption2.weight(.semibold))
-                            .foregroundStyle(Color(hex: "#0EA5E9"))
+                            .foregroundStyle(AppTheme.walkTeal)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                            .background(AppTheme.soft(AppTheme.walkTeal, opacity: 0.12), in: Capsule())
                     }
                     Spacer(minLength: 36)
                 }
@@ -456,7 +456,7 @@ struct LabTrendDashboardView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(latest?.valueText ?? "—")
-                                .appFont(.title2.weight(.bold).monospacedDigit())
+                                .appFont(.title2.weight(.bold).design(.serif).monospacedDigit())
                                 .foregroundStyle(isAbnormal ? (latest?.flag.color ?? .primary) : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
@@ -614,10 +614,10 @@ struct LabTrendSeriesDetailView: View {
                         if !series.specimenLabel.isEmpty {
                             Text(series.specimenLabel)
                                 .appFont(.caption2.weight(.semibold))
-                                .foregroundStyle(Color(hex: "#0EA5E9"))
+                                .foregroundStyle(AppTheme.walkTeal)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                .background(AppTheme.soft(AppTheme.walkTeal, opacity: 0.12), in: Capsule())
                         }
                         Spacer()
                         if let latest = series.latestPoint {
@@ -629,7 +629,7 @@ struct LabTrendSeriesDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let latest = series.latestPoint {
                             Text(latest.valueText)
-                                .appFont(.system(size: 34, weight: .bold).monospacedDigit())
+                                .appFont(.system(size: 34, weight: .bold).design(.serif).monospacedDigit())
                                 .foregroundStyle(latest.flag.isAbnormal ? latest.flag.color : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
@@ -741,7 +741,7 @@ struct LabTrendSeriesDetailView: View {
                         isTracked ? "已关注" : "关注",
                         systemImage: isTracked ? "star.fill" : "star"
                     )
-                    .foregroundStyle(isTracked ? AppTheme.warning : Color.accentColor)
+                    .foregroundStyle(isTracked ? AppTheme.warning : AppTheme.brand)
                 }
             }
         }

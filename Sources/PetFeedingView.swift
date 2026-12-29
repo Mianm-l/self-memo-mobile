@@ -5,8 +5,10 @@ import SwiftUI
 /// → 餐次记录 → 身体与趋势（体重卡 + 近 7 天热量趋势）。
 struct PetFeedingView: View {
     @ObservedObject var store: PetFeedingStore
+    var medicalStore: PetMedicalStore? = nil
 
     @State private var showingPetManager = false
+    @State private var showingFoodLibrary = false
     @State private var showingBackupSheet = false
     @State private var showingDatePicker = false
     @State private var directPetEditorTarget: PetEditorTarget?
@@ -22,8 +24,8 @@ struct PetFeedingView: View {
     private static let clockTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     /// 营养素图例小色点：数据系列色，不复用品牌蓝（品牌蓝只留给主按钮/选中态/进度）
-    private static let proteinColor = Color(hex: "#6366F1")
-    private static let fatColor = AppTheme.warning
+    private static let proteinColor = AppTheme.medical
+    private static let fatColor = AppTheme.terracotta
     private static let carbColor = AppTheme.success
 
     var body: some View {
@@ -36,6 +38,9 @@ struct PetFeedingView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showingFoodLibrary) {
+                FoodLibraryView(store: store)
+            }
             .sheet(isPresented: $showingPetManager) {
                 PetManagerSheet(store: store)
             }
@@ -86,11 +91,8 @@ struct PetFeedingView: View {
     // MARK: - Unified Compact Header
 
     private var feedingHeader: some View {
-        let status = headerStatusInfo
-        return AppPageHeader(
-            title: "宠物进食",
-            statusText: status.text,
-            statusColor: status.color
+        AppPageHeader(
+            title: "宠物进食"
         ) {
             if !store.pets.isEmpty {
                 NavigationLink {
@@ -104,42 +106,39 @@ struct PetFeedingView: View {
                 AppHeaderToolDivider()
             }
 
-            Button {
-                showingPetManager = true
+            Menu {
+                Button {
+                    showingPetManager = true
+                } label: {
+                    Label("宠物列表", systemImage: "pawprint")
+                }
+
+                Button {
+                    showingFoodLibrary = true
+                } label: {
+                    Label("设定进食项目", systemImage: "slider.horizontal.3")
+                }
+
+                if store.staleNutritionEntryCount > 0 {
+                    Button {
+                        showingRecalcSheet = true
+                    } label: {
+                        Label("按最新营养数据重算", systemImage: "clock.arrow.circlepath")
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    showingBackupSheet = true
+                } label: {
+                    Label("喂食数据备份与导入", systemImage: "externaldrive")
+                }
             } label: {
-                AppHeaderIcon(systemName: "pawprint")
+                AppHeaderIcon(systemName: "ellipsis")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("宠物列表")
-
-            AppHeaderToolDivider()
-
-            NavigationLink {
-                FoodLibraryView(store: store)
-            } label: {
-                AppHeaderIcon(systemName: "slider.horizontal.3")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("设定进食项目")
+            .accessibilityLabel("更多管理")
         }
-    }
-
-    private var headerStatusInfo: (text: String?, color: Color) {
-        guard let pet = store.activePet else { return (nil, AppTheme.neutralData) }
-        let summary = store.summary(for: pet.id, on: store.selectedDate)
-        let target = Swift.max(1, pet.dailyTargetKcal)
-        let ratio = summary.totalKcal / target
-        let pct = Int((ratio * 100).rounded())
-        if summary.totalKcal <= 0 {
-            return ("待记录", AppTheme.neutralData)
-        }
-        if ratio >= 0.90 && ratio <= 1.10 {
-            return ("达标区间", AppTheme.success)
-        }
-        if ratio > 1.10 {
-            return ("超出目标", AppTheme.warning)
-        }
-        return ("\(pct)%", AppTheme.brand)
     }
 
     // MARK: - Empty State
@@ -178,7 +177,23 @@ struct PetFeedingView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 feedingHeader
-                petSwitcherStrip(activePet: pet)
+                GlobalPetSwitcherStrip(
+                    store: store,
+                    tint: AppTheme.brand,
+                    progressRatio: { pet in
+                        let daySummary = store.summary(for: pet.id, on: store.selectedDate)
+                        let target = Swift.max(1, pet.dailyTargetKcal)
+                        return daySummary.totalKcal / target
+                    },
+                    badgeText: { pet in
+                        let daySummary = store.summary(for: pet.id, on: store.selectedDate)
+                        let target = Swift.max(1, pet.dailyTargetKcal)
+                        let pct = Int(((daySummary.totalKcal / target) * 100).rounded())
+                        return "\(pct)%"
+                    },
+                    hidesBadgeWhenSelected: true,
+                    onAdd: { directPetEditorTarget = .create }
+                )
                 dateSwitcherBar
 
                 let staleNutritionCount = store.staleNutritionEntryCount
@@ -192,12 +207,8 @@ struct PetFeedingView: View {
                 // 晚间智能补给：仅 17 点后且今天有缺口时出现
                 deficitSuggestionSection(for: pet, summary: summary)
 
-                // 餐次记录区
-                ForEach(MealSlot.mainMeals) { slot in
-                    mealSectionCard(for: pet, slot: slot, entries: store.entries(for: pet.id, on: store.selectedDate, mealSlot: slot))
-                }
-
-                snackSection(for: pet, entries: store.entries(for: pet.id, on: store.selectedDate, mealSlot: .snack))
+                // 今日餐单手帐（合并早/午/晚/加餐，空餐次自动收折为单行，显著降低首屏滑动）
+                dailyMealLedgerCard(for: pet)
 
                 // 身体与趋势区
                 PetWeightCard(store: store, pet: pet)
@@ -210,168 +221,57 @@ struct PetFeedingView: View {
         .background(AppTheme.pageBackground)
     }
 
-    // MARK: - Pet Switcher
-
-    private func petSwitcherStrip(activePet: PetProfile) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(store.pets) { pet in
-                    let isSelected = pet.id == activePet.id
-                    let daySummary = store.summary(for: pet.id, on: store.selectedDate)
-                    let target = Swift.max(1, pet.dailyTargetKcal)
-                    let pct = Int(((daySummary.totalKcal / target) * 100).rounded())
-                    let dotColor = statusColor(forRatio: daySummary.totalKcal / target)
-
-                    Button {
-                        store.selectPet(id: pet.id)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(pet.species.emoji) \(pet.name)")
-                                .appFont(.caption.weight(.semibold))
-                            Circle()
-                                .fill(dotColor)
-                                .frame(width: 6, height: 6)
-                            Text("\(pct)%")
-                                .appFont(.caption.monospacedDigit())
-                                .foregroundStyle(isSelected ? .primary : .secondary)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(
-                            isSelected ? AppTheme.soft(AppTheme.brand, opacity: 0.16) : AppTheme.cardBackground,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(isSelected ? AppTheme.brand : Color.clear, lineWidth: 1.2)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button {
-                    directPetEditorTarget = .create
-                } label: {
-                    Label("添加", systemImage: "plus")
-                        .appFont(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.cardBackground, in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: - Date Switcher
+    // MARK: - Date Switcher (无厚卡行内日期条)
 
     private var dateSwitcherBar: some View {
-        HStack {
-            Button {
-                store.shiftSelectedDate(by: -1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            Button {
-                showingDatePicker = true
-            } label: {
-                HStack(spacing: 6) {
-                    Text(PetFeedingStore.displayDateTitle(for: store.selectedDate))
-                        .appFont(.subheadline.weight(.semibold))
-                    if let badge = PetFeedingStore.dateBadgeText(for: store.selectedDate) {
-                        Text(badge)
-                            .appFont(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                store.isTodaySelected ? AppTheme.soft(AppTheme.brand, opacity: 0.16) : AppTheme.innerFill,
-                                in: Capsule()
-                            )
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-
-            if !store.isTodaySelected {
-                Button("回今天") {
-                    store.selectToday()
-                }
-                .appFont(.caption.weight(.semibold))
-                .foregroundStyle(AppTheme.brand)
-            }
-
-            Spacer()
-
-            Button {
-                store.shiftSelectedDate(by: 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .appFont(.subheadline.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                    .foregroundStyle(store.isTodaySelected ? Color.secondary.opacity(0.35) : Color.primary)
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isTodaySelected)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(
-            AppTheme.cardBackground,
-            in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+        AppInlineDateBar(
+            title: PetFeedingStore.displayDateTitle(for: store.selectedDate),
+            badge: PetFeedingStore.dateBadgeText(for: store.selectedDate),
+            isToday: store.isTodaySelected,
+            onPrevious: { store.shiftSelectedDate(by: -1) },
+            onNext: { store.shiftSelectedDate(by: 1) },
+            onTapDate: { showingDatePicker = true },
+            onSelectToday: { store.selectToday() }
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
-                .strokeBorder(AppTheme.cardBorder, lineWidth: 0.5)
-        )
-        .shadow(color: AppTheme.cardShadow, radius: 6, x: 0, y: 2)
     }
 
-    // MARK: - Stale Nutrition Banner
+    // MARK: - Stale Nutrition Banner (轻量单行提示，不打断首屏层级)
 
     /// 有进食记录关联的项目在记录后改过成分/热量，这些记录仍按旧数据计算：提示并可一键按最新数据重算
     private func staleNutritionBanner(count: Int) -> some View {
         Button {
             showingRecalcSheet = true
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 Image(systemName: "clock.arrow.circlepath")
                     .appFont(.caption.weight(.semibold))
                     .foregroundStyle(AppTheme.warning)
-                Text("\(count) 条进食记录仍按旧营养数据计算")
+                Text("\(count) 条记录按旧营养数据计算")
                     .appFont(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Spacer()
-                Text("按最新数据重算 →")
-                    .appFont(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.brand)
+                Spacer(minLength: 6)
+                Text("重算 →")
+                    .appFont(.caption.weight(.bold))
+                    .foregroundStyle(AppTheme.warning)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .background(
-                AppTheme.cardBackground,
-                in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+                AppTheme.soft(AppTheme.warning, opacity: 0.11),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(AppTheme.warning.opacity(0.24), lineWidth: 0.7)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Hero Card
+    // MARK: - Hero Card (清屿宠记冷渐变头卡：定制宠物头像 + 唯一进度焦点 + 紧凑 4 列营养条 + 统一录入主入口)
 
-    /// 核心 Hero 卡：左侧主进度环 +「已摄入 / 目标」与达标状态，下方营养素小色点，
-    /// 底部 1 个主按钮（+ 记一笔）+ 1 个次按钮（拍照识食），其余动作收进 ⋯ 菜单。
     private func heroCard(for pet: PetProfile, summary: DailyFeedingSummary) -> some View {
         let target = Swift.max(1, pet.dailyTargetKcal)
         let ratio = summary.totalKcal / target
@@ -381,61 +281,102 @@ struct PetFeedingView: View {
         let canCopyPreviousDay = summary.entries.isEmpty
             && store.hasPreviousDayEntries(for: pet.id, relativeTo: store.selectedDate)
 
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
+            // 宠物头像身份头行 + 当日缺口/达标徽标
+            HStack(alignment: .center, spacing: 10) {
+                PetAvatarView(species: pet.species, size: 44, cornerRadius: 14)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(pet.name)
+                            .appFont(.subheadline.weight(.bold))
+                            .lineLimit(1)
+                        Text("\(PetFeedingStore.formatDecimal(pet.weightKg))kg")
+                            .appFont(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(heroSubtitleText(for: summary))
+                        .appFont(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                AppBadge(text: status.text, color: status.color)
+            }
+
+            // 进度环 + 核心热量大字
             HStack(alignment: .center, spacing: 16) {
                 ZStack {
                     Circle()
-                        .stroke(AppTheme.innerFill, lineWidth: 8)
+                        .stroke(AppTheme.trackFill, lineWidth: 7)
                     Circle()
                         .trim(from: 0, to: clampedProgress)
-                        .stroke(AppTheme.brand, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                        .stroke(
+                            LinearGradient(
+                                colors: [AppTheme.brand, AppTheme.terracotta],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                        )
                         .rotationEffect(.degrees(-90))
-                    Text("\(pct)%")
-                        .appFont(.system(size: 16, weight: .bold).monospacedDigit())
+                    VStack(spacing: 1) {
+                        Text("\(pct)%")
+                            .appFont(.system(size: 17, weight: .bold).design(.serif).monospacedDigit())
+                        Text("今日达标")
+                            .appFont(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .frame(width: 86, height: 86)
+                .frame(width: 76, height: 76)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("今日完成 \(pct)%")
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("已摄入 / 目标")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已摄入 / 每日目标")
                         .appFont(.caption)
                         .foregroundStyle(.secondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text("\(Int(summary.totalKcal.rounded()))")
-                            .appFont(.title.weight(.bold).monospacedDigit())
+                            .appFont(.system(size: 30, weight: .bold).design(.serif).monospacedDigit())
                         Text("/ \(Int(target.rounded())) kcal")
                             .appFont(.footnote.weight(.medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    Text(status.text)
-                        .appFont(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(status.color)
-                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 0)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    macroCapsule(label: "总重 \(PetFeedingStore.formatGrams(summary.totalGrams))g", dotColor: nil)
-                    macroCapsule(label: "蛋白 \(PetFeedingStore.formatDecimal(summary.proteinG))g", dotColor: Self.proteinColor)
-                    macroCapsule(label: "脂肪 \(PetFeedingStore.formatDecimal(summary.fatG))g", dotColor: Self.fatColor)
-                    macroCapsule(label: "碳水 \(PetFeedingStore.formatDecimal(summary.carbG))g", dotColor: Self.carbColor)
-                }
+            // 紧凑 4 列内嵌营养条（替代 4 个厚重独立胶囊）
+            HStack(spacing: 6) {
+                macroColumn(label: "总重", value: "\(PetFeedingStore.formatGrams(summary.totalGrams))g", dotColor: nil)
+                macroColumn(label: "蛋白", value: "\(PetFeedingStore.formatDecimal(summary.proteinG))g", dotColor: Self.proteinColor)
+                macroColumn(label: "脂肪", value: "\(PetFeedingStore.formatDecimal(summary.fatG))g", dotColor: Self.fatColor)
+                macroColumn(label: "碳水", value: "\(PetFeedingStore.formatDecimal(summary.carbG))g", dotColor: Self.carbColor)
             }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .background(
+                AppTheme.innerFill.opacity(0.68),
+                in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
+            )
 
-            Divider()
-
-            Text(heroFooterText(for: pet, summary: summary))
-                .appFont(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
+            // 明确主次动线：+ 记一笔 居主位（统一录入入口），拍照识食 次之
             HStack(spacing: 8) {
+                Button {
+                    logSheetTarget = .create(petID: pet.id, mealSlot: defaultMealSlotForCurrentTime())
+                } label: {
+                    Label("记一笔", systemImage: "plus")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(AppPrimaryPillButtonStyle())
+
                 Button {
                     photoQuickLogTarget = FoodPhotoQuickLogTarget(
                         petID: pet.id,
@@ -444,17 +385,9 @@ struct PetFeedingView: View {
                     )
                 } label: {
                     Label("拍照识食", systemImage: "camera.viewfinder")
-                        .frame(maxWidth: .infinity)
+                        .lineLimit(1)
                 }
-                .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.success))
-
-                Button {
-                    logSheetTarget = .create(petID: pet.id, mealSlot: defaultMealSlotForCurrentTime())
-                } label: {
-                    Text("+ 记一笔")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(AppPrimaryPillButtonStyle())
+                .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.brand))
 
                 Menu {
                     if canCopyPreviousDay {
@@ -487,32 +420,35 @@ struct PetFeedingView: View {
                     Image(systemName: "ellipsis")
                         .appFont(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 42, height: 42)
                         .background(AppTheme.innerFill, in: Circle())
                         .contentShape(Circle())
                 }
                 .accessibilityLabel("更多记录方式")
             }
         }
-        .appCard(heroWash: AppTheme.brand)
+        .appCard(padding: 15, heroWash: AppTheme.brand)
     }
 
-    private func macroCapsule(label: String, dotColor: Color?) -> some View {
-        HStack(spacing: 4) {
-            if let dotColor {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 6, height: 6)
+    private func macroColumn(label: String, value: String, dotColor: Color?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                if let dotColor {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 6, height: 6)
+                }
+                Text(label)
+                    .appFont(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            Text(label)
-                .appFont(.caption.weight(.medium).monospacedDigit())
+            Text(value)
+                .appFont(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            dotColor?.opacity(0.12) ?? AppTheme.innerFill,
-            in: Capsule()
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Deficit Suggestion Section
@@ -582,10 +518,10 @@ struct PetFeedingView: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                     .appFont(.caption.weight(.bold))
-                    .foregroundStyle(AppTheme.brand)
+                    .foregroundStyle(AppTheme.terracotta)
                 Text("\(dayLabel)缺口喂食建议")
                     .appFont(.subheadline.weight(.bold))
-                AppBadge(text: "缺口 \(deficitInt) kcal", color: .secondary)
+                AppBadge(text: "缺口 \(deficitInt) kcal", color: AppTheme.terracotta)
 
                 Spacer()
 
@@ -593,22 +529,22 @@ struct PetFeedingView: View {
                     suggestionSheetPet = pet
                 }
                 .appFont(.caption.weight(.semibold))
-                .foregroundStyle(AppTheme.brand)
+                .foregroundStyle(AppTheme.terracotta)
             }
 
             if let firstSingle = topSingle {
-                Divider()
+                AppDashedDivider(color: AppTheme.terracotta.opacity(0.24))
                 singleSuggestionPreviewRow(pet: pet, suggestion: firstSingle, defaultSlot: defaultSlot)
 
                 if let combo = topCombo {
-                    Divider()
+                    AppDashedDivider(color: AppTheme.terracotta.opacity(0.24))
                     comboSuggestionPreviewRow(pet: pet, combo: combo, defaultSlot: defaultSlot)
                 } else if let second = secondSingle {
-                    Divider()
+                    AppDashedDivider(color: AppTheme.terracotta.opacity(0.24))
                     singleSuggestionPreviewRow(pet: pet, suggestion: second, defaultSlot: defaultSlot)
                 }
             } else {
-                Divider()
+                AppDashedDivider(color: AppTheme.terracotta.opacity(0.24))
                 HStack {
                     Text("暂无匹配\(pet.species.shortLabel)用的进食项目")
                         .appFont(.caption)
@@ -618,11 +554,19 @@ struct PetFeedingView: View {
                         suggestionSheetPet = pet
                     }
                     .appFont(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.brand)
+                    .foregroundStyle(AppTheme.terracotta)
                 }
             }
         }
-        .appCard()
+        .padding(AppTheme.cardPadding)
+        .background(
+            AppTheme.soft(AppTheme.terracotta, opacity: 0.11),
+            in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                .strokeBorder(AppTheme.terracotta.opacity(0.28), lineWidth: 0.8)
+        )
     }
 
     private func singleSuggestionPreviewRow(
@@ -679,7 +623,7 @@ struct PetFeedingView: View {
                     note: ""
                 )
             }
-            .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
+            .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.terracotta))
             .fixedSize()
         }
     }
@@ -729,87 +673,79 @@ struct PetFeedingView: View {
                     ]
                 )
             }
-            .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.brand))
+            .buttonStyle(AppTintedCapsuleButtonStyle(tint: AppTheme.terracotta))
             .fixedSize()
         }
     }
 
-    // MARK: - Meal Cards
+    // MARK: - Unified Meal Ledger Card (UI 4.0：只展示已记餐次，所有新增统一走 Hero 主入口)
 
-    private func mealSectionCard(for pet: PetProfile, slot: MealSlot, entries: [FeedingLogEntry]) -> some View {
-        let mealGrams = entries.reduce(0.0) { $0 + $1.grams }
-        let mealKcal = entries.reduce(0.0) { $0 + $1.kcal }
+    private func dailyMealLedgerCard(for pet: PetProfile) -> some View {
+        let allSlots = MealSlot.mainMeals + [.snack]
+        let nonEmptySlots: [(slot: MealSlot, entries: [FeedingLogEntry])] = allSlots.compactMap { slot in
+            let entries = store.entries(for: pet.id, on: store.selectedDate, mealSlot: slot)
+            return entries.isEmpty ? nil : (slot, entries)
+        }
+        let totalItemCount = nonEmptySlots.reduce(0) { $0 + $1.entries.count }
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(slot.color)
-                    .frame(width: 10, height: 10)
-                Text(slot.label)
-                    .appFont(.headline)
-
-                if !entries.isEmpty {
-                    AppBadge(text: "\(PetFeedingStore.formatGrams(mealGrams))g · \(Int(mealKcal.rounded())) kcal", color: .secondary)
-                }
-
+            HStack(alignment: .firstTextBaseline) {
+                Text(store.isTodaySelected ? "今日餐单" : "当日餐单")
+                    .appFont(.subheadline.weight(.bold))
                 Spacer()
-
-                Button {
-                    logSheetTarget = .create(petID: pet.id, mealSlot: slot)
-                } label: {
-                    MealQuickAddPill(title: "记一笔")
+                if !nonEmptySlots.isEmpty {
+                    Text("已记 \(nonEmptySlots.count) 餐 · \(totalItemCount) 项")
+                        .appFont(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("记\(slot.label)")
             }
 
-            if entries.isEmpty {
-                // 录入入口只保留头部「＋ 记一笔」胶囊，空态行不再重复放按钮
-                Text("暂无\(slot.label)记录")
-                    .appFont(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 2)
+            if nonEmptySlots.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "fork.knife")
+                        .appFont(.caption)
+                        .foregroundStyle(.tertiary)
+                    Text("\(store.isTodaySelected ? "今日" : "当天")还没有进食记录，点击上方「+ 记一笔」添加")
+                        .appFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
             } else {
-                ForEach(entries) { entry in
-                    Divider()
-                    entryRow(entry)
+                ForEach(Array(nonEmptySlots.enumerated()), id: \.element.slot.id) { index, block in
+                    if index > 0 {
+                        AppDashedDivider()
+                    }
+                    mealLedgerSlotBlock(slot: block.slot, entries: block.entries)
                 }
             }
         }
         .appCard()
     }
 
-    @ViewBuilder
-    private func snackSection(for pet: PetProfile, entries: [FeedingLogEntry]) -> some View {
-        if entries.isEmpty {
-            Button {
-                logSheetTarget = .create(petID: pet.id, mealSlot: .snack)
-            } label: {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(MealSlot.snack.color)
-                        .frame(width: 8, height: 8)
-                    Text("加餐 / 零食（暂无）")
-                        .appFont(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    MealQuickAddPill(title: "记加餐")
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .background(
-                    AppTheme.cardBackground.opacity(0.6),
-                    in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
-                        .strokeBorder(Color(uiColor: .separator).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+    private func mealLedgerSlotBlock(slot: MealSlot, entries: [FeedingLogEntry]) -> some View {
+        let mealGrams = entries.reduce(0.0) { $0 + $1.grams }
+        let mealKcal = entries.reduce(0.0) { $0 + $1.kcal }
+
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(slot.color)
+                    .frame(width: 8, height: 8)
+                Text(slot.label)
+                    .appFont(.subheadline.weight(.bold))
+                Spacer()
+                AppBadge(
+                    text: "\(PetFeedingStore.formatGrams(mealGrams))g · \(Int(mealKcal.rounded())) kcal",
+                    color: AppTheme.deviceBadge
                 )
             }
-            .buttonStyle(.plain)
-        } else {
-            mealSectionCard(for: pet, slot: .snack, entries: entries)
+
+            ForEach(entries) { entry in
+                entryRow(entry)
+            }
         }
+        .padding(.vertical, 1)
     }
 
     /// 记录行：食物名、克重、热量在第一视觉层；营养拆解与备注降到第二行
@@ -993,7 +929,7 @@ struct PetFeedingView: View {
         return AppTheme.neutralData
     }
 
-    /// Hero 卡状态文案与语义色：达标绿 / 超限琥珀 / 未达标弱化为次要文字
+    /// Hero 卡状态文案与语义色：达标绿 / 超限琥珀 / 未达标使用陶土暖橘提示缺口
     private func statusPresentation(totalKcal: Double, targetKcal: Double) -> (text: String, color: Color) {
         let ratio = totalKcal / Swift.max(1, targetKcal)
         if ratio >= 0.90 && ratio <= 1.10 {
@@ -1002,43 +938,17 @@ struct PetFeedingView: View {
         if ratio > 1.10 {
             return ("超出 \(Int((totalKcal - targetKcal).rounded())) kcal", AppTheme.warning)
         }
-        return ("还差 \(Int(Swift.max(0, targetKcal - totalKcal).rounded())) kcal", Color.secondary)
+        return ("还差 \(Int(Swift.max(0, targetKcal - totalKcal).rounded())) kcal", AppTheme.terracotta)
     }
 
-    private func heroFooterText(for pet: PetProfile, summary: DailyFeedingSummary) -> String {
-        let base = "\(pet.species.emoji) \(pet.name) (\(PetFeedingStore.formatDecimal(pet.weightKg))kg)"
+    private func heroSubtitleText(for summary: DailyFeedingSummary) -> String {
         if summary.entries.isEmpty {
-            return "\(base) · 暂无记录"
+            return store.isTodaySelected ? "今日暂无记录" : "当天暂无记录"
         }
-        return "\(base) · 配方 \(summary.ratioSharePct)% / 原料 \(summary.singleSharePct)%"
+        return "配方 \(summary.ratioSharePct)% / 原料 \(summary.singleSharePct)%"
     }
 
     private func defaultMealSlotForCurrentTime() -> MealSlot {
         PetFeedingStore.defaultMealSlot()
-    }
-}
-
-/// 餐次卡唯一录入入口的胶囊视觉：加号图标 + 文案，浅底 + 1pt 描边，与全局胶囊体系一致。
-/// 仅作视觉呈现，外层按钮负责点击与按压反馈。
-private struct MealQuickAddPill: View {
-    let title: String
-    var tint: Color = AppTheme.brand
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "plus")
-                .appFont(.system(size: 10, weight: .heavy))
-            Text(title)
-                .appFont(.caption.weight(.semibold))
-        }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 11)
-        .frame(height: 28)
-        .background(AppTheme.soft(tint, opacity: 0.12), in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(AppTheme.soft(tint, opacity: 0.26), lineWidth: 1)
-        )
-        .contentShape(Capsule())
     }
 }

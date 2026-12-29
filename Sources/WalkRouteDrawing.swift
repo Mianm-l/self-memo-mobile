@@ -304,7 +304,7 @@ struct WalkZoneBar: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: cornerRadius))
+            .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: cornerRadius))
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
         .frame(height: height)
@@ -333,7 +333,7 @@ struct WalkIntensityPips: View {
         HStack(spacing: 2) {
             ForEach(0..<4, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(index < litCount ? WalkSpeedZone.trot.color : Color(uiColor: .tertiarySystemFill))
+                    .fill(index < litCount ? WalkSpeedZone.trot.color : AppTheme.trackFill)
                     .frame(width: 5, height: 10)
             }
         }

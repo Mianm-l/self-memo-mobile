@@ -44,6 +44,7 @@ struct FoodVisionSettingsSheet: View {
                 } footer: {
                     Text("开启并配置视觉模型后，拍照可直接看图识别多类食物、估算克重并计算大卡；未配置、关闭或无网时自动降级为纯本地离线识别。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     Picker("模型服务商预设", selection: $draftSettings.preset) {
@@ -130,7 +131,7 @@ struct FoodVisionSettingsSheet: View {
                         if let modelsFetchMessage {
                             Text(modelsFetchMessage)
                                 .appFont(.caption2)
-                                .foregroundStyle(modelsFetchSucceeded ? AppTheme.success : Color.red)
+                                .foregroundStyle(modelsFetchSucceeded ? AppTheme.success : AppTheme.danger)
                         }
                     }
 
@@ -192,13 +193,14 @@ struct FoodVisionSettingsSheet: View {
                             systemImage: testSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                         )
                         .appFont(.footnote)
-                        .foregroundStyle(testSucceeded ? AppTheme.success : Color.red)
+                        .foregroundStyle(testSucceeded ? AppTheme.success : AppTheme.danger)
                     }
                 } header: {
                     Text("视觉大模型接口参数")
                 } footer: {
                     Text("Claude 预设走 Anthropic 原生 Messages API（`/v1/messages`），API Key 在 platform.claude.com 创建；其余预设支持任意兼容 OpenAI `/chat/completions` 图像输入（`image_url`）的视觉模型，例如千问 VL、GPT-4o、GLM-4V 或本地部署的 Ollama/vLLM；列表接口返回的模型需自行确认支持图像输入。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("隐私与存储说明") {
                     VStack(alignment: .leading, spacing: 6) {
@@ -209,7 +211,9 @@ struct FoodVisionSettingsSheet: View {
                     .appFont(.caption)
                     .foregroundStyle(.secondary)
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("视觉识图模型设置")
             .navigationBarTitleDisplayMode(.inline)

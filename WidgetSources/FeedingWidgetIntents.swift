@@ -18,21 +18,22 @@ struct FeedingPetEntity: AppEntity {
 
 struct FeedingPetQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [FeedingPetEntity] {
-        allPets().filter { identifiers.contains($0.id) }
+        await allPets().filter { identifiers.contains($0.id) }
     }
 
     func entities(matching string: String) async throws -> [FeedingPetEntity] {
         let query = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return allPets() }
-        return allPets().filter { $0.name.localizedCaseInsensitiveContains(query) }
+        let pets = await allPets()
+        guard !query.isEmpty else { return pets }
+        return pets.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     func suggestedEntities() async throws -> [FeedingPetEntity] {
-        allPets()
+        await allPets()
     }
 
-    private func allPets() -> [FeedingPetEntity] {
-        guard let snapshot = PetFeedingStore.loadWidgetSnapshot() else { return [] }
+    private func allPets() async -> [FeedingPetEntity] {
+        guard let snapshot = await PetFeedingStore.loadWidgetSnapshotAsync() else { return [] }
         return snapshot.pets.map {
             FeedingPetEntity(
                 id: $0.id.uuidString,
@@ -107,7 +108,7 @@ struct QuickLogSuggestedFeedingIntent: AppIntent {
             items.append((foodID: foodUUID2, grams: grams2, note: entryNote))
         }
 
-        _ = PetFeedingStore.appendWidgetLogEntries(
+        _ = await PetFeedingStore.appendWidgetLogEntriesAsync(
             petID: petUUID,
             date: Date(),
             mealSlot: mealSlot,

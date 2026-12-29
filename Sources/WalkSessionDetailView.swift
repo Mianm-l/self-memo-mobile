@@ -191,7 +191,7 @@ struct WalkSessionDetailView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            count > 0 ? AppTheme.soft(AppTheme.warning, opacity: 0.14) : Color(uiColor: .tertiarySystemFill),
+            count > 0 ? AppTheme.soft(AppTheme.warning, opacity: 0.14) : AppTheme.innerFill,
             in: Capsule()
         )
     }
@@ -241,7 +241,7 @@ struct WalkSessionDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .fill(AppTheme.innerFill)
                     .frame(width: 96, height: 96)
                     .overlay {
                         Image(systemName: "photo")
@@ -315,8 +315,7 @@ struct WalkSessionDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(heroWash: AppTheme.walkTeal)
     }
 
     /// 粗估消耗独立一行（§11.2/§7.1）：「狗 ≈ 6–8 kcal · 粗估，不计入热量环」；
@@ -395,8 +394,7 @@ struct WalkSessionDetailView: View {
             Toggle("起终点画成模糊圆斑（隐藏精确位置）", isOn: $blurEndpoints)
                 .appFont(.caption2)
         }
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard()
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {
@@ -695,8 +693,7 @@ struct WalkSessionDetailView: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .appCard(heroWash: AppTheme.walkTeal)
     }
 
     private func delete(applyToGroup: Bool) {

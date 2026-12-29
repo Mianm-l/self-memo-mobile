@@ -79,7 +79,7 @@ struct FoodCategoryBadge: View {
 struct FoodTagPill: View {
     let text: String
     var foreground: Color = .secondary
-    var background: Color = Color(uiColor: .tertiarySystemFill)
+    var background: Color = AppTheme.innerFill
 
     var body: some View {
         Text(text)

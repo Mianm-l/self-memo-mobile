@@ -49,7 +49,7 @@ struct PetFeedingWidgetView: View {
                         }
                         .clipped()
                 } else {
-                    Color(uiColor: .systemBackground)
+                    AppTheme.cardBackground
                 }
             }
             .widgetURL(widgetDeepLinkURL)
@@ -63,11 +63,18 @@ struct PetFeedingWidgetView: View {
             lockScreenView
                 .padding(.horizontal, 2)
                 .padding(.vertical, 1)
-        } else if entry.appGroupUnavailable {
+        } else if entry.unavailableReason == .needsRemindersPermission {
             emptyStateView(
-                icon: "exclamationmark.triangle",
-                title: "共享容器不可用",
-                subtitle: "侧载需保留 App Group 权限"
+                icon: "checklist",
+                title: "需要提醒事项权限",
+                subtitle: "无 App Group 时借提醒事项同步，点此打开 App 授权"
+            )
+            .padding(12)
+        } else if entry.unavailableReason == .awaitingInitialSync {
+            emptyStateView(
+                icon: "arrow.triangle.2.circlepath",
+                title: "等待首次同步",
+                subtitle: "打开一次随手备忘即可同步进食数据"
             )
             .padding(12)
         } else if let pet = entry.pet, let summary = entry.summary, let advice = entry.advice {
@@ -104,8 +111,9 @@ struct PetFeedingWidgetView: View {
         let targetInt = Int(advice.dailyTargetKcal.rounded())
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Text("\(pet.species.emoji) \(pet.name)")
+            HStack(spacing: 6) {
+                PetAvatarView(species: pet.species, size: 20)
+                Text(pet.name)
                     .font(.system(size: 13, weight: .bold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -115,7 +123,7 @@ struct PetFeedingWidgetView: View {
             HStack(spacing: 10) {
                 WidgetProgressRing(progress: clamped, lineWidth: 4.5, tint: WidgetTheme.brand, track: trackColor) {
                     Text("\(pct)%")
-                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .font(.system(size: 10, weight: .bold, design: .serif).monospacedDigit())
                         .foregroundStyle(.primary)
                 }
                 .frame(width: 44, height: 44)
@@ -190,8 +198,9 @@ struct PetFeedingWidgetView: View {
         return HStack(spacing: 10) {
             // 左侧：宠物热量环与状态
             VStack(spacing: 5) {
-                HStack(spacing: 4) {
-                    Text("\(pet.species.emoji) \(pet.name)")
+                HStack(spacing: 5) {
+                    PetAvatarView(species: pet.species, size: 20)
+                    Text(pet.name)
                         .font(.system(size: 12.5, weight: .bold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -202,7 +211,7 @@ struct PetFeedingWidgetView: View {
                 WidgetProgressRing(progress: clamped, lineWidth: 5, tint: WidgetTheme.brand, track: trackColor) {
                     VStack(spacing: 0) {
                         Text("\(pct)%")
-                            .font(.system(size: 13, weight: .heavy).monospacedDigit())
+                            .font(.system(size: 13, weight: .heavy, design: .serif).monospacedDigit())
                         Text("kcal")
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
@@ -315,8 +324,9 @@ struct PetFeedingWidgetView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             // 顶部汇总头
-            HStack(spacing: 6) {
-                Text("\(pet.species.emoji) \(pet.name)")
+            HStack(spacing: 7) {
+                PetAvatarView(species: pet.species, size: 24, cornerRadius: 8)
+                Text(pet.name)
                     .font(.system(size: 15, weight: .bold))
                     .lineLimit(1)
                 Text("\(PetFeedingStore.formatDecimal(pet.weightKg))kg")
@@ -482,11 +492,11 @@ struct PetFeedingWidgetView: View {
 
     @ViewBuilder
     private var lockScreenView: some View {
-        if entry.appGroupUnavailable {
+        if entry.unavailableReason != .none {
             VStack(alignment: .leading, spacing: 2) {
                 Text("宠物进食")
                     .font(.system(size: 12, weight: .semibold))
-                Text("需要 App Group 权限")
+                Text(entry.unavailableReason == .needsRemindersPermission ? "需开启提醒事项权限" : "打开 App 即可同步")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

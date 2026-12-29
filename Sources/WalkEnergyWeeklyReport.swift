@@ -21,7 +21,7 @@ struct WalkEnergyWeeklyReport: Equatable {
     var periodEnd: Date
     /// 近 7 天（不含今天），按日期升序
     var days: [Day]
-    /// 摄入和遛狗都已知的天数
+    /// 摄入已知的天数（没遛狗的日子也算）
     var validDayCount: Int
     /// 有结余的天数对应的摄入合计
     var totalIntakeKcal: Double?
@@ -36,6 +36,8 @@ struct WalkEnergyWeeklyReport: Equatable {
     /// 两个变化方向是否一致；任一侧算不出来时为 nil
     var directionsAgree: Bool?
     var maintenanceIntakeKcal: Double?
+    /// 维持摄入相对 RER 的倍数（f + k）
+    var maintenanceFactor: Double
 
     // 近 7 天遛狗概览
     var walkCount: Int
@@ -161,6 +163,7 @@ enum WalkEnergyWeeklyReportAnalyzer {
             actualWeightChangeKg: analysis.actualWeightChangeKg,
             directionsAgree: analysis.directionsAgree,
             maintenanceIntakeKcal: analysis.maintenanceIntakeKcal,
+            maintenanceFactor: analysis.maintenanceFactor,
             walkCount: currentWalk.count,
             walkDistanceM: currentWalk.distanceM,
             walkDurationSeconds: currentWalk.duration,

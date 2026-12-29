@@ -38,6 +38,11 @@
 - **小组件**
   - 每 30 分钟申请一次刷新,实际频率由 iOS 调度。点非按钮的空白处跳到系统「提醒事项」。
   - 长按小组件 → 编辑 → 选分类。每个分类都可以单独加一个小组件,不选则显示全部。
+- **全局搜索与统一时间线**(页头放大镜)
+  - 搜索框为空时按天汇总所有模块:今日待办、进食、体重、遛狗、病史(就诊与独立报告)、语音备忘;默认近 30 天,底部可加载更早的 30 天。
+  - 输入关键词跨模块搜索:空白分词、多词 AND、标题命中优先;可按类型筛选,多宠时可只看当前宠物(待办与语音不绑宠物,始终保留)。
+  - 点结果跳转:语音直接打开纪要详情;进食/体重/遛狗/病史切到对应页签并定位到该宠物与日期。
+  - 纯逻辑在 `Sources/GlobalSearchIndex.swift`,时间线/搜索单测见 `GlobalSearchIndexTests`。
 
 ### 宠物进食(第 2 页签)
 
@@ -54,6 +59,8 @@
   - 缺口喂食建议。
   - 导出进食报告 PDF。
 - **小组件**:展示当日进度,支持快捷记一笔。
+
+> 多宠时,进食 / 遛狗 / 病史三页顶部共用同一条全局宠物切换条(`Sources/PetSwitcher.swift`),选中结果写回 `selectedPetID` 并同步小组件「跟随 App」;遛狗记录进行中切换查看会先弹确认,不会停止记录;sheet 内的宠物选择保持独立。
 
 ### 宠物病史(第 4 页签)
 
@@ -92,6 +99,10 @@
 能量结余卡以 MER 为锚估算,带个体校准;用药上下文只并列陈述近期开始/停用的药。
 设置页可绑定手表(哪块表、戴在哪只狗身上)、测试读取、管理忽略过的训练。
 
+- **小组件**:`WalkWidget`(桌面小/中号 + 锁屏圆形/矩形/内联),展示今天是否已遛、距离、时长、中高强度分钟数,并与近 7 天日均对比画进度环;进行中显示「记录中」,没遛标记显示「休息」。
+  - 配置可固定某只宠物,留空跟随 App 当前选中宠物;背景样式与透明定位沿用进食小组件的选项。
+  - 数据来自 `Sources/WalkWidgetSnapshot.swift`(纯逻辑,主 App 与小组件共用),`PetFeedingStore.save()` 时同时刷新 `PetFeedingWidget` 与 `WalkWidget`;记录中的实时进度仍由 `WalkLiveActivity` 负责。
+
 ### 语音备忘(第 5 页签)
 
 默认纯本地离线,也可以选择复用云端模型。
@@ -112,6 +123,9 @@
   - 双轨回放:原声和弱声增强版两条音轨。
   - 提取要点和行动项。
 - **导入与分享**:可以导入外部音频,结果可以复制为 Markdown 分享。
+- **多格式导出**(详情页「更多 → 导出…」,`Sources/VoiceMemoExport.swift` / `VoiceExportSheet.swift`):
+  - Markdown 纪要(可勾选要点/行动项/全文/对话/说话人/时间戳/弱声标注/仅星标句)、纯文本纪要、带时间戳逐字稿、SRT 字幕(可导入剪映/播放器)、按说话人分段 Markdown、JSON 结构化(完整字段,只导出不导入)。
+  - 实时预览、复制、按格式命名分享文件;默认 Markdown 输出与原实现逐字节一致,单测见 `VoiceMemoExportTests`。
 
 ### 设置(各页签顶栏右上角 ⚙️ 弹窗)
 
@@ -200,8 +214,8 @@ self-memo-mobile/
 ├── MouseMemo-Test.entitlements / MemoWidget-Test.entitlements   # 测试版的 App Group(与正式版隔离)
 ├── Sources/                           # 主 App,按文件名前缀分模块
 │   ├── MouseMemoApp.swift             # 入口:5 个页签系统原生 TabView、设置 sheet 唤起与外部文件/URL 分发
-│   ├── AppChrome.swift                # 全站统一紧凑玻璃页头 AppPageHeader(标题+状态胶囊+工具胶囊+⚙️)、AppSearchBar 与设置环境值
-│   ├── AppTheme.swift                 # 全局 Design Token 2.0(自适应语义色/矿石白与曜石表面/圆角/间距)与 appCard、AppBadge、三层级胶囊按钮(两个 target 共用)
+│   ├── AppChrome.swift                # 全站统一紧凑玻璃页头 AppPageHeader(25pt 衬线标题+状态胶囊+工具胶囊+⚙️)、AppSearchBar 与设置/跨页签环境值
+│   ├── AppTheme.swift                 # 全局 Design Token 3.0「素纸手记」(自适应语义色/奶油宣纸与深夜书房表面/圆角/间距)与 appCard(leftStripe)、AppDashedDivider、appFormSurface、AppBadge、三层级胶囊按钮(两个 target 共用)
 │   ├── AppFont.swift                  # 可缩放字体 AppFont 与 .appFont() 修饰器,按全局倍率解析字号(两个 target 共用,小组件默认 1.0)
 │   ├── FontSizeSettings / FontSizeSettingsView   # 字体大小配置(区间/标准值/动态刻度)、持久化 Store 与微信样式预览 + 滑块页
 │   ├── TodayView / Memo* / RemindersStore / TodoRowView / ToggleLiveActivityIntent   # 今日待办、实时活动、快捷指令
@@ -300,3 +314,7 @@ gh secret set ASC_KEY_P8 < <.p8 文件路径>
 | 7 天掉签 | 过期后打开会闪退。**不要卸载**,连上电脑刷新一次就好,数据不丢 |
 | 最多 3 个 App | 一个免费 Apple ID 同时最多装 3 个 App(测试版算第 2 个);App ID 有 10 个槽位(主 App 和小组件各占 1 个) |
 | 没有高级权限 | 推送、iCloud 等免费账号用不了;本 App 全部本地运行,不受影响 |
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。

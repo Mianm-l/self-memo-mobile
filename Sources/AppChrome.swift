@@ -22,9 +22,9 @@ extension EnvironmentValues {
     }
 }
 
-// MARK: - 统一紧凑玻璃页头（方案 A：5 页签共用，释放首屏视野 + 一键直达设置）
+// MARK: - 统一紧凑玻璃页头（保留 iOS 26 原生 Liquid Glass 胶囊，标题采用素纸手记衬线混排）
 
-/// 全站统一紧凑页头：左侧 26pt 粗体标题 + 可选状态胶囊，右侧 Liquid Glass 工具胶囊（页内工具 + ⚙️ 设置）。
+/// 全站统一紧凑页头：左侧 25pt 衬线粗体标题 + 可选状态胶囊，右侧 Liquid Glass 工具胶囊（页内工具 + ⚙️ 设置）。
 struct AppPageHeader<TrailingTools: View>: View {
     @Environment(\.openAppSettings) private var openAppSettings
     @Environment(\.hasSettingsAlert) private var hasSettingsAlert
@@ -40,8 +40,8 @@ struct AppPageHeader<TrailingTools: View>: View {
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .center, spacing: 8) {
                 Text(title)
-                    .tracking(-0.4)
-                    .appFont(.system(size: 26, weight: .bold))
+                    .tracking(-0.3)
+                    .appFont(.system(size: 25, weight: .bold).design(.serif))
                     .lineLimit(1)
 
                 if let statusText, !statusText.isEmpty {
@@ -212,5 +212,77 @@ struct AppSearchBar: View {
         .background(AppTheme.cardBackground, in: Capsule())
         .overlay(Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 0.6))
         .shadow(color: AppTheme.cardShadow, radius: 6, x: 0, y: 2)
+    }
+}
+
+// MARK: - 轻量无框行内日期切换条（进食 & 遛狗共用，去除厚重白卡套娃）
+
+struct AppInlineDateBar: View {
+    let title: String
+    let badge: String?
+    let isToday: Bool
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+    let onTapDate: () -> Void
+    let onSelectToday: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onPrevious) {
+                Image(systemName: "chevron.left")
+                    .appFont(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("前一天")
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 6) {
+                Button(action: onTapDate) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .appFont(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        if let badge, isToday {
+                            Text(badge)
+                                .appFont(.caption2.weight(.bold))
+                                .foregroundStyle(AppTheme.brand)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(AppTheme.soft(AppTheme.brand, opacity: 0.13), in: Capsule())
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if !isToday {
+                    Button("回今天", action: onSelectToday)
+                        .appFont(.caption2.weight(.semibold))
+                        .foregroundStyle(AppTheme.brand)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(AppTheme.soft(AppTheme.brand, opacity: 0.12), in: Capsule())
+                        .buttonStyle(.plain)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Button(action: onNext) {
+                Image(systemName: "chevron.right")
+                    .appFont(.footnote.weight(.semibold))
+                    .foregroundStyle(isToday ? Color.secondary.opacity(0.28) : Color.secondary)
+                    .frame(width: 34, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isToday)
+            .accessibilityLabel("后一天")
+        }
+        .frame(height: 32)
     }
 }

@@ -266,7 +266,7 @@ struct PetWeightEntrySheet: View {
                 .appFont(.subheadline.weight(.bold).monospacedDigit())
                 .foregroundStyle(.primary)
                 .frame(width: 52, height: 32)
-                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
     }
@@ -304,8 +304,7 @@ struct PetWeightEntrySheet: View {
                     weightText = WeightFormat.kg(diff)
                     focusedField = nil
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             } else {
                 Text("kg")
                     .appFont(.caption)
@@ -511,7 +510,7 @@ struct PetWeightEntrySheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
     }
 
     private func emptyVerdictHint(_ baselineKg: Double?) -> String {
@@ -641,7 +640,7 @@ struct PetWeightEntrySheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(
-                    isEnabled ? Self.cobaltBlue : Color(uiColor: .tertiarySystemFill),
+                    isEnabled ? Self.cobaltBlue : AppTheme.innerFill,
                     in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous)
                 )
                 .foregroundStyle(isEnabled ? Color.white : Color.secondary)

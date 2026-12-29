@@ -396,8 +396,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 Label("重拍", systemImage: "camera.fill")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                             .disabled(isRecognizing)
 
                             Button {
@@ -406,8 +405,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 Label("换图", systemImage: "photo.on.rectangle")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                             .disabled(isRecognizing)
                         }
 
@@ -421,9 +419,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 isKeyboardActive = false
                                 Task { await runRecognition(on: image, preferOnline: true) }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .appFont(.caption.weight(.semibold))
+                            .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                             .disabled(isRecognizing)
                         }
                     }
@@ -435,22 +431,18 @@ struct FoodPhotoQuickLogSheet: View {
                             launchCamera()
                         } label: {
                             Label("拍照识食", systemImage: "camera.fill")
-                                .appFont(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AppPrimaryPillButtonStyle())
                         .disabled(isRecognizing)
 
                         Button {
                             showingPhotoPicker = true
                         } label: {
                             Label("相册选图", systemImage: "photo.on.rectangle")
-                                .appFont(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(AppSecondaryPillButtonStyle())
                         .disabled(isRecognizing)
                     }
 
@@ -573,14 +565,14 @@ struct FoodPhotoQuickLogSheet: View {
             if let warning = result.petSafetyWarning {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(AppTheme.danger)
                     Text(warning)
                         .appFont(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(AppTheme.danger)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding(12)
@@ -660,7 +652,7 @@ struct FoodPhotoQuickLogSheet: View {
                     } label: {
                         Image(systemName: "trash")
                             .appFont(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.danger)
                     }
                     .buttonStyle(.plain)
                 }
@@ -699,7 +691,7 @@ struct FoodPhotoQuickLogSheet: View {
                             Text("-5")
                                 .appFont(.caption.weight(.bold).monospacedDigit())
                                 .frame(width: 30, height: 32)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
 
@@ -722,7 +714,7 @@ struct FoodPhotoQuickLogSheet: View {
                             Text("+5")
                                 .appFont(.caption.weight(.bold).monospacedDigit())
                                 .frame(width: 30, height: 32)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
                     }
@@ -772,7 +764,7 @@ struct FoodPhotoQuickLogSheet: View {
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
                                 .background(
-                                    selected ? Self.cobaltBlue.opacity(0.16) : Color(uiColor: .tertiarySystemFill),
+                                    selected ? Self.cobaltBlue.opacity(0.16) : AppTheme.innerFill,
                                     in: Capsule()
                                 )
                                 .foregroundStyle(selected ? Self.cobaltBlue : .primary)
@@ -984,8 +976,7 @@ struct FoodPhotoQuickLogSheet: View {
                     .appFont(.subheadline.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(AppPrimaryPillButtonStyle())
             .disabled(!canSubmit)
 
             if !canSubmit && !isRecognizing && !draftItems.isEmpty {

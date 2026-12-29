@@ -674,18 +674,21 @@ enum RemindersStore {
     static func reminderLists() -> [(id: String, name: String)] {
         let store = EKEventStore()
         return store.calendars(for: .reminder)
+            .filter { !EventKitWidgetBridge.isInternalSyncCalendar(title: $0.title) }
             .map { ($0.calendarIdentifier, $0.title.isEmpty ? "未命名分类" : $0.title) }
     }
 
     static func reminderListOptions() -> [ReminderListOption] {
         let store = EKEventStore()
-        return store.calendars(for: .reminder).map { cal in
-            ReminderListOption(
-                id: cal.calendarIdentifier,
-                name: cal.title.isEmpty ? "未命名分类" : cal.title,
-                colorHex: cal.cgColor?.srgbHex ?? "#2563EB"
-            )
-        }
+        return store.calendars(for: .reminder)
+            .filter { !EventKitWidgetBridge.isInternalSyncCalendar(title: $0.title) }
+            .map { cal in
+                ReminderListOption(
+                    id: cal.calendarIdentifier,
+                    name: cal.title.isEmpty ? "未命名分类" : cal.title,
+                    colorHex: cal.cgColor?.srgbHex ?? "#2563EB"
+                )
+            }
     }
 
     static func reminderListID(named name: String?) -> String? {
@@ -712,6 +715,7 @@ enum RemindersStore {
 
         let store = EKEventStore()
         let calendars = store.calendars(for: .reminder)
+            .filter { !EventKitWidgetBridge.isInternalSyncCalendar(title: $0.title) }
             .filter { listID == nil || $0.calendarIdentifier == listID }
         guard !calendars.isEmpty else {
             return includeEmpty
@@ -743,6 +747,9 @@ enum RemindersStore {
         var byList: [String: Bucket] = [:]
 
         for (index, reminder) in reminders.enumerated() {
+            if EventKitWidgetBridge.isInternalSyncReminder(title: reminder.title, notes: reminder.notes) {
+                continue
+            }
             let hasDueTime = reminder.dueDateComponents?.hour != nil
             let rawDueDate = resolveDueDate(for: reminder, calendar: calendar)
             let list = reminder.calendar?.calendarIdentifier ?? ""

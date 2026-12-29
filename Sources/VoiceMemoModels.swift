@@ -426,76 +426,10 @@ struct VoiceMemoRecord: Identifiable, Codable, Equatable {
         return String(format: "%02d:%02d", mins, secs)
     }
 
-    /// 导出结构化 Markdown 纪要文本（含要点、待办、全文转文字与多人时间轴）
+    /// 导出结构化 Markdown 纪要文本（含要点、待办、全文转文字与多人时间轴）。
+    /// 具体排版与可选项见 `VoiceMemoExporter`，默认选项输出与原实现逐字节一致
     func markdownSummary() -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_Hans_CN")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-
-        var lines: [String] = []
-        lines.append("# \(title)")
-        lines.append("")
-        let speakerNames = speakers.map(\.name).joined(separator: "、")
-        lines.append("- **时间**：\(formatter.string(from: createdAt))")
-        lines.append("- **时长**：\(formattedDuration())")
-        lines.append("- **模式**：\(preset.title)（\(sensitivity.title)）")
-        if let engine = transcriberEngine {
-            lines.append("- **识别引擎**：\(engine.displayName)")
-        }
-        if !speakerNames.isEmpty {
-            lines.append("- **说话人**：\(speakerNames)")
-        }
-        if !keywords.isEmpty {
-            lines.append("- **关键词**：\(keywords.joined(separator: " / "))")
-        }
-        lines.append("")
-
-        if !keyPoints.isEmpty {
-            lines.append("## 讲话要点与结论")
-            for point in keyPoints {
-                let star = point.isManualStar ? "★ " : ""
-                let who = point.speakerName.isEmpty ? "" : "[\(point.speakerName)] "
-                let timeTag = point.timestamp.map { " (`\(Self.formatClock($0))`)" } ?? ""
-                lines.append("- \(star)**\(point.category.label)** \(who)\(point.text)\(timeTag)")
-            }
-            lines.append("")
-        }
-
-        if !actionItems.isEmpty {
-            lines.append("## 行动事项")
-            for item in actionItems {
-                let mark = item.isDone ? "x" : " "
-                var meta: [String] = []
-                if !item.ownerHint.isEmpty { meta.append("负责人: \(item.ownerHint)") }
-                if !item.dueHint.isEmpty { meta.append("时间: \(item.dueHint)") }
-                if let ts = item.timestamp { meta.append(Self.formatClock(ts)) }
-                let suffix = meta.isEmpty ? "" : " *(\(meta.joined(separator: " · ")))*"
-                lines.append("- [\(mark)] \(item.title)\(suffix)")
-            }
-            lines.append("")
-        }
-
-        let fullText = resolvedFullTranscript
-        if !fullText.isEmpty {
-            lines.append("## 全文转文字")
-            lines.append(fullText)
-            lines.append("")
-        }
-
-        lines.append("## 多人对话记录")
-        if utterances.isEmpty {
-            lines.append("_暂无转写文本_")
-        } else {
-            for item in utterances {
-                let speaker = speakerName(for: item.speakerID)
-                let star = item.isStarred ? " ★" : ""
-                let soft = item.isSoftVoice ? " [弱声+\(Int(item.appliedBoostDB.rounded()))dB]" : ""
-                lines.append("### \(speaker) · \(Self.formatClock(item.startTime))\(star)\(soft)")
-                lines.append(item.text.isEmpty ? "（未识别出清晰文字，建议切换弱声增强音轨回听）" : item.text)
-                lines.append("")
-            }
-        }
-        return lines.joined(separator: "\n")
+        VoiceMemoExporter.render(memo: self, options: .defaultMarkdown)
     }
 
     /// 纯文本纪要（剥离 Markdown 标记，便于微信等 IM 直接分享）

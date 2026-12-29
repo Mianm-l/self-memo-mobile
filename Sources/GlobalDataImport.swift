@@ -266,6 +266,7 @@ struct GlobalDataImportSheet: View {
                 } footer: {
                     Text("只在本机解压与恢复，不会上传到任何服务器。旧版本导出的包同样可识别。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 // 第二步 · 预览（核对模块与数量）
                 if let candidate {
@@ -302,6 +303,7 @@ struct GlobalDataImportSheet: View {
                     } header: {
                         SheetStepHeader(step: 2, title: "核对内容", subtitle: candidate.manifest == nil ? "未找到 manifest，按识别到的模块列出" : "已读取压缩包")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
 
                     // 第三步 · 选择恢复方式并执行
                     Section {
@@ -320,6 +322,7 @@ struct GlobalDataImportSheet: View {
                     } footer: {
                         Text("全量覆盖会替换对应模块的现有数据；按 ID 合并只追加新条目。")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 if let statusMessage {
@@ -329,8 +332,10 @@ struct GlobalDataImportSheet: View {
                     } header: {
                         Text("结果反馈")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .contentMargins(.bottom, 24, for: .scrollContent)
             .navigationTitle("全量数据导入")
             .navigationBarTitleDisplayMode(.inline)

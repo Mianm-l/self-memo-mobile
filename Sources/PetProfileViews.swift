@@ -32,7 +32,7 @@ struct PetManagerSheet: View {
                         Button("添加宠物") {
                             editorTarget = .create
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AppPrimaryPillButtonStyle())
                     }
                 } else {
                     Section {
@@ -42,6 +42,7 @@ struct PetManagerSheet: View {
                     } footer: {
                         Text("点击宠物可直接切换日报视角，点右侧「编辑」修改体重或目标热量。")
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
 
                 Section("数据备份与导出") {
@@ -59,7 +60,9 @@ struct PetManagerSheet: View {
                         Label("全量导出 / 导入备份", systemImage: "arrow.up.arrow.down.circle")
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
             }
+            .appFormSurface()
             .navigationTitle("宠物列表 (\(store.pets.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -98,8 +101,7 @@ struct PetManagerSheet: View {
                 dismiss()
             } label: {
                 HStack(spacing: 10) {
-                    Text(pet.species.emoji)
-                        .appFont(.title2)
+                    PetAvatarView(species: pet.species, size: 36, cornerRadius: 11)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(pet.name)
@@ -110,7 +112,7 @@ struct PetManagerSheet: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .background(AppTheme.innerFill, in: Capsule())
                         }
                         Text("当日已摄入 \(Int(summary.totalKcal.rounded())) / \(Int(pet.dailyTargetKcal.rounded())) kcal (\(pct)%)")
                             .appFont(.caption.monospacedDigit())
@@ -129,9 +131,7 @@ struct PetManagerSheet: View {
             Button("编辑") {
                 editorTarget = .edit(pet)
             }
-            .appFont(.caption.weight(.semibold))
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
         }
         .padding(.vertical, 2)
     }
@@ -242,6 +242,7 @@ struct PetEditorSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section {
                     if usesWeightLogs, let pet = livePet {
@@ -258,8 +259,7 @@ struct PetEditorSheet: View {
                             Button("记体重") {
                                 weightLogTarget = .create(petID: pet.id)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
                         }
                     } else {
                         HStack {
@@ -296,14 +296,14 @@ struct PetEditorSheet: View {
                             targetKcalText = String(Int(estimatedMER.rounded()))
                             focusedField = nil
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                     }
                 } header: {
                     Text("\(species.emoji) \(species.shortLabel)用 RER / MER 热量估算助手")
                 } footer: {
                     Text("公式：RER = 70 × 体重(kg)^0.75，再乘以绝育与活跃度系数。有称重记录后，体重取最近记录算出的有效体重；实际食量请结合体态与便便情况微调。")
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 Section("病史基础信息（可选）") {
                     Picker("性别/绝育", selection: $sex) {
@@ -334,6 +334,7 @@ struct PetEditorSheet: View {
                         }
                     }
                 }
+                .listRowBackground(AppTheme.cardBackground)
 
                 if existingPet != nil {
                     Section {
@@ -341,8 +342,10 @@ struct PetEditorSheet: View {
                             showDeleteConfirm = true
                         }
                     }
+                    .listRowBackground(AppTheme.cardBackground)
                 }
             }
+            .appFormSurface()
             .navigationTitle(existingPet == nil ? "新增宠物" : "编辑宠物")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

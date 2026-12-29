@@ -199,7 +199,7 @@ struct FoodLibraryView: View {
                     selectedCategory = nil
                     searchText = ""
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             Button("拍照识别包装") {
@@ -209,7 +209,7 @@ struct FoodLibraryView: View {
                     autoScan: .camera
                 )
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppPrimaryPillButtonStyle())
 
             Button("手动新建项目") {
                 editorTarget = .create(
@@ -218,7 +218,7 @@ struct FoodLibraryView: View {
                     autoScan: nil
                 )
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(AppSecondaryPillButtonStyle())
         }
         .padding(.top, 24)
     }
@@ -321,15 +321,13 @@ struct FoodLibraryView: View {
                     Button("删除", role: .destructive) {
                         pendingDeleteFood = item
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(AppSecondaryPillButtonStyle(tint: AppTheme.danger, compact: true))
 
                     Button("编辑") {
                         editorTarget = .edit(item)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
                 }
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
             }
         }
         .padding(14)
@@ -445,6 +443,7 @@ struct FoodEditorSheet: View {
                 servingAndNoteSection
                 livePreviewSection
             }
+            .appFormSurface()
             .navigationTitle(existingItem == nil ? "新建进食项目" : "编辑进食项目")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -537,7 +536,7 @@ struct FoodEditorSheet: View {
                     Label("拍照识别成分", systemImage: "camera.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppPrimaryPillButtonStyle())
                 .disabled(isRecognizingOCR)
 
                 Button {
@@ -546,11 +545,9 @@ struct FoodEditorSheet: View {
                     Label("相册识图", systemImage: "photo.on.rectangle")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
                 .disabled(isRecognizingOCR)
             }
-            .appFont(.subheadline.weight(.semibold))
-            .controlSize(.regular)
 
             if isRecognizingOCR {
                 HStack(spacing: 10) {
@@ -566,7 +563,7 @@ struct FoodEditorSheet: View {
                         systemImage: ocrMessageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
                     .appFont(.footnote)
-                    .foregroundStyle(ocrMessageIsError ? Color.red : AppTheme.success)
+                    .foregroundStyle(ocrMessageIsError ? AppTheme.danger : AppTheme.success)
 
                     if !ocrRawText.isEmpty {
                         Button("查看识别原文") {
@@ -582,6 +579,7 @@ struct FoodEditorSheet: View {
         } footer: {
             Text("支持直接拍摄包装袋「产品成分分析保证值」（支持横拍与干物质计标注），纯本地离线识别并自动填入。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var basicSection: some View {
@@ -607,6 +605,7 @@ struct FoodEditorSheet: View {
                 }
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var calculationModeSection: some View {
@@ -635,6 +634,7 @@ struct FoodEditorSheet: View {
         } header: {
             Text("热量计算方式")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var ratioInputSection: some View {
@@ -675,6 +675,7 @@ struct FoodEditorSheet: View {
                 Text("对照包装袋「产品成分分析保证值」填写。若未标注粗灰分，干粮可估填 7~9%，罐头可估填 1.5~3%。")
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var singleIngredientSection: some View {
@@ -691,7 +692,7 @@ struct FoodEditorSheet: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
-                                    matchesTemplate(template) ? AppTheme.success.opacity(0.18) : Color(uiColor: .tertiarySystemFill),
+                                    matchesTemplate(template) ? AppTheme.success.opacity(0.18) : AppTheme.innerFill,
                                     in: Capsule()
                                 )
                                 .overlay(
@@ -713,6 +714,7 @@ struct FoodEditorSheet: View {
         } footer: {
             Text("点击上方常见水煮/蒸制原料模板可一键填入每 100g 参考热量与蛋白脂肪，并可按实际食材情况微调。")
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var servingAndNoteSection: some View {
@@ -744,6 +746,7 @@ struct FoodEditorSheet: View {
                     .focused($isKeyboardActive)
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var livePreviewSection: some View {
@@ -758,7 +761,7 @@ struct FoodEditorSheet: View {
                     systemImage: "exclamationmark.triangle.fill"
                 )
                 .appFont(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(AppTheme.danger)
             }
 
             HStack {
@@ -785,6 +788,7 @@ struct FoodEditorSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listRowBackground(AppTheme.cardBackground)
     }
 
     private var rawOCRTextSheet: some View {

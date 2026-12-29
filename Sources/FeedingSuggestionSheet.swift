@@ -131,7 +131,7 @@ struct FeedingSuggestionSheet: View {
                                 .appFont(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .background(AppTheme.innerFill, in: Capsule())
                         }
                     }
                     Text("\(dayLabel)已摄入 \(consumedInt) / 目标 \(targetInt) kcal")
@@ -172,7 +172,7 @@ struct FeedingSuggestionSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                             .background(
-                                isSelected ? Self.cobaltBlue.opacity(0.14) : Color(uiColor: .tertiarySystemFill),
+                                isSelected ? Self.cobaltBlue.opacity(0.14) : AppTheme.innerFill,
                                 in: RoundedRectangle(cornerRadius: 10)
                             )
                             .overlay(
@@ -208,7 +208,7 @@ struct FeedingSuggestionSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Self.cobaltBlue.opacity(0.14) : Color(uiColor: .tertiarySystemFill),
+                                isSelected ? Self.cobaltBlue.opacity(0.14) : AppTheme.innerFill,
                                 in: RoundedRectangle(cornerRadius: 10)
                             )
                             .overlay(
@@ -369,9 +369,7 @@ struct FeedingSuggestionSheet: View {
                     )
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             }
         }
         .padding(14)
@@ -505,9 +503,7 @@ struct FeedingSuggestionSheet: View {
                     dismiss()
                     onCustomizeSingle(food, grams, targetSlot)
                 }
-                .buttonStyle(.bordered)
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
+                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
 
                 Button("记入\(mealSlot.label)") {
                     store.addLogEntry(
@@ -520,9 +516,7 @@ struct FeedingSuggestionSheet: View {
                     )
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
-                .appFont(.caption.weight(.semibold))
-                .controlSize(.small)
+                .buttonStyle(AppPrimaryPillButtonStyle(compact: true))
             }
         }
         .padding(14)
@@ -557,20 +551,20 @@ struct FeedingSuggestionSheet: View {
                 Button("查看全部分类") {
                     selectedCategory = nil
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             if advice.incompatibleSpeciesCount > 0 && !includeAllSpecies {
                 Button("显示全部物种项目") {
                     includeAllSpecies = true
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(AppSecondaryPillButtonStyle())
             }
 
             NavigationLink("去设定进食项目") {
                 FoodLibraryView(store: store)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppPrimaryPillButtonStyle())
         }
         .padding(.top, 20)
     }

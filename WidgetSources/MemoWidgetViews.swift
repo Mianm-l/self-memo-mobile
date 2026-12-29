@@ -25,7 +25,7 @@ struct MemoWidgetView: View {
                         }
                         .clipped()
                 } else {
-                    Color(uiColor: .systemBackground)
+                    AppTheme.cardBackground
                 }
             }
             .widgetURL(URL(string: "reminders://"))
@@ -287,7 +287,7 @@ struct MemoWidgetView: View {
 
                 WidgetProgressRing(progress: progress, lineWidth: 5, tint: accent, track: trackColor) {
                     Text("\(entry.pending.count)")
-                        .font(.system(size: 14, weight: .heavy).monospacedDigit())
+                        .font(.system(size: 14, weight: .heavy, design: .serif).monospacedDigit())
                 }
                 .frame(width: 52, height: 52)
 
