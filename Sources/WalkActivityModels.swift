@@ -1,4 +1,7 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import UIKit
 
 // MARK: - 记录方式与标记
 
@@ -94,7 +97,7 @@ enum WalkPoopConsistency: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 遛狗途中的一次标记（如厕）：时间 + 可选坐标 + 可选排便性状
+/// 遛狗途中的一次标记（如厕）：时间 + 可选坐标 + 可选排便性状 + 可选关联照片
 struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
     var kind: WalkEventKind
@@ -103,6 +106,8 @@ struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
     var longitude: Double?
     /// 仅对 `.poop` 有意义；旧记录/旧备份缺失或未标性状时为 nil
     var consistency: WalkPoopConsistency?
+    /// 关联的遛狗照片编号；手动或进行中纯按钮标记时为 nil
+    var photoID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -110,7 +115,8 @@ struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
         timestamp: Date,
         latitude: Double? = nil,
         longitude: Double? = nil,
-        consistency: WalkPoopConsistency? = nil
+        consistency: WalkPoopConsistency? = nil,
+        photoID: UUID? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -118,10 +124,11 @@ struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
         self.latitude = latitude
         self.longitude = longitude
         self.consistency = kind == .poop ? consistency : nil
+        self.photoID = photoID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, timestamp, latitude, longitude, consistency
+        case id, kind, timestamp, latitude, longitude, consistency, photoID
     }
 
     /// 有损解码：缺字段或类型不对按默认值处理，未知类型退回「尿」，未知性状当未标
@@ -136,6 +143,133 @@ struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
         longitude = lon.flatMap { $0.isFinite ? $0 : nil }
         let rawConsistency = (try? container.decodeIfPresent(String.self, forKey: .consistency)) ?? nil
         consistency = kind == .poop ? rawConsistency.flatMap(WalkPoopConsistency.init(rawValue:)) : nil
+        photoID = (try? container.decodeIfPresent(UUID.self, forKey: .photoID)) ?? nil
+    }
+}
+
+/// 从照片 EXIF / TIFF / GPS 读取的拍摄时间与位置
+struct WalkPhotoMetadata: Equatable {
+    var capturedAt: Date?
+    var latitude: Double?
+    var longitude: Double?
+
+    static func extract(from data: Data) -> WalkPhotoMetadata {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return WalkPhotoMetadata()
+        }
+
+        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let gps = props[kCGImagePropertyGPSDictionary] as? [CFString: Any]
+
+        let capturedAt: Date? = {
+            if let text = exif?[kCGImagePropertyExifDateTimeOriginal] as? String {
+                let offset = exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String
+                if let date = parseExifDate(text, offset: offset) { return date }
+            }
+            if let text = exif?[kCGImagePropertyExifDateTimeDigitized] as? String {
+                let offset = exif?[kCGImagePropertyExifOffsetTimeDigitized] as? String
+                if let date = parseExifDate(text, offset: offset) { return date }
+            }
+            if let text = tiff?[kCGImagePropertyTIFFDateTime] as? String {
+                return parseExifDate(text, offset: nil)
+            }
+            return nil
+        }()
+
+        let latitude: Double? = {
+            guard let value = gps?[kCGImagePropertyGPSLatitude] as? Double, value.isFinite else { return nil }
+            let ref = (gps?[kCGImagePropertyGPSLatitudeRef] as? String)?.uppercased()
+            return ref == "S" ? -abs(value) : abs(value)
+        }()
+
+        let longitude: Double? = {
+            guard let value = gps?[kCGImagePropertyGPSLongitude] as? Double, value.isFinite else { return nil }
+            let ref = (gps?[kCGImagePropertyGPSLongitudeRef] as? String)?.uppercased()
+            return ref == "W" ? -abs(value) : abs(value)
+        }()
+
+        return WalkPhotoMetadata(capturedAt: capturedAt, latitude: latitude, longitude: longitude)
+    }
+
+    /// 压缩为 JPEG 的同时保留 EXIF 拍摄时间、GPS 与方向信息
+    static func reencodeJPEGWithMetadata(from data: Data, compressionQuality: CGFloat = 0.8) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return UIImage(data: data)?.jpegData(compressionQuality: compressionQuality)
+        }
+
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            mutableData,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return UIImage(data: data)?.jpegData(compressionQuality: compressionQuality)
+        }
+
+        var outputProps: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: compressionQuality
+        ]
+        if let sourceProps = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+            for key in [
+                kCGImagePropertyOrientation,
+                kCGImagePropertyExifDictionary,
+                kCGImagePropertyTIFFDictionary,
+                kCGImagePropertyGPSDictionary
+            ] {
+                if let value = sourceProps[key] {
+                    outputProps[key] = value
+                }
+            }
+        }
+
+        CGImageDestinationAddImage(destination, cgImage, outputProps as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            return UIImage(data: data)?.jpegData(compressionQuality: compressionQuality)
+        }
+        return mutableData as Data
+    }
+
+    private static func parseExifDate(_ text: String, offset: String?) -> Date? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        if let offset = offset?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !offset.isEmpty,
+           let seconds = parseTimeZoneOffset(offset),
+           let tz = TimeZone(secondsFromGMT: seconds) {
+            formatter.timeZone = tz
+        } else {
+            formatter.timeZone = .current
+        }
+        return formatter.date(from: trimmed)
+    }
+
+    private static func parseTimeZoneOffset(_ offset: String) -> Int? {
+        if offset == "Z" || offset == "z" { return 0 }
+        let sign: Int
+        let body: Substring
+        if offset.hasPrefix("+") {
+            sign = 1
+            body = offset.dropFirst()
+        } else if offset.hasPrefix("-") {
+            sign = -1
+            body = offset.dropFirst()
+        } else {
+            return nil
+        }
+        let parts = body.split(separator: ":")
+        guard parts.count == 2,
+              let hours = Int(parts[0]),
+              let minutes = Int(parts[1]) else {
+            return nil
+        }
+        return sign * (hours * 3600 + minutes * 60)
     }
 }
 

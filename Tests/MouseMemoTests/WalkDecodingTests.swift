@@ -340,4 +340,26 @@ final class WalkDecodingTests: XCTestCase {
         let roundTripped = try isoDecoder.decode([WalkEvent].self, from: encoder.encode(events))
         XCTAssertEqual(roundTripped.map(\.consistency), events.map(\.consistency))
     }
+
+    /// 照片关联字段：旧记录缺 photoID 解码为 nil，非法值降级为 nil，合法 UUID 回环不丢
+    func testWalkEventPhotoIDDecoding() throws {
+        let photoID = try XCTUnwrap(UUID(uuidString: "30000000-0000-4000-8000-000000000099"))
+        let json = """
+        [
+          {"kind": "poop", "timestamp": "2026-12-30T08:00:00Z", "consistency": "soft", "photoID": "\(photoID.uuidString)"},
+          {"kind": "poop", "timestamp": "2026-12-30T08:05:00Z", "consistency": "hard"},
+          {"kind": "pee",  "timestamp": "2026-12-30T08:10:00Z", "photoID": "not-a-uuid"}
+        ]
+        """
+        let events = try isoDecoder.decode([WalkEvent].self, from: Data(json.utf8))
+        XCTAssertEqual(events.count, 3)
+        XCTAssertEqual(events[0].photoID, photoID)
+        XCTAssertNil(events[1].photoID)
+        XCTAssertNil(events[2].photoID)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let roundTripped = try isoDecoder.decode([WalkEvent].self, from: encoder.encode(events))
+        XCTAssertEqual(roundTripped.map(\.photoID), events.map(\.photoID))
+    }
 }

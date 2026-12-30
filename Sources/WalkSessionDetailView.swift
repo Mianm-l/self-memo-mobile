@@ -19,7 +19,10 @@ struct WalkSessionDetailView: View {
     @AppStorage("walk.route.privacyBlur") private var blurEndpoints = false
     @State private var explanation: WalkFlagExplanation?
     @State private var photoImages: [UUID: UIImage] = [:]
+    @State private var photoMetadata: [UUID: WalkPhotoMetadata] = [:]
     @State private var photoPickerItem: PhotosPickerItem?
+    @State private var annotatingPhoto: WalkPhotoAnnotationContext?
+    @State private var viewingPhotoID: UUID?
 
     private static let amberOrange = AppTheme.warning
     private static let coralRed = AppTheme.danger
@@ -129,6 +132,41 @@ struct WalkSessionDetailView: View {
             WalkFlagExplanationSheet(explanation: item)
                 .presentationDetents([.medium])
         }
+        .sheet(item: $annotatingPhoto) { context in
+            WalkPhotoAnnotationSheet(
+                store: store,
+                session: session,
+                context: context,
+                image: photoImages[context.photoID]
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(
+            isPresented: Binding(
+                get: { viewingPhotoID != nil },
+                set: { if !$0 { viewingPhotoID = nil } }
+            )
+        ) {
+            if let currentID = viewingPhotoID {
+                WalkPhotoViewerSheet(
+                    photoIDs: session.photoIDs,
+                    initialPhotoID: currentID,
+                    photoImages: photoImages,
+                    photoMetadata: photoMetadata,
+                    events: session.events,
+                    onAnnotate: { targetID in
+                        let meta = photoMetadata[targetID] ?? WalkPhotoMetadata()
+                        viewingPhotoID = nil
+                        annotatingPhoto = WalkPhotoAnnotationContext(
+                            photoID: targetID,
+                            metadata: meta,
+                            isNewlyAdded: false
+                        )
+                    }
+                )
+            }
+        }
         .onAppear {
             loadPhotos(session.photoIDs)
         }
@@ -185,6 +223,16 @@ struct WalkSessionDetailView: View {
                                 Image(systemName: "mappin")
                                     .appFont(.caption2)
                                     .foregroundStyle(.tertiary)
+                            }
+                            if let linkedPhotoID = event.photoID, session.photoIDs.contains(linkedPhotoID) {
+                                Button {
+                                    viewingPhotoID = linkedPhotoID
+                                } label: {
+                                    Image(systemName: "photo")
+                                        .appFont(.caption2)
+                                        .foregroundStyle(AppTheme.brand)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -247,55 +295,116 @@ struct WalkSessionDetailView: View {
 
     @ViewBuilder
     private func photoThumb(photoID: UUID, session: WalkSession) -> some View {
-        ZStack(alignment: .topTrailing) {
-            if let image = photoImages[photoID] {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 96, height: 96)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(AppTheme.innerFill)
-                    .frame(width: 96, height: 96)
-                    .overlay {
-                        Image(systemName: "photo")
-                            .foregroundStyle(.tertiary)
-                    }
-            }
+        let linkedEvent = session.events.first(where: { $0.photoID == photoID })
+        ZStack {
             Button {
-                store.removeWalkPhoto(photoID, from: session.id)
-                photoImages.removeValue(forKey: photoID)
+                viewingPhotoID = photoID
             } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .appFont(.body)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, Color.black.opacity(0.55))
-                    .padding(4)
-                    .contentShape(Rectangle())
+                if let image = photoImages[photoID] {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 96, height: 96)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(AppTheme.innerFill)
+                        .frame(width: 96, height: 96)
+                        .overlay {
+                            Image(systemName: "photo")
+                                .foregroundStyle(.tertiary)
+                        }
+                }
             }
             .buttonStyle(.plain)
+
+            VStack {
+                HStack {
+                    Spacer()
+                    Button {
+                        store.removeWalkPhoto(photoID, from: session.id)
+                        photoImages.removeValue(forKey: photoID)
+                        photoMetadata.removeValue(forKey: photoID)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .appFont(.body)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.black.opacity(0.55))
+                            .padding(4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                HStack {
+                    Button {
+                        let meta = photoMetadata[photoID] ?? WalkPhotoMetadata()
+                        annotatingPhoto = WalkPhotoAnnotationContext(
+                            photoID: photoID,
+                            metadata: meta,
+                            isNewlyAdded: false
+                        )
+                    } label: {
+                        if let linkedEvent {
+                            HStack(spacing: 2) {
+                                Text(linkedEvent.kind.emoji)
+                                Text(linkedEvent.consistency?.label ?? linkedEvent.kind.label)
+                                    .lineLimit(1)
+                            }
+                            .appFont(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.62), in: Capsule())
+                        } else {
+                            Text("标注")
+                                .appFont(.caption2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.black.opacity(0.45), in: Capsule())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .padding(4)
+                    Spacer()
+                }
+            }
         }
+        .frame(width: 96, height: 96)
     }
 
     private func loadPhotos(_ ids: [UUID]) {
-        var updated = photoImages.filter { ids.contains($0.key) }
-        for id in ids where updated[id] == nil {
+        var updatedImages = photoImages.filter { ids.contains($0.key) }
+        var updatedMetadata = photoMetadata.filter { ids.contains($0.key) }
+        for id in ids where updatedImages[id] == nil {
             if let data = store.walkPhotoData(for: id), let image = UIImage(data: data) {
-                updated[id] = image
+                updatedImages[id] = image
+                updatedMetadata[id] = WalkPhotoMetadata.extract(from: data)
             }
         }
-        photoImages = updated
+        photoImages = updatedImages
+        photoMetadata = updatedMetadata
     }
 
     private func handlePhotoPick(_ item: PhotosPickerItem?, sessionID: UUID) {
         guard let item else { return }
         Task {
-            let data = try? await item.loadTransferable(type: Data.self)
-            let jpeg = data.flatMap { UIImage(data: $0)?.jpegData(compressionQuality: 0.8) }
+            let rawData = try? await item.loadTransferable(type: Data.self)
+            let extracted = rawData.map { WalkPhotoMetadata.extract(from: $0) } ?? WalkPhotoMetadata()
+            let jpeg = rawData.flatMap { WalkPhotoMetadata.reencodeJPEGWithMetadata(from: $0, compressionQuality: 0.8) }
+            let previewImage = jpeg.flatMap { UIImage(data: $0) }
             await MainActor.run {
-                if let jpeg {
-                    _ = store.addWalkPhoto(jpeg, to: sessionID)
+                if let jpeg, let photoID = store.addWalkPhoto(jpeg, to: sessionID) {
+                    if let previewImage {
+                        photoImages[photoID] = previewImage
+                    }
+                    photoMetadata[photoID] = extracted
+                    annotatingPhoto = WalkPhotoAnnotationContext(
+                        photoID: photoID,
+                        metadata: extracted,
+                        isNewlyAdded: true
+                    )
                 }
                 photoPickerItem = nil
             }
@@ -890,5 +999,467 @@ enum WalkFormat {
 
     static func time(_ date: Date) -> String {
         timeFormatter.string(from: date)
+    }
+}
+
+// MARK: - 照片标注与放大查看
+
+private struct WalkPhotoAnnotationContext: Identifiable, Equatable {
+    let photoID: UUID
+    let metadata: WalkPhotoMetadata
+    let isNewlyAdded: Bool
+
+    var id: UUID { photoID }
+}
+
+private enum WalkPhotoAnnotationChoice: Hashable, Identifiable {
+    case photoOnly
+    case pee
+    case poop(WalkPoopConsistency?)
+
+    var id: String {
+        switch self {
+        case .photoOnly: return "photoOnly"
+        case .pee: return "pee"
+        case .poop(let c): return "poop_\(c?.rawValue ?? "unmarked")"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .photoOnly: return "只留照片"
+        case .pee: return "💧 尿"
+        case .poop(.hard): return "💩 便 · 硬"
+        case .poop(.soft): return "💩 便 · 软"
+        case .poop(.watery): return "💩 便 · 稀"
+        case .poop(nil): return "💩 便（未标）"
+        }
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .photoOnly: return .secondary
+        case .pee: return AppTheme.brand
+        case .poop(.hard): return AppTheme.success
+        case .poop(.soft): return AppTheme.warning
+        case .poop(.watery): return AppTheme.danger
+        case .poop(nil): return AppTheme.warning
+        }
+    }
+
+    static let allChoices: [WalkPhotoAnnotationChoice] = [
+        .photoOnly,
+        .pee,
+        .poop(.hard),
+        .poop(.soft),
+        .poop(.watery),
+        .poop(nil)
+    ]
+}
+
+private struct WalkPhotoAnnotationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: PetFeedingStore
+    let session: WalkSession
+    let context: WalkPhotoAnnotationContext
+    let image: UIImage?
+
+    @State private var selectedChoice: WalkPhotoAnnotationChoice = .photoOnly
+    @State private var eventTime: Date = Date()
+    @State private var didLoad = false
+    @State private var showFullPreview = false
+
+    private var existingEvent: WalkEvent? {
+        session.events.first(where: { $0.photoID == context.photoID })
+    }
+
+    private var isCapturedInsideWalk: Bool? {
+        guard let captured = context.metadata.capturedAt else { return nil }
+        let end = session.endedAt ?? Date()
+        return captured >= session.startedAt.addingTimeInterval(-300) && captured <= end.addingTimeInterval(300)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(alignment: .top, spacing: 12) {
+                        Button {
+                            if image != nil { showFullPreview = true }
+                        } label: {
+                            Group {
+                                if let image {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFill()
+                                } else {
+                                    Rectangle()
+                                        .fill(AppTheme.innerFill)
+                                        .overlay {
+                                            Image(systemName: "photo")
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                }
+                            }
+                            .frame(width: 92, height: 92)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(alignment: .bottomTrailing) {
+                                if image != nil {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .appFont(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(4)
+                                        .background(Color.black.opacity(0.55), in: Circle())
+                                        .padding(4)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let capturedAt = context.metadata.capturedAt {
+                                Label("已读取拍摄时间：\(WalkFormat.time(capturedAt))", systemImage: "camera.aperture")
+                                    .appFont(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.brand)
+                                if isCapturedInsideWalk == false {
+                                    Text("这张照片不在本次遛狗时段内，可手动调整。")
+                                        .appFont(.caption)
+                                        .foregroundStyle(AppTheme.warning)
+                                }
+                            } else {
+                                Label("未读到拍摄时间", systemImage: "clock.badge.questionmark")
+                                    .appFont(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Text("可在下方手动调整时间。")
+                                    .appFont(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if context.metadata.latitude != nil, context.metadata.longitude != nil {
+                                Label("含位置信息", systemImage: "mappin.and.ellipse")
+                                    .appFont(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("这张照片是什么？")
+                            .appFont(.subheadline.weight(.semibold))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
+                            ForEach(WalkPhotoAnnotationChoice.allChoices) { choice in
+                                let isSelected = selectedChoice == choice
+                                Button {
+                                    selectedChoice = choice
+                                } label: {
+                                    Text(choice.title)
+                                        .appFont(.caption.weight(.semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .padding(.horizontal, 8)
+                                        .foregroundStyle(isSelected ? .white : Color.primary)
+                                        .background(
+                                            isSelected ? choice.accentColor : AppTheme.innerFill,
+                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if selectedChoice != .photoOnly {
+                        VStack(alignment: .leading, spacing: 8) {
+                            DatePicker("发生时间", selection: $eventTime, displayedComponents: [.date, .hourAndMinute])
+                                .appFont(.subheadline)
+                        }
+                        .padding(12)
+                        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+                    }
+                }
+                .padding()
+            }
+            .background(AppTheme.pageBackground)
+            .navigationTitle(context.isNewlyAdded ? "标注新照片" : "标注照片")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(context.isNewlyAdded ? "跳过" : "取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") {
+                        saveAnnotation()
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                if !didLoad {
+                    didLoad = true
+                    if let existing = existingEvent {
+                        eventTime = existing.timestamp
+                        switch existing.kind {
+                        case .pee:
+                            selectedChoice = .pee
+                        case .poop:
+                            selectedChoice = .poop(existing.consistency)
+                        }
+                    } else {
+                        eventTime = context.metadata.capturedAt ?? session.startedAt
+                        selectedChoice = .photoOnly
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showFullPreview) {
+                if let image {
+                    WalkSingleZoomViewer(image: image)
+                }
+            }
+        }
+    }
+
+    private func saveAnnotation() {
+        var events = store.walkSession(id: session.id)?.events ?? session.events
+        events.removeAll { $0.photoID == context.photoID }
+        switch selectedChoice {
+        case .photoOnly:
+            break
+        case .pee:
+            events.append(
+                WalkEvent(
+                    kind: .pee,
+                    timestamp: eventTime,
+                    latitude: context.metadata.latitude,
+                    longitude: context.metadata.longitude,
+                    photoID: context.photoID
+                )
+            )
+        case .poop(let consistency):
+            events.append(
+                WalkEvent(
+                    kind: .poop,
+                    timestamp: eventTime,
+                    latitude: context.metadata.latitude,
+                    longitude: context.metadata.longitude,
+                    consistency: consistency,
+                    photoID: context.photoID
+                )
+            )
+        }
+        events.sort { $0.timestamp < $1.timestamp }
+        store.saveWalkEvents(events, for: session.id)
+    }
+}
+
+private struct WalkPhotoViewerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let photoIDs: [UUID]
+    let photoImages: [UUID: UIImage]
+    let photoMetadata: [UUID: WalkPhotoMetadata]
+    let events: [WalkEvent]
+    let onAnnotate: (UUID) -> Void
+
+    @State private var currentPhotoID: UUID
+
+    init(
+        photoIDs: [UUID],
+        initialPhotoID: UUID,
+        photoImages: [UUID: UIImage],
+        photoMetadata: [UUID: WalkPhotoMetadata],
+        events: [WalkEvent],
+        onAnnotate: @escaping (UUID) -> Void
+    ) {
+        self.photoIDs = photoIDs
+        self.photoImages = photoImages
+        self.photoMetadata = photoMetadata
+        self.events = events
+        self.onAnnotate = onAnnotate
+        _currentPhotoID = State(initialValue: initialPhotoID)
+    }
+
+    private var currentEvent: WalkEvent? {
+        events.first(where: { $0.photoID == currentPhotoID })
+    }
+
+    private var currentCapturedAt: Date? {
+        photoMetadata[currentPhotoID]?.capturedAt
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            TabView(selection: $currentPhotoID) {
+                ForEach(photoIDs, id: \.self) { id in
+                    Group {
+                        if let image = photoImages[id] {
+                            ZoomablePhotoView(image: image)
+                        } else {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                    }
+                    .tag(id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: photoIDs.count > 1 ? .automatic : .never))
+
+            VStack {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(Color.black.opacity(0.55), in: Circle())
+                    }
+                    Spacer()
+                    if let index = photoIDs.firstIndex(of: currentPhotoID), photoIDs.count > 1 {
+                        Text("\(index + 1) / \(photoIDs.count)")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                    }
+                    Spacer()
+                    Button {
+                        onAnnotate(currentPhotoID)
+                    } label: {
+                        Label(currentEvent == nil ? "标注" : "改标注", systemImage: "tag")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(AppTheme.brand.opacity(0.9), in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
+                Spacer()
+
+                HStack(spacing: 10) {
+                    if let event = currentEvent {
+                        HStack(spacing: 4) {
+                            Text(event.kind.emoji)
+                            Text(event.kind.label)
+                                .fontWeight(.semibold)
+                            if let consistency = event.consistency {
+                                Text("· \(consistency.label)")
+                                    .fontWeight(.semibold)
+                            }
+                            Text(WalkFormat.time(event.timestamp))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.85))
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.white)
+                    } else if let capturedAt = currentCapturedAt {
+                        Label("拍摄于 \(WalkFormat.time(capturedAt)) · 未标注", systemImage: "camera")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.9))
+                    } else {
+                        Text("未标注")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.black.opacity(0.55), in: Capsule())
+                .padding(.bottom, 28)
+            }
+        }
+    }
+}
+
+private struct WalkSingleZoomViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            ZoomablePhotoView(image: image)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(10)
+                    .background(Color.black.opacity(0.55), in: Circle())
+            }
+            .padding(16)
+        }
+    }
+}
+
+/// 支持双指缩放、双击放大/还原、放大后拖动查看
+private struct ZoomablePhotoView: View {
+    let image: UIImage
+
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .scaleEffect(scale)
+            .offset(offset)
+            .gesture(
+                MagnificationGesture()
+                    .onChanged { value in
+                        let updated = lastScale * value
+                        scale = min(max(updated, 1), 5)
+                    }
+                    .onEnded { _ in
+                        if scale <= 1.01 {
+                            withAnimation(.spring(duration: 0.25)) {
+                                scale = 1
+                                lastScale = 1
+                                offset = .zero
+                                lastOffset = .zero
+                            }
+                        } else {
+                            lastScale = scale
+                        }
+                    }
+            )
+            .simultaneousGesture(
+                scale > 1.01 ?
+                DragGesture()
+                    .onChanged { value in
+                        offset = CGSize(
+                            width: lastOffset.width + value.translation.width,
+                            height: lastOffset.height + value.translation.height
+                        )
+                    }
+                    .onEnded { _ in
+                        lastOffset = offset
+                    }
+                : nil
+            )
+            .onTapGesture(count: 2) {
+                withAnimation(.spring(duration: 0.25)) {
+                    if scale > 1.01 {
+                        scale = 1
+                        lastScale = 1
+                        offset = .zero
+                        lastOffset = .zero
+                    } else {
+                        scale = 2.5
+                        lastScale = 2.5
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
     }
 }

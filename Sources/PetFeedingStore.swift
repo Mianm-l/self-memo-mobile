@@ -1617,10 +1617,13 @@ final class PetFeedingStore: ObservableObject {
         return photoID
     }
 
-    /// 从记录里移除一张照片，并清掉不再被引用的文件
+    /// 从记录里移除一张照片，并清掉不再被引用的文件及事件上的照片关联
     func removeWalkPhoto(_ photoID: UUID, from sessionID: UUID) {
         if let index = walkSessions.firstIndex(where: { $0.id == sessionID }) {
             walkSessions[index].photoIDs.removeAll { $0 == photoID }
+            for eventIndex in walkSessions[index].events.indices where walkSessions[index].events[eventIndex].photoID == photoID {
+                walkSessions[index].events[eventIndex].photoID = nil
+            }
             save()
         }
         purgeUnreferencedWalkPhotos(candidates: Set([photoID]))
