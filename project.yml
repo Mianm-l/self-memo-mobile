@@ -106,7 +106,7 @@ targets:
         com.apple.developer.healthkit: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo
+        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.TGDH5H52UA
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleName: MouseMemo
         INFOPLIST_KEY_CFBundleDisplayName: $(MOUSEMEMO_DISPLAY_NAME)
@@ -176,7 +176,7 @@ targets:
           - group.com.mouse.memo.MouseMemo
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.mouse.memo.MouseMemo.TGDH5H52UA.widget
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.8.0"
         CURRENT_PROJECT_VERSION: "93"
