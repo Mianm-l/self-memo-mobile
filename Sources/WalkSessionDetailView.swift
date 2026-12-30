@@ -296,82 +296,86 @@ struct WalkSessionDetailView: View {
     @ViewBuilder
     private func photoThumb(photoID: UUID, session: WalkSession) -> some View {
         let linkedEvent = session.events.first(where: { $0.photoID == photoID })
-        ZStack {
+        let capturedAt = photoMetadata[photoID]?.capturedAt
+        VStack(spacing: 5) {
+            ZStack(alignment: .topTrailing) {
+                Button {
+                    viewingPhotoID = photoID
+                } label: {
+                    if let image = photoImages[photoID] {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 96, height: 96)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    } else {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(AppTheme.innerFill)
+                            .frame(width: 96, height: 96)
+                            .overlay {
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.tertiary)
+                            }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    store.removeWalkPhoto(photoID, from: session.id)
+                    photoImages.removeValue(forKey: photoID)
+                    photoMetadata.removeValue(forKey: photoID)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .appFont(.body)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.black.opacity(0.55))
+                        .padding(4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(width: 96, height: 96)
+
             Button {
-                viewingPhotoID = photoID
+                let meta = photoMetadata[photoID] ?? WalkPhotoMetadata()
+                annotatingPhoto = WalkPhotoAnnotationContext(
+                    photoID: photoID,
+                    metadata: meta,
+                    isNewlyAdded: false
+                )
             } label: {
-                if let image = photoImages[photoID] {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 96, height: 96)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if let linkedEvent {
+                    HStack(spacing: 3) {
+                        Text(linkedEvent.kind.emoji)
+                        Text(linkedEvent.consistency?.label ?? linkedEvent.kind.label)
+                            .lineLimit(1)
+                    }
+                    .appFont(.caption2.weight(.semibold))
+                    .foregroundStyle(linkedEvent.kind == .pee ? AppTheme.brand : AppTheme.warning)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 6)
+                    .background(
+                        AppTheme.soft(linkedEvent.kind == .pee ? AppTheme.brand : AppTheme.warning, opacity: 0.14),
+                        in: Capsule()
+                    )
                 } else {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(AppTheme.innerFill)
-                        .frame(width: 96, height: 96)
-                        .overlay {
-                            Image(systemName: "photo")
-                                .foregroundStyle(.tertiary)
-                        }
+                    HStack(spacing: 3) {
+                        Image(systemName: "tag")
+                        Text(capturedAt.map { "标注 \(WalkFormat.time($0))" } ?? "标注")
+                            .lineLimit(1)
+                    }
+                    .appFont(.caption2.weight(.semibold))
+                    .foregroundStyle(AppTheme.brand)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 6)
+                    .background(AppTheme.soft(AppTheme.brand, opacity: 0.12), in: Capsule())
                 }
             }
             .buttonStyle(.plain)
-
-            VStack {
-                HStack {
-                    Spacer()
-                    Button {
-                        store.removeWalkPhoto(photoID, from: session.id)
-                        photoImages.removeValue(forKey: photoID)
-                        photoMetadata.removeValue(forKey: photoID)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .appFont(.body)
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Color.black.opacity(0.55))
-                            .padding(4)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-                HStack {
-                    Button {
-                        let meta = photoMetadata[photoID] ?? WalkPhotoMetadata()
-                        annotatingPhoto = WalkPhotoAnnotationContext(
-                            photoID: photoID,
-                            metadata: meta,
-                            isNewlyAdded: false
-                        )
-                    } label: {
-                        if let linkedEvent {
-                            HStack(spacing: 2) {
-                                Text(linkedEvent.kind.emoji)
-                                Text(linkedEvent.consistency?.label ?? linkedEvent.kind.label)
-                                    .lineLimit(1)
-                            }
-                            .appFont(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.62), in: Capsule())
-                        } else {
-                            Text("标注")
-                                .appFont(.caption2.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.black.opacity(0.45), in: Capsule())
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .padding(4)
-                    Spacer()
-                }
-            }
+            .frame(width: 96)
         }
-        .frame(width: 96, height: 96)
     }
 
     private func loadPhotos(_ ids: [UUID]) {
@@ -1260,6 +1264,7 @@ private struct WalkPhotoViewerSheet: View {
     let onAnnotate: (UUID) -> Void
 
     @State private var currentPhotoID: UUID
+    @State private var dismissDragOffset: CGFloat = 0
 
     init(
         photoIDs: [UUID],
@@ -1285,93 +1290,105 @@ private struct WalkPhotoViewerSheet: View {
         photoMetadata[currentPhotoID]?.capturedAt
     }
 
+    private var backgroundOpacity: Double {
+        let progress = min(abs(dismissDragOffset) / 360.0, 1.0)
+        return max(0.25, 1.0 - progress * 0.75)
+    }
+
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-
-            TabView(selection: $currentPhotoID) {
-                ForEach(photoIDs, id: \.self) { id in
-                    Group {
-                        if let image = photoImages[id] {
-                            ZoomablePhotoView(image: image)
-                        } else {
-                            ProgressView()
-                                .tint(.white)
-                        }
-                    }
-                    .tag(id)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: photoIDs.count > 1 ? .automatic : .never))
-
-            VStack {
-                HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(10)
-                            .background(Color.black.opacity(0.55), in: Circle())
-                    }
-                    Spacer()
-                    if let index = photoIDs.firstIndex(of: currentPhotoID), photoIDs.count > 1 {
-                        Text("\(index + 1) / \(photoIDs.count)")
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color.black.opacity(0.55), in: Capsule())
-                    }
-                    Spacer()
-                    Button {
-                        onAnnotate(currentPhotoID)
-                    } label: {
-                        Label(currentEvent == nil ? "标注" : "改标注", systemImage: "tag")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(AppTheme.brand.opacity(0.9), in: Capsule())
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-
-                Spacer()
-
-                HStack(spacing: 10) {
-                    if let event = currentEvent {
-                        HStack(spacing: 4) {
-                            Text(event.kind.emoji)
-                            Text(event.kind.label)
-                                .fontWeight(.semibold)
-                            if let consistency = event.consistency {
-                                Text("· \(consistency.label)")
-                                    .fontWeight(.semibold)
-                            }
-                            Text(WalkFormat.time(event.timestamp))
-                                .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.85))
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.white)
-                    } else if let capturedAt = currentCapturedAt {
-                        Label("拍摄于 \(WalkFormat.time(capturedAt)) · 未标注", systemImage: "camera")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.9))
+        TabView(selection: $currentPhotoID) {
+            ForEach(photoIDs, id: \.self) { id in
+                Group {
+                    if let image = photoImages[id] {
+                        ZoomablePhotoView(
+                            image: image,
+                            onDismiss: { dismiss() },
+                            onDismissDragChanged: { dismissDragOffset = $0 }
+                        )
                     } else {
-                        Text("未标注")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
+                        ProgressView()
+                            .tint(.white)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.black.opacity(0.55), in: Capsule())
-                .padding(.bottom, 28)
+                .tag(id)
             }
+        }
+        .tabViewStyle(.page(indexDisplayMode: photoIDs.count > 1 ? .automatic : .never))
+        .background {
+            Color.black
+                .opacity(backgroundOpacity)
+                .ignoresSafeArea()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.black.opacity(0.6), in: Circle())
+                        .contentShape(Circle())
+                }
+                Spacer()
+                if let index = photoIDs.firstIndex(of: currentPhotoID), photoIDs.count > 1 {
+                    Text("\(index + 1) / \(photoIDs.count)")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.black.opacity(0.6), in: Capsule())
+                }
+                Spacer()
+                Button {
+                    onAnnotate(currentPhotoID)
+                } label: {
+                    Label(currentEvent == nil ? "标注" : "改标注", systemImage: "tag")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(AppTheme.brand.opacity(0.95), in: Capsule())
+                        .contentShape(Capsule())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .opacity(max(0, 1.0 - abs(dismissDragOffset) / 140.0))
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 10) {
+                if let event = currentEvent {
+                    HStack(spacing: 4) {
+                        Text(event.kind.emoji)
+                        Text(event.kind.label)
+                            .fontWeight(.semibold)
+                        if let consistency = event.consistency {
+                            Text("· \(consistency.label)")
+                                .fontWeight(.semibold)
+                        }
+                        Text(WalkFormat.time(event.timestamp))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                } else if let capturedAt = currentCapturedAt {
+                    Label("拍摄于 \(WalkFormat.time(capturedAt)) · 未标注", systemImage: "camera")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.9))
+                } else {
+                    Text("未标注")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Color.black.opacity(0.6), in: Capsule())
+            .padding(.bottom, 12)
+            .opacity(max(0, 1.0 - abs(dismissDragOffset) / 140.0))
         }
     }
 }
@@ -1379,40 +1396,64 @@ private struct WalkPhotoViewerSheet: View {
 private struct WalkSingleZoomViewer: View {
     @Environment(\.dismiss) private var dismiss
     let image: UIImage
+    @State private var dismissDragOffset: CGFloat = 0
+
+    private var backgroundOpacity: Double {
+        let progress = min(abs(dismissDragOffset) / 360.0, 1.0)
+        return max(0.25, 1.0 - progress * 0.75)
+    }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            ZoomablePhotoView(image: image)
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .background(Color.black.opacity(0.55), in: Circle())
+        ZoomablePhotoView(
+            image: image,
+            onDismiss: { dismiss() },
+            onDismissDragChanged: { dismissDragOffset = $0 }
+        )
+        .background {
+            Color.black
+                .opacity(backgroundOpacity)
+                .ignoresSafeArea()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.black.opacity(0.6), in: Circle())
+                        .contentShape(Circle())
+                }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .opacity(max(0, 1.0 - abs(dismissDragOffset) / 140.0))
         }
     }
 }
 
-/// 支持双指缩放、双击放大/还原、放大后拖动查看
+/// 支持双指缩放、双击放大/还原、放大后拖动查看、未放大时上下拖动关闭遮罩
 private struct ZoomablePhotoView: View {
     let image: UIImage
+    var onDismiss: (() -> Void)? = nil
+    var onDismissDragChanged: ((CGFloat) -> Void)? = nil
 
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
+    @State private var verticalDismissOffset: CGFloat = 0
+    @State private var isDismissDragging = false
 
     var body: some View {
         Image(uiImage: image)
             .resizable()
             .scaledToFit()
             .scaleEffect(scale)
-            .offset(offset)
+            .offset(x: offset.width, y: offset.height + verticalDismissOffset)
             .gesture(
                 MagnificationGesture()
                     .onChanged { value in
@@ -1433,18 +1474,40 @@ private struct ZoomablePhotoView: View {
                     }
             )
             .simultaneousGesture(
-                scale > 1.01 ?
-                DragGesture()
+                DragGesture(minimumDistance: 10)
                     .onChanged { value in
-                        offset = CGSize(
-                            width: lastOffset.width + value.translation.width,
-                            height: lastOffset.height + value.translation.height
-                        )
+                        if scale > 1.01 {
+                            offset = CGSize(
+                                width: lastOffset.width + value.translation.width,
+                                height: lastOffset.height + value.translation.height
+                            )
+                        } else if onDismiss != nil {
+                            let dx = abs(value.translation.width)
+                            let dy = abs(value.translation.height)
+                            if isDismissDragging || (dy > dx * 1.15 && dy > 10) {
+                                isDismissDragging = true
+                                verticalDismissOffset = value.translation.height
+                                onDismissDragChanged?(verticalDismissOffset)
+                            }
+                        }
                     }
-                    .onEnded { _ in
-                        lastOffset = offset
+                    .onEnded { value in
+                        if scale > 1.01 {
+                            lastOffset = offset
+                        } else if isDismissDragging {
+                            isDismissDragging = false
+                            let shouldDismiss = abs(verticalDismissOffset) > 110 || abs(value.predictedEndTranslation.height) > 220
+                            if shouldDismiss {
+                                onDismissDragChanged?(0)
+                                onDismiss?()
+                            } else {
+                                withAnimation(.spring(duration: 0.25)) {
+                                    verticalDismissOffset = 0
+                                }
+                                onDismissDragChanged?(0)
+                            }
+                        }
                     }
-                : nil
             )
             .onTapGesture(count: 2) {
                 withAnimation(.spring(duration: 0.25)) {
