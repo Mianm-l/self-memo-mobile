@@ -674,6 +674,51 @@ struct SingleIngredientTemplate: Identifiable {
         ),
     ]
 
+    /// 旧版熟重默认预设指纹（仅用于安全迁移未被用户修改过的预置单一原料，保留原 FoodItem.id）
+    private static let legacyCookedFingerprints: [(
+        name: String,
+        kcalPer100g: Double,
+        proteinPct: Double,
+        fatPct: Double,
+        carbPct: Double,
+        targetID: String
+    )] = [
+        ("水煮鸡胸肉", 133, 24.6, 3.1, 0, "raw-chicken"),
+        ("水煮巴沙鱼", 91, 18.5, 1.5, 0, "raw-basa"),
+        ("水煮三文鱼", 206, 22.1, 12.4, 0, "raw-salmon"),
+        ("水煮鸭胸肉", 155, 22.0, 6.5, 0, "raw-duck"),
+        ("水煮瘦牛肉", 150, 26.0, 4.5, 0, "raw-beef"),
+        ("熟蛋黄", 328, 15.2, 28.2, 3.4, "raw-yolk"),
+        ("蒸地瓜", 86, 1.6, 0.1, 20.1, "raw-sweet-potato"),
+        ("蒸南瓜", 26, 1.0, 0.1, 6.5, "raw-pumpkin"),
+        ("水煮西兰花", 34, 2.8, 0.4, 6.6, "raw-broccoli"),
+    ]
+
+    /// 若某条已存项目与旧版熟重默认预设完全一致，返回替换后的生重预设（保留原 id，避免断开历史记录关联）
+    static func migratedToRawPresetIfNeeded(_ item: FoodItem) -> FoodItem? {
+        guard item.mode == .single && item.category == .single else { return nil }
+        guard let legacy = legacyCookedFingerprints.first(where: {
+            $0.name == item.name
+                && abs($0.kcalPer100g - item.directKcalPer100g) < 0.05
+                && abs($0.proteinPct - item.proteinPct) < 0.05
+                && abs($0.fatPct - item.fatPct) < 0.05
+                && abs($0.carbPct - item.directCarbPct) < 0.05
+        }), let replacement = presets.first(where: { $0.id == legacy.targetID }) else {
+            return nil
+        }
+        var updated = item
+        updated.name = replacement.name
+        updated.suitableFor = replacement.suitableFor
+        updated.directKcalPer100g = replacement.kcalPer100g
+        updated.proteinPct = replacement.proteinPct
+        updated.fatPct = replacement.fatPct
+        updated.directCarbPct = replacement.carbPct
+        updated.servingLabel = replacement.servingLabel
+        updated.servingGrams = replacement.servingGrams
+        updated.note = replacement.note
+        return updated
+    }
+
     func toFoodItem() -> FoodItem {
         FoodItem(
             name: name,

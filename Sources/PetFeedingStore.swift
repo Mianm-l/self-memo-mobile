@@ -1744,7 +1744,15 @@ final class PetFeedingStore: ObservableObject {
             if let data = try? Data(contentsOf: url),
                let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) {
                 self.pets = payload.pets
-                self.foods = payload.foods
+                var loadedFoods = payload.foods
+                var didMigratePresets = false
+                for idx in loadedFoods.indices {
+                    if let migrated = SingleIngredientTemplate.migratedToRawPresetIfNeeded(loadedFoods[idx]) {
+                        loadedFoods[idx] = migrated
+                        didMigratePresets = true
+                    }
+                }
+                self.foods = loadedFoods
                 self.logs = payload.logs
                 self.weightLogs = payload.weightLogs ?? []
                 self.walkSessions = payload.walkSessions ?? []
@@ -1752,6 +1760,9 @@ final class PetFeedingStore: ObservableObject {
                 self.dismissedHealthWorkoutIDs = payload.dismissedHealthWorkoutIDs ?? []
                 self.selectedPetID = payload.selectedPetID ?? payload.pets.first?.id
                 self.lastLoadedFileModDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+                if didMigratePresets {
+                    save(reloadWidget: false)
+                }
                 return
             }
             // 文件在却读不出（损坏，或旧版本写出的结构已无法解码）：改名留档，
