@@ -17,8 +17,11 @@ import yaml
 
 def request(token, resource, body=None, **filters):
     url = "https://api.appstoreconnect.apple.com/v1/" + resource
-    if filters:
-        url += "?" + urllib.parse.urlencode({f"filter[{k}]": v for k, v in filters.items()})
+    params = {f"filter[{k}]": v for k, v in filters.items()}
+    if body is None:
+        params["limit"] = "200"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(
         url, json.dumps({"data": body}).encode() if body else None,
         {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
@@ -38,7 +41,15 @@ def profile_for(token, bundle, cert_id):
             return profile["attributes"]
 
     apps = request(token, "bundleIds", identifier=bundle)
-    app, = [app for app in apps if app["attributes"]["identifier"] == bundle]
+    exact = [app for app in apps if app["attributes"]["identifier"] == bundle]
+    if len(exact) != 1:
+        returned = [app["attributes"].get("identifier") for app in apps]
+        raise SystemExit(
+            f"Bundle ID lookup expected 1 exact match for '{bundle}', got {len(exact)} "
+            f"(returned: {returned}). Please register '{bundle}' in Apple Developer / "
+            f"App Store Connect with required capabilities (App Groups / HealthKit)."
+        )
+    app = exact[0]
     profile = request(token, "profiles", {
         "type": "profiles",
         "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
@@ -72,6 +83,7 @@ def main():
     for target in ("MouseMemo", "MemoWidget"):
         settings = spec["targets"][target]["settings"]
         bundle = settings["base"]["PRODUCT_BUNDLE_IDENTIFIER"]
+        print(f"Preparing profile for target '{target}' ({bundle})...")
         profile = profile_for(token, bundle, matches[0])
         content = base64.b64decode(profile["profileContent"])
         data = plistlib.loads(subprocess.check_output(["security", "cms", "-D"], input=content))
