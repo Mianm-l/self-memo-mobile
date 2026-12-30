@@ -21,8 +21,35 @@ struct WalkDailyStat: Equatable {
     var stopShare: Double?
     /// 当天各条记录峰值速度的最大值
     var peakSpeedMps: Double?
+    /// 当天排便总次数
+    var poopCount: Int
+    /// 当天硬便次数
+    var poopHardCount: Int
+    /// 当天软便次数
+    var poopSoftCount: Int
+    /// 当天稀便次数
+    var poopWateryCount: Int
 
-    init(dayKey: String, status: Status, sessionCount: Int = 0, trackedSessionCount: Int = 0, distanceM: Double = 0, durationSeconds: TimeInterval = 0, moderatePlusSeconds: TimeInterval? = nil, stopShare: Double? = nil, peakSpeedMps: Double? = nil) {
+    /// 未标记性状的排便次数
+    var poopUnmarkedCount: Int {
+        max(0, poopCount - poopHardCount - poopSoftCount - poopWateryCount)
+    }
+
+    init(
+        dayKey: String,
+        status: Status,
+        sessionCount: Int = 0,
+        trackedSessionCount: Int = 0,
+        distanceM: Double = 0,
+        durationSeconds: TimeInterval = 0,
+        moderatePlusSeconds: TimeInterval? = nil,
+        stopShare: Double? = nil,
+        peakSpeedMps: Double? = nil,
+        poopCount: Int = 0,
+        poopHardCount: Int = 0,
+        poopSoftCount: Int = 0,
+        poopWateryCount: Int = 0
+    ) {
         self.dayKey = dayKey
         self.status = status
         self.sessionCount = sessionCount
@@ -32,6 +59,10 @@ struct WalkDailyStat: Equatable {
         self.moderatePlusSeconds = moderatePlusSeconds
         self.stopShare = stopShare
         self.peakSpeedMps = peakSpeedMps
+        self.poopCount = poopCount
+        self.poopHardCount = poopHardCount
+        self.poopSoftCount = poopSoftCount
+        self.poopWateryCount = poopWateryCount
     }
 
     var isKnown: Bool {
@@ -222,7 +253,11 @@ enum WalkActivityAnalyzer {
             durationSeconds: sessions.reduce(0) { $0 + $1.durationSeconds(now: now) },
             moderatePlusSeconds: tracked.isEmpty ? nil : tracked.reduce(0) { $0 + $1.moderatePlusSeconds(profile: profile) },
             stopShare: trackedDuration > 0 ? tracked.reduce(0) { $0 + $1.stopSeconds } / trackedDuration : nil,
-            peakSpeedMps: peak
+            peakSpeedMps: peak,
+            poopCount: sessions.reduce(0) { $0 + $1.poopCount },
+            poopHardCount: sessions.reduce(0) { $0 + $1.poopCount(of: .hard) },
+            poopSoftCount: sessions.reduce(0) { $0 + $1.poopCount(of: .soft) },
+            poopWateryCount: sessions.reduce(0) { $0 + $1.poopCount(of: .watery) }
         )
     }
 

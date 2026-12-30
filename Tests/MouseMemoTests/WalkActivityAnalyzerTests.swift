@@ -238,4 +238,50 @@ final class WalkActivityAnalyzerTests: XCTestCase {
         XCTAssertEqual(WalkActivityAnalyzer.median([4, 1, 3, 2]), 2.5)
         XCTAssertNil(WalkActivityAnalyzer.median([]))
     }
+
+    /// 排便日统计：按硬 / 软 / 稀 / 未标 汇总当天所有记录
+    func testDailyStatPoopBreakdown() {
+        let day = key(daysAgo: 1)
+        let morning = WalkSession(
+            petID: petID,
+            startedAt: now.addingTimeInterval(-86400),
+            dayKey: day,
+            endedAt: now.addingTimeInterval(-86400 + 1800),
+            distanceM: 1200,
+            source: .manual,
+            events: [
+                WalkEvent(kind: .pee, timestamp: now.addingTimeInterval(-86400 + 60)),
+                WalkEvent(kind: .poop, timestamp: now.addingTimeInterval(-86400 + 120), consistency: .hard),
+                WalkEvent(kind: .poop, timestamp: now.addingTimeInterval(-86400 + 300), consistency: .soft),
+            ]
+        )
+        let evening = WalkSession(
+            petID: petID,
+            startedAt: now.addingTimeInterval(-86400 + 36000),
+            dayKey: day,
+            endedAt: now.addingTimeInterval(-86400 + 37200),
+            distanceM: 800,
+            source: .tracked,
+            events: [
+                WalkEvent(kind: .poop, timestamp: now.addingTimeInterval(-86400 + 36100), consistency: .watery),
+                WalkEvent(kind: .poop, timestamp: now.addingTimeInterval(-86400 + 36300), consistency: .soft),
+                WalkEvent(kind: .poop, timestamp: now.addingTimeInterval(-86400 + 36500)),
+            ]
+        )
+
+        let stat = WalkActivityAnalyzer.dailyStat(dayKey: day, sessions: [morning, evening], hasMark: false, now: now)
+        XCTAssertEqual(stat.poopCount, 5)
+        XCTAssertEqual(stat.poopHardCount, 1)
+        XCTAssertEqual(stat.poopSoftCount, 2)
+        XCTAssertEqual(stat.poopWateryCount, 1)
+        XCTAssertEqual(stat.poopUnmarkedCount, 1)
+
+        // 空记录日所有排便计数均为 0
+        let empty = WalkActivityAnalyzer.dailyStat(dayKey: day, sessions: [], hasMark: false, now: now)
+        XCTAssertEqual(empty.poopCount, 0)
+        XCTAssertEqual(empty.poopHardCount, 0)
+        XCTAssertEqual(empty.poopSoftCount, 0)
+        XCTAssertEqual(empty.poopWateryCount, 0)
+        XCTAssertEqual(empty.poopUnmarkedCount, 0)
+    }
 }

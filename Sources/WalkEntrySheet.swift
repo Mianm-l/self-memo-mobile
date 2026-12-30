@@ -23,7 +23,10 @@ struct WalkEntrySheet: View {
     @State private var distanceText = ""
     @State private var note = ""
     @State private var peeCount = 0
-    @State private var poopCount = 0
+    @State private var poopHardCount = 0
+    @State private var poopSoftCount = 0
+    @State private var poopWateryCount = 0
+    @State private var poopUnmarkedCount = 0
     @State private var endMinutes = 30
     @State private var linkedWorkoutUUID: UUID?
     @State private var showGroupPrompt = false
@@ -221,18 +224,75 @@ struct WalkEntrySheet: View {
                         .appFont(.body.weight(.semibold).monospacedDigit())
                 }
             }
-            Stepper(value: $poopCount, in: 0...20) {
+            Stepper(value: poopTotalBinding, in: 0...20) {
                 HStack(spacing: 6) {
                     Text("💩 便")
                         .appFont(.subheadline)
                     Spacer()
-                    Text("\(poopCount) 次")
+                    Text("\(poopTotalCount) 次")
                         .appFont(.body.weight(.semibold).monospacedDigit())
                 }
+            }
+            poopConsistencyRow(.hard, count: $poopHardCount, color: AppTheme.success)
+            poopConsistencyRow(.soft, count: $poopSoftCount, color: AppTheme.warning)
+            poopConsistencyRow(.watery, count: $poopWateryCount, color: AppTheme.danger)
+            if poopUnmarkedCount > 0 {
+                Text("另有 \(poopUnmarkedCount) 次未标性状（可在上面直接调整总数，或减掉后重标）")
+                    .appFont(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+    }
+
+    private var poopTotalCount: Int {
+        poopHardCount + poopSoftCount + poopWateryCount + poopUnmarkedCount
+    }
+
+    /// 改总便次时：增加记为未标；减少优先删未标，其次按 稀→软→硬 扣减
+    private var poopTotalBinding: Binding<Int> {
+        Binding(
+            get: { poopTotalCount },
+            set: { newValue in
+                let target = max(0, min(20, newValue))
+                let delta = target - poopTotalCount
+                if delta > 0 {
+                    poopUnmarkedCount += delta
+                } else if delta < 0 {
+                    var remove = -delta
+                    let takeUnmarked = min(remove, poopUnmarkedCount)
+                    poopUnmarkedCount -= takeUnmarked
+                    remove -= takeUnmarked
+                    let takeWatery = min(remove, poopWateryCount)
+                    poopWateryCount -= takeWatery
+                    remove -= takeWatery
+                    let takeSoft = min(remove, poopSoftCount)
+                    poopSoftCount -= takeSoft
+                    remove -= takeSoft
+                    let takeHard = min(remove, poopHardCount)
+                    poopHardCount -= takeHard
+                }
+            }
+        )
+    }
+
+    private func poopConsistencyRow(_ consistency: WalkPoopConsistency, count: Binding<Int>, color: Color) -> some View {
+        let maxAllowed = max(count.wrappedValue, 20 - (poopTotalCount - count.wrappedValue))
+        return Stepper(value: count, in: 0...maxAllowed) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 8, height: 8)
+                Text("  \(consistency.label)")
+                    .appFont(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(count.wrappedValue) 次")
+                    .appFont(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(count.wrappedValue > 0 ? color : .secondary)
+            }
+        }
     }
 
     private var noteSection: some View {
@@ -330,34 +390,64 @@ struct WalkEntrySheet: View {
             }
             note = session.note
             peeCount = session.peeCount
-            poopCount = session.poopCount
+            poopHardCount = session.poopCount(of: .hard)
+            poopSoftCount = session.poopCount(of: .soft)
+            poopWateryCount = session.poopCount(of: .watery)
+            poopUnmarkedCount = session.poopUnmarkedCount
         case .recover(let session):
             petID = session.petID
             date = session.startedAt
             endMinutes = 30
             note = session.note
             peeCount = session.peeCount
-            poopCount = session.poopCount
+            poopHardCount = session.poopCount(of: .hard)
+            poopSoftCount = session.poopCount(of: .soft)
+            poopWateryCount = session.poopCount(of: .watery)
+            poopUnmarkedCount = session.poopUnmarkedCount
         }
     }
 
-    /// 按次数调整事件：保留已有事件，多出来的按开始到结束均匀补在末尾，少了的从后往前删
+    /// 按次数调整事件：尿按原逻辑保留/均匀补齐；便按性状分别保留已有事件，多出的均匀补在末尾，少了的从后往前删
     private func reconciledEvents(existing: [WalkEvent], anchor: Date, end: Date?) -> [WalkEvent] {
-        func adjust(_ kind: WalkEventKind, target: Int) -> [WalkEvent] {
-            var items = existing.filter { $0.kind == kind }.sorted { $0.timestamp < $1.timestamp }
+        let finish = max(anchor, end ?? anchor.addingTimeInterval(durationSeconds))
+        let span = finish.timeIntervalSince(anchor)
+
+        func adjustPee(target: Int) -> [WalkEvent] {
+            var items = existing.filter { $0.kind == .pee }.sorted { $0.timestamp < $1.timestamp }
             if items.count > target {
                 items = Array(items.prefix(target))
             } else if items.count < target {
-                let finish = max(anchor, end ?? anchor.addingTimeInterval(durationSeconds))
-                let span = finish.timeIntervalSince(anchor)
                 for offset in items.count..<target {
                     let fraction = target > 1 ? Double(offset) / Double(target - 1) : 0
-                    items.append(WalkEvent(kind: kind, timestamp: anchor.addingTimeInterval(span * fraction)))
+                    items.append(WalkEvent(kind: .pee, timestamp: anchor.addingTimeInterval(span * fraction)))
                 }
             }
             return items
         }
-        return (adjust(.pee, target: peeCount) + adjust(.poop, target: poopCount))
+
+        func adjustPoop(consistency: WalkPoopConsistency?, target: Int) -> [WalkEvent] {
+            var items = existing.filter { $0.kind == .poop && $0.consistency == consistency }
+                .sorted { $0.timestamp < $1.timestamp }
+            if items.count > target {
+                items = Array(items.prefix(target))
+            } else if items.count < target {
+                for offset in items.count..<target {
+                    let fraction = target > 1 ? Double(offset) / Double(target - 1) : 0
+                    items.append(WalkEvent(
+                        kind: .poop,
+                        timestamp: anchor.addingTimeInterval(span * fraction),
+                        consistency: consistency
+                    ))
+                }
+            }
+            return items
+        }
+
+        let poops = adjustPoop(consistency: .hard, target: poopHardCount)
+            + adjustPoop(consistency: .soft, target: poopSoftCount)
+            + adjustPoop(consistency: .watery, target: poopWateryCount)
+            + adjustPoop(consistency: nil, target: poopUnmarkedCount)
+        return (adjustPee(target: peeCount) + poops)
             .sorted { $0.timestamp < $1.timestamp }
     }
 

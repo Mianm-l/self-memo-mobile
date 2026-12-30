@@ -77,33 +77,54 @@ enum WalkEventKind: String, Codable {
     }
 }
 
-/// 遛狗途中的一次标记（如厕）：时间 + 可选坐标
+/// 遛狗途中的排便性状
+enum WalkPoopConsistency: String, Codable, CaseIterable, Identifiable {
+    case hard    // 硬（成形偏干）
+    case soft    // 软
+    case watery  // 稀
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hard: return "硬"
+        case .soft: return "软"
+        case .watery: return "稀"
+        }
+    }
+}
+
+/// 遛狗途中的一次标记（如厕）：时间 + 可选坐标 + 可选排便性状
 struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
     var id: UUID
     var kind: WalkEventKind
     var timestamp: Date
     var latitude: Double?
     var longitude: Double?
+    /// 仅对 `.poop` 有意义；旧记录/旧备份缺失或未标性状时为 nil
+    var consistency: WalkPoopConsistency?
 
     init(
         id: UUID = UUID(),
         kind: WalkEventKind,
         timestamp: Date,
         latitude: Double? = nil,
-        longitude: Double? = nil
+        longitude: Double? = nil,
+        consistency: WalkPoopConsistency? = nil
     ) {
         self.id = id
         self.kind = kind
         self.timestamp = timestamp
         self.latitude = latitude
         self.longitude = longitude
+        self.consistency = kind == .poop ? consistency : nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, timestamp, latitude, longitude
+        case id, kind, timestamp, latitude, longitude, consistency
     }
 
-    /// 有损解码：缺字段或类型不对按默认值处理，未知类型退回「尿」
+    /// 有损解码：缺字段或类型不对按默认值处理，未知类型退回「尿」，未知性状当未标
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
@@ -113,6 +134,8 @@ struct WalkEvent: Identifiable, Codable, Equatable, Hashable {
         let lon = (try? container.decodeIfPresent(Double.self, forKey: .longitude)) ?? nil
         latitude = lat.flatMap { $0.isFinite ? $0 : nil }
         longitude = lon.flatMap { $0.isFinite ? $0 : nil }
+        let rawConsistency = (try? container.decodeIfPresent(String.self, forKey: .consistency)) ?? nil
+        consistency = kind == .poop ? rawConsistency.flatMap(WalkPoopConsistency.init(rawValue:)) : nil
     }
 }
 
@@ -371,6 +394,16 @@ struct WalkSession: Identifiable, Codable, Equatable, Hashable {
     /// 如厕次数：便
     var poopCount: Int {
         events.filter { $0.kind == .poop }.count
+    }
+
+    /// 指定性状的排便次数
+    func poopCount(of consistency: WalkPoopConsistency) -> Int {
+        events.filter { $0.kind == .poop && $0.consistency == consistency }.count
+    }
+
+    /// 未标记性状的排便次数（兼容历史记录）
+    var poopUnmarkedCount: Int {
+        events.filter { $0.kind == .poop && $0.consistency == nil }.count
     }
 }
 
