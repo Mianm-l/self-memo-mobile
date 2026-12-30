@@ -1452,7 +1452,11 @@ struct PDFKitRepresentableView: UIViewRepresentable {
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.displaysPageBreaks = true
-        pdfView.backgroundColor = UIColor.systemGroupedBackground
+        pdfView.backgroundColor = UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor(red: 15 / 255, green: 20 / 255, blue: 28 / 255, alpha: 1)
+                : UIColor(red: 242 / 255, green: 245 / 255, blue: 249 / 255, alpha: 1)
+        }
         loadDocument(from: url, into: pdfView)
         context.coordinator.lastURL = url
         return pdfView

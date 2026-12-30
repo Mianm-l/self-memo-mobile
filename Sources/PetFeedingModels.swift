@@ -214,15 +214,20 @@ enum MealSlot: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .breakfast: return "#F59E0B"
-        case .lunch: return "#10B981"
-        case .dinner: return "#2563EB"
-        case .snack: return "#8B5CF6"
+        case .breakfast: return "#B88230"
+        case .lunch: return "#258A74"
+        case .dinner: return "#2563A6"
+        case .snack: return "#248299"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .breakfast: return AppTheme.warning
+        case .lunch: return AppTheme.success
+        case .dinner: return AppTheme.brand
+        case .snack: return AppTheme.terracotta
+        }
     }
 
     static var mainMeals: [MealSlot] {
@@ -294,16 +299,22 @@ enum FoodCategory: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .dry: return "#2563EB"
-        case .wet: return "#10B981"
-        case .freeze: return "#8B5CF6"
-        case .single: return "#F59E0B"
-        case .treat: return "#EC4899"
+        case .dry: return "#2563A6"
+        case .wet: return "#258A74"
+        case .freeze: return "#248299"
+        case .single: return "#B88230"
+        case .treat: return "#3B6D8C"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .dry: return AppTheme.brand
+        case .wet: return AppTheme.success
+        case .freeze: return AppTheme.terracotta
+        case .single: return AppTheme.warning
+        case .treat: return AppTheme.medical
+        }
     }
 }
 
@@ -411,7 +422,7 @@ struct FoodItem: Identifiable, Codable, Equatable {
         ashPct: Double = 8.0,
         moisturePct: Double = 10.0,
         manualKcalPer100g: Double = 380.0,
-        directKcalPer100g: Double = 133.0,
+        directKcalPer100g: Double = 118.0,
         directCarbPct: Double = 0.0,
         servingLabel: String = "",
         servingGrams: Double = 0.0,
@@ -539,7 +550,7 @@ struct FoodItem: Identifiable, Codable, Equatable {
     }
 }
 
-/// 常见水煮/蒸制单一原料快捷模板
+/// 常见生重单一原料快捷模板
 struct SingleIngredientTemplate: Identifiable {
     let id: String
     let name: String
@@ -554,80 +565,80 @@ struct SingleIngredientTemplate: Identifiable {
 
     static let presets: [SingleIngredientTemplate] = [
         SingleIngredientTemplate(
-            id: "boiled-chicken",
-            name: "水煮鸡胸肉",
+            id: "raw-chicken",
+            name: "生鸡胸肉",
             suitableFor: .both,
-            kcalPer100g: 133,
+            kcalPer100g: 118,
             proteinPct: 24.6,
-            fatPct: 3.1,
+            fatPct: 1.9,
             carbPct: 0,
             servingLabel: "1小份",
             servingGrams: 40,
-            note: "熟重·去水称重"
+            note: "生重·去皮称重"
         ),
         SingleIngredientTemplate(
-            id: "boiled-basa",
-            name: "水煮巴沙鱼",
+            id: "raw-basa",
+            name: "生巴沙鱼",
             suitableFor: .both,
-            kcalPer100g: 91,
-            proteinPct: 18.5,
-            fatPct: 1.5,
+            kcalPer100g: 82,
+            proteinPct: 15.0,
+            fatPct: 2.0,
             carbPct: 0,
             servingLabel: "1块",
             servingGrams: 50,
-            note: "无刺低脂白肉鱼"
+            note: "生重·无刺低脂白肉鱼"
         ),
         SingleIngredientTemplate(
-            id: "boiled-salmon",
-            name: "水煮三文鱼",
+            id: "raw-salmon",
+            name: "生三文鱼",
             suitableFor: .both,
-            kcalPer100g: 206,
-            proteinPct: 22.1,
-            fatPct: 12.4,
+            kcalPer100g: 208,
+            proteinPct: 20.4,
+            fatPct: 13.4,
             carbPct: 0,
             servingLabel: "1块",
             servingGrams: 30,
-            note: "富含Omega-3"
+            note: "生重·富含Omega-3"
         ),
         SingleIngredientTemplate(
-            id: "boiled-duck",
-            name: "水煮鸭胸肉",
+            id: "raw-duck",
+            name: "生鸭胸肉",
             suitableFor: .both,
-            kcalPer100g: 155,
-            proteinPct: 22.0,
-            fatPct: 6.5,
+            kcalPer100g: 123,
+            proteinPct: 19.6,
+            fatPct: 4.3,
             carbPct: 0,
             servingLabel: "1小份",
             servingGrams: 40,
-            note: "低敏肉类·熟重"
+            note: "生重·去皮低敏肉类"
         ),
         SingleIngredientTemplate(
-            id: "boiled-beef",
-            name: "水煮瘦牛肉",
+            id: "raw-beef",
+            name: "生瘦牛肉",
             suitableFor: .both,
-            kcalPer100g: 150,
-            proteinPct: 26.0,
-            fatPct: 4.5,
+            kcalPer100g: 125,
+            proteinPct: 21.0,
+            fatPct: 4.2,
             carbPct: 0,
             servingLabel: "1小份",
             servingGrams: 50,
-            note: "去筋膜瘦肉·熟重"
+            note: "生重·去筋膜瘦肉"
         ),
         SingleIngredientTemplate(
-            id: "steamed-yolk",
-            name: "熟蛋黄",
+            id: "raw-yolk",
+            name: "生蛋黄",
             suitableFor: .both,
-            kcalPer100g: 328,
-            proteinPct: 15.2,
-            fatPct: 28.2,
-            carbPct: 3.4,
+            kcalPer100g: 322,
+            proteinPct: 15.9,
+            fatPct: 26.5,
+            carbPct: 3.6,
             servingLabel: "1颗",
-            servingGrams: 18,
-            note: "1颗约18g"
+            servingGrams: 17,
+            note: "生重·1颗约17g"
         ),
         SingleIngredientTemplate(
-            id: "steamed-sweet-potato",
-            name: "蒸地瓜",
+            id: "raw-sweet-potato",
+            name: "生地瓜",
             suitableFor: .both,
             kcalPer100g: 86,
             proteinPct: 1.6,
@@ -635,11 +646,11 @@ struct SingleIngredientTemplate: Identifiable {
             carbPct: 20.1,
             servingLabel: "1小块",
             servingGrams: 30,
-            note: "熟制薯类碳水"
+            note: "生重·去皮薯类碳水"
         ),
         SingleIngredientTemplate(
-            id: "steamed-pumpkin",
-            name: "蒸南瓜",
+            id: "raw-pumpkin",
+            name: "生南瓜",
             suitableFor: .both,
             kcalPer100g: 26,
             proteinPct: 1.0,
@@ -647,11 +658,11 @@ struct SingleIngredientTemplate: Identifiable {
             carbPct: 6.5,
             servingLabel: "1勺",
             servingGrams: 30,
-            note: "膳食纤维"
+            note: "生重·去籽去皮膳食纤维"
         ),
         SingleIngredientTemplate(
-            id: "boiled-broccoli",
-            name: "水煮西兰花",
+            id: "raw-broccoli",
+            name: "生西兰花",
             suitableFor: .dog,
             kcalPer100g: 34,
             proteinPct: 2.8,
@@ -659,7 +670,7 @@ struct SingleIngredientTemplate: Identifiable {
             carbPct: 6.6,
             servingLabel: "1小份",
             servingGrams: 25,
-            note: "蔬菜纤维"
+            note: "生重·蔬菜纤维"
         ),
     ]
 

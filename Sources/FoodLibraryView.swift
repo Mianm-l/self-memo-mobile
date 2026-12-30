@@ -37,7 +37,7 @@ enum FoodEditorTarget: Identifiable {
     }
 }
 
-/// 设定进食项目库：统一管理配方粮（按粗蛋白/粗脂肪比例）与水煮/蒸制单一原料，支持按宠物与分类标签筛选
+/// 设定进食项目库：统一管理配方粮（按粗蛋白/粗脂肪比例）与生重单一原料，支持按宠物与分类标签筛选
 struct FoodLibraryView: View {
     @ObservedObject var store: PetFeedingStore
     @State private var filter: FoodLibraryFilter = .all
@@ -131,15 +131,12 @@ struct FoodLibraryView: View {
                     Label("新建", systemImage: "plus")
                 }
 
-                Menu {
-                    Button {
-                        openRecalcSheet(scope: .all)
-                    } label: {
-                        Label("按最新数据重算历史记录…", systemImage: "arrow.triangle.2.circlepath")
-                    }
+                Button {
+                    openRecalcSheet(scope: .all)
                 } label: {
-                    Label("更多", systemImage: "ellipsis.circle")
+                    Label("按最新数据重算", systemImage: "arrow.triangle.2.circlepath")
                 }
+                .accessibilityLabel("按最新数据重算历史记录")
             }
         }
         .sheet(item: $editorTarget) { target in
@@ -350,7 +347,7 @@ private struct PendingFoodRecalc {
     let plan: FeedingRecalcPlan
 }
 
-/// 新建 / 编辑进食项目弹窗（支持粗蛋白/粗脂肪比例自动换算 & 水煮/蒸制单一原料模板）
+/// 新建 / 编辑进食项目弹窗（支持粗蛋白/粗脂肪比例自动换算 & 生重单一原料模板）
 struct FoodEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: PetFeedingStore
@@ -374,7 +371,7 @@ struct FoodEditorSheet: View {
     @State private var moistureText: String = "10.0"
     @State private var manualKcalText: String = "380"
 
-    @State private var directKcalText: String = "133"
+    @State private var directKcalText: String = "118"
     @State private var directCarbText: String = "0"
 
     @State private var servingLabel: String = ""
@@ -587,7 +584,7 @@ struct FoodEditorSheet: View {
             HStack {
                 Text("项目名称")
                 Spacer()
-                TextField("如：渴望鸡肉猫粮 / 水煮巴沙鱼", text: $name)
+                TextField("如：渴望鸡肉猫粮 / 生巴沙鱼", text: $name)
                     .multilineTextAlignment(.trailing)
                     .focused($isKeyboardActive)
             }
@@ -710,9 +707,9 @@ struct FoodEditorSheet: View {
             percentRow(title: "脂肪 (g/100g，可选)", text: $fatText)
             percentRow(title: "碳水 (g/100g，可选)", text: $directCarbText)
         } header: {
-            Text("水煮/蒸制单一原料模板与热量")
+            Text("生重单一原料模板与热量")
         } footer: {
-            Text("点击上方常见水煮/蒸制原料模板可一键填入每 100g 参考热量与蛋白脂肪，并可按实际食材情况微调。")
+            Text("点击上方常见生重原料模板可一键填入每 100g 生重参考热量与蛋白/脂肪/碳水，并可按实际食材情况微调。")
         }
         .listRowBackground(AppTheme.cardBackground)
     }
@@ -741,7 +738,7 @@ struct FoodEditorSheet: View {
             HStack {
                 Text("备注")
                 Spacer()
-                TextField("如：熟重称量 / 拌温水", text: $note)
+                TextField("如：生重称量 / 拌温水", text: $note)
                     .multilineTextAlignment(.trailing)
                     .focused($isKeyboardActive)
             }
@@ -765,7 +762,7 @@ struct FoodEditorSheet: View {
             }
 
             HStack {
-                Text("热量密度（实喂每100g）")
+                Text(mode == .single ? "热量密度（生重每100g）" : "热量密度（实喂每100g）")
                 Spacer()
                 Text("\(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal / 100g")
                     .appFont(.headline.monospacedDigit())
@@ -783,7 +780,7 @@ struct FoodEditorSheet: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Text("进食 10g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.1)) kcal · 50g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.5)) kcal · 100g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal")
+                Text("生重 10g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.1)) kcal · 50g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g * 0.5)) kcal · 100g = \(PetFeedingStore.formatDecimal(nut.kcalPer100g)) kcal")
                     .appFont(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }

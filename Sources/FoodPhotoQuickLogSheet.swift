@@ -668,7 +668,7 @@ struct FoodPhotoQuickLogSheet: View {
             .appFont(.subheadline.weight(.semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+            .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
             .focused($isKeyboardActive)
 
             if !item.reason.isEmpty {
@@ -720,7 +720,7 @@ struct FoodPhotoQuickLogSheet: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -844,7 +844,7 @@ struct FoodPhotoQuickLogSheet: View {
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 5)
                                         .background(
-                                            item.name == cand.name ? Self.mintGreen.opacity(0.16) : Color(uiColor: .tertiarySystemGroupedBackground),
+                                            item.name == cand.name ? Self.mintGreen.opacity(0.16) : AppTheme.innerFill,
                                             in: Capsule()
                                         )
                                         .overlay(
@@ -874,7 +874,7 @@ struct FoodPhotoQuickLogSheet: View {
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                 .focused($isKeyboardActive)
         }
         .frame(maxWidth: .infinity)

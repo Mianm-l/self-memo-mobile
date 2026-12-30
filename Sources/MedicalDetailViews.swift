@@ -183,7 +183,7 @@ struct MedicalReportDetailView: View {
             HStack {
                 Label("检查印象 / 诊断结论", systemImage: "exclamationmark.bubble.fill")
                     .appFont(.subheadline.weight(.bold))
-                    .foregroundStyle(Color(hex: "#D97706"))
+                    .foregroundStyle(AppTheme.warning)
                 Spacer()
                 if let tagSavedFeedback {
                     Text(tagSavedFeedback)
@@ -196,7 +196,7 @@ struct MedicalReportDetailView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Text("\(idx + 1).")
                         .appFont(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(Color(hex: "#D97706"))
+                        .foregroundStyle(AppTheme.warning)
                         .padding(.top, 2)
                     Text(impression)
                         .appFont(.subheadline)
@@ -2331,10 +2331,10 @@ struct PetHealthTagsEditorSheet: View {
                             if let spec = parsed.specimenLabel {
                                 Text(spec)
                                     .appFont(.caption2.weight(.semibold))
-                                    .foregroundStyle(Color(hex: "#0EA5E9"))
+                                    .foregroundStyle(AppTheme.terracotta)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                    .background(AppTheme.soft(AppTheme.terracotta, opacity: 0.12), in: Capsule())
                             } else if info.title != info.shortCode {
                                 Text(info.shortCode)
                                     .appFont(.caption.monospaced())

@@ -21,14 +21,18 @@ enum WeightCondition: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .fasted: return "#2563EB"
-        case .postMeal: return "#F59E0B"
-        case .unknown: return "#64748B"
+        case .fasted: return "#2563A6"
+        case .postMeal: return "#B88230"
+        case .unknown: return "#6B7B90"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .fasted: return AppTheme.brand
+        case .postMeal: return AppTheme.warning
+        case .unknown: return AppTheme.deviceBadge
+        }
     }
 }
 
@@ -64,16 +68,22 @@ enum WeightReadingVerdict: String, Codable, Equatable, CaseIterable, Identifiabl
 
     var colorHex: String {
         switch self {
-        case .baseline: return "#64748B"
-        case .normal: return "#10B981"
-        case .postMealSpike: return "#F59E0B"
-        case .fastedLow: return "#0EA5E9"
-        case .pendingHigh, .pendingLow: return "#F97316"
+        case .baseline: return "#6B7B90"
+        case .normal: return "#258A74"
+        case .postMealSpike: return "#B88230"
+        case .fastedLow: return "#248299"
+        case .pendingHigh, .pendingLow: return "#C94D59"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .baseline: return AppTheme.deviceBadge
+        case .normal: return AppTheme.success
+        case .postMealSpike: return AppTheme.warning
+        case .fastedLow: return AppTheme.terracotta
+        case .pendingHigh, .pendingLow: return AppTheme.danger
+        }
     }
 }
 

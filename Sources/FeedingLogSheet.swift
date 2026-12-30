@@ -410,7 +410,7 @@ struct FeedingLogSheet: View {
                 .appFont(.subheadline.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 .focused($isKeyboardActive)
 
             HStack(spacing: 8) {
@@ -435,7 +435,7 @@ struct FeedingLogSheet: View {
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                 .focused($isKeyboardActive)
         }
         .frame(maxWidth: .infinity)
@@ -597,25 +597,15 @@ struct FeedingLogSheet: View {
 
                 Spacer(minLength: 4)
 
-                Button("拍照") {
+                Button("识食") {
                     isKeyboardActive = false
                     photoQuickLogTarget = FoodPhotoQuickLogTarget(
                         petID: selectedPetID,
                         mealSlot: mealSlot,
-                        autoStart: .camera
+                        autoStart: nil
                     )
                 }
                 .buttonStyle(AppPrimaryPillButtonStyle(tint: AppTheme.success, compact: true))
-
-                Button("选图") {
-                    isKeyboardActive = false
-                    photoQuickLogTarget = FoodPhotoQuickLogTarget(
-                        petID: selectedPetID,
-                        mealSlot: mealSlot,
-                        autoStart: .photoLibrary
-                    )
-                }
-                .buttonStyle(AppSecondaryPillButtonStyle(compact: true))
             }
             .padding(12)
             .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
@@ -1072,25 +1062,9 @@ struct FoodPickerFloatingSheet: View {
                     Button("关闭") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            dismiss()
-                            onCreateNew(.camera, selectedCategory)
-                        } label: {
-                            Label("拍照识别成分表", systemImage: "camera")
-                        }
-                        Button {
-                            dismiss()
-                            onCreateNew(.photoLibrary, selectedCategory)
-                        } label: {
-                            Label("从相册选图识别", systemImage: "photo.on.rectangle")
-                        }
-                        Button {
-                            dismiss()
-                            onCreateNew(nil, selectedCategory)
-                        } label: {
-                            Label("手动新建", systemImage: "square.and.pencil")
-                        }
+                    Button {
+                        dismiss()
+                        onCreateNew(nil, selectedCategory)
                     } label: {
                         Label("新建", systemImage: "plus")
                     }

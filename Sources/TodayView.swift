@@ -304,22 +304,13 @@ struct TodayView: View {
                 AppHeaderToolDivider()
             }
 
-            Menu {
-                Button {
-                    Task { await reload() }
-                } label: {
-                    Label("立即刷新", systemImage: "arrow.clockwise")
-                }
-
-                Button {
-                    openSystemReminders()
-                } label: {
-                    Label("打开系统提醒事项", systemImage: "checklist")
-                }
+            Button {
+                openSystemReminders()
             } label: {
-                AppHeaderIcon(systemName: "ellipsis")
+                AppHeaderIcon(systemName: "checklist")
             }
-            .accessibilityLabel("更多操作")
+            .buttonStyle(.plain)
+            .accessibilityLabel("打开系统提醒事项")
         }
     }
 

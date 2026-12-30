@@ -199,7 +199,7 @@ struct VoiceMemoRecorderSheet: View {
                 )
             }
             .padding(12)
-            .background(AppTheme.innerFill.opacity(0.65), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+            .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("拾音模式")
@@ -302,7 +302,7 @@ struct VoiceMemoRecorderSheet: View {
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(AppTheme.innerFill.opacity(0.65), in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
+                        .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: AppTheme.innerRadius, style: .continuous))
                     }
                 }
             }
