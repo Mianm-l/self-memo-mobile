@@ -107,6 +107,7 @@ struct WalkStatsView: View {
                     dayRecordsCard
                 } else {
                     summaryCard(current: currentDays, previous: previousDays)
+                    poopStatsCard
                     distanceBarsCard
                     routeOverlayCard
                 }
@@ -280,6 +281,220 @@ struct WalkStatsView: View {
         }
     }
 
+    /// 一个周期里的排便日统计（包含今天，确保刚记录的排便立刻可见）
+    private var poopDailyStats: [WalkDailyStat] {
+        guard let pet = store.activePet else { return [] }
+        let span = period == .week ? 7 : 30
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: clockNow)
+        let sessionsByDay = Dictionary(grouping: store.walkSessions(for: pet.id), by: \.dayKey)
+        var result: [WalkDailyStat] = []
+        for offset in stride(from: span - 1, through: 0, by: -1) {
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+            let key = PetFeedingStore.dayKey(for: day)
+            result.append(WalkActivityAnalyzer.dailyStat(
+                dayKey: key,
+                sessions: sessionsByDay[key] ?? [],
+                hasMark: false,
+                now: clockNow,
+                profile: intensityProfile
+            ))
+        }
+        return result
+    }
+
+    /// 排便汇总行：总次数 + 硬/软/稀/未标 分布
+    private func poopBreakdownSummary(total: Int, hard: Int, soft: Int, watery: Int, unmarked: Int) -> some View {
+        HStack(spacing: 6) {
+            Text("💩")
+                .appFont(.caption)
+            Text("排便 \(total) 次")
+                .appFont(.caption.weight(.semibold).monospacedDigit())
+            if total > 0 {
+                poopCountChip("硬 \(hard)", color: Self.mintGreen, active: hard > 0)
+                poopCountChip("软 \(soft)", color: Self.amberOrange, active: soft > 0)
+                poopCountChip("稀 \(watery)", color: Self.coralRed, active: watery > 0)
+                if unmarked > 0 {
+                    poopCountChip("未标 \(unmarked)", color: AppTheme.neutralData, active: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func poopCountChip(_ text: String, color: Color, active: Bool) -> some View {
+        Text(text)
+            .appFont(.caption2.weight(.semibold).monospacedDigit())
+            .foregroundStyle(active ? color : .secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(active ? AppTheme.soft(color, opacity: 0.14) : AppTheme.innerFill, in: Capsule())
+    }
+
+    /// 排便统计卡：堆叠柱状图 + 每日明细（硬/软/稀）
+    private var poopStatsCard: some View {
+        let days = poopDailyStats
+        let total = days.reduce(0) { $0 + $1.poopCount }
+        let hard = days.reduce(0) { $0 + $1.poopHardCount }
+        let soft = days.reduce(0) { $0 + $1.poopSoftCount }
+        let watery = days.reduce(0) { $0 + $1.poopWateryCount }
+        let unmarked = days.reduce(0) { $0 + $1.poopUnmarkedCount }
+        let maxCount = max(days.map(\.poopCount).max() ?? 0, 1)
+        let maxBarHeight: CGFloat = 84
+        let detailDays = (period == .week ? days : days.filter { $0.poopCount > 0 }).reversed()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("每日排便")
+                    .appFont(.subheadline.weight(.bold))
+                Spacer()
+                Text(period == .week ? "近 7 天（含今天）" : "近 30 天（含今天）")
+                    .appFont(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            poopBreakdownSummary(total: total, hard: hard, soft: soft, watery: watery, unmarked: unmarked)
+
+            if total == 0 {
+                Text("这段时期还没有排便记录。遛狗时点「便」或在补录/编辑里勾选硬、软、稀即可统计。")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                // 堆叠柱状图
+                HStack(alignment: .bottom, spacing: period == .week ? 8 : 3) {
+                    ForEach(days, id: \.dayKey) { day in
+                        poopStackedBar(day, maxHeight: maxBarHeight, maxCount: maxCount, compact: period == .month)
+                    }
+                }
+                .frame(height: maxBarHeight + 34)
+
+                // 图例
+                HStack(spacing: 12) {
+                    poopLegendItem("硬", color: Self.mintGreen)
+                    poopLegendItem("软", color: Self.amberOrange)
+                    poopLegendItem("稀", color: Self.coralRed)
+                    if unmarked > 0 {
+                        poopLegendItem("未标", color: AppTheme.neutralData)
+                    }
+                    Spacer()
+                }
+
+                Divider()
+
+                // 每日明细
+                VStack(spacing: 6) {
+                    ForEach(Array(detailDays), id: \.dayKey) { day in
+                        HStack(spacing: 8) {
+                            Text(poopDayLabel(day.dayKey))
+                                .appFont(.caption.weight(.medium).monospacedDigit())
+                                .frame(width: 56, alignment: .leading)
+                            Text("\(day.poopCount) 次")
+                                .appFont(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(day.poopCount > 0 ? Color.primary : Color.secondary)
+                                .frame(width: 36, alignment: .trailing)
+                            if day.poopCount > 0 {
+                                HStack(spacing: 4) {
+                                    poopCountChip("硬 \(day.poopHardCount)", color: Self.mintGreen, active: day.poopHardCount > 0)
+                                    poopCountChip("软 \(day.poopSoftCount)", color: Self.amberOrange, active: day.poopSoftCount > 0)
+                                    poopCountChip("稀 \(day.poopWateryCount)", color: Self.coralRed, active: day.poopWateryCount > 0)
+                                    if day.poopUnmarkedCount > 0 {
+                                        poopCountChip("未标 \(day.poopUnmarkedCount)", color: AppTheme.neutralData, active: true)
+                                    }
+                                }
+                            } else {
+                                Text("无记录")
+                                    .appFont(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+            }
+        }
+        .appCard()
+    }
+
+    private func poopStackedBar(_ day: WalkDailyStat, maxHeight: CGFloat, maxCount: Int, compact: Bool) -> some View {
+        let totalHeight = day.poopCount > 0 ? max(8, maxHeight * CGFloat(day.poopCount) / CGFloat(maxCount)) : 0
+        func segmentHeight(_ count: Int) -> CGFloat {
+            guard day.poopCount > 0, count > 0 else { return 0 }
+            return max(2, totalHeight * CGFloat(count) / CGFloat(day.poopCount))
+        }
+        return VStack(spacing: 3) {
+            Spacer(minLength: 0)
+            if day.poopCount > 0 {
+                if !compact {
+                    Text("\(day.poopCount)")
+                        .appFont(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                VStack(spacing: 0) {
+                    if day.poopUnmarkedCount > 0 {
+                        Rectangle()
+                            .fill(AppTheme.neutralData)
+                            .frame(height: segmentHeight(day.poopUnmarkedCount))
+                    }
+                    if day.poopWateryCount > 0 {
+                        Rectangle()
+                            .fill(Self.coralRed)
+                            .frame(height: segmentHeight(day.poopWateryCount))
+                    }
+                    if day.poopSoftCount > 0 {
+                        Rectangle()
+                            .fill(Self.amberOrange)
+                            .frame(height: segmentHeight(day.poopSoftCount))
+                    }
+                    if day.poopHardCount > 0 {
+                        Rectangle()
+                            .fill(Self.mintGreen)
+                            .frame(height: segmentHeight(day.poopHardCount))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: compact ? 2 : 4, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(AppTheme.innerFill)
+                    .frame(height: 3)
+            }
+            if !compact {
+                Text(poopShortAxisLabel(day.dayKey))
+                    .appFont(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func poopLegendItem(_ title: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(title)
+                .appFont(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func poopShortAxisLabel(_ dayKey: String) -> String {
+        guard let date = PetFeedingStore.date(fromDayKey: dayKey) else { return "" }
+        if Calendar.current.isDateInToday(date) { return "今天" }
+        return PetFeedingStore.shortDayLabel(for: date)
+    }
+
+    private func poopDayLabel(_ dayKey: String) -> String {
+        guard let date = PetFeedingStore.date(fromDayKey: dayKey) else { return dayKey }
+        if Calendar.current.isDateInToday(date) { return "今天" }
+        if Calendar.current.isDateInYesterday(date) { return "昨天" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M/d E"
+        formatter.locale = Locale(identifier: "zh_CN")
+        return formatter.string(from: date)
+    }
+
     /// 今天的汇总卡
     private var daySummaryCard: some View {
         let today = currentDays.last
@@ -292,6 +507,11 @@ struct WalkStatsView: View {
         let peak = sessions.compactMap { session -> Double? in
             session.speedHistogram.isEmpty ? nil : peakSpeedMps(session.speedHistogram)
         }.max() ?? 0
+        let poopTotal = sessions.reduce(0) { $0 + $1.poopCount }
+        let poopHard = sessions.reduce(0) { $0 + $1.poopCount(of: .hard) }
+        let poopSoft = sessions.reduce(0) { $0 + $1.poopCount(of: .soft) }
+        let poopWatery = sessions.reduce(0) { $0 + $1.poopCount(of: .watery) }
+        let poopUnmarked = sessions.reduce(0) { $0 + $1.poopUnmarkedCount }
         return VStack(alignment: .leading, spacing: 12) {
             Text("今天").appFont(.subheadline.weight(.bold))
             Text(sessions.isEmpty ? "还没有记录" : "合计 \(WalkActivityAnalyzer.distanceText(distance)) · \(sessions.count) 次 · \(WalkFormat.duration(duration))")
@@ -303,6 +523,10 @@ struct WalkStatsView: View {
                 gridTile("平均移动速度", trackedDuration > 0 ? String(format: "%.2f m/s", distance / trackedDuration) : "—")
                 gridTile("中高强度", WalkFormat.duration(intensity))
                 gridTile("峰值速度", peak > 0 ? String(format: "%.2f m/s", peak) : "—")
+            }
+            if poopTotal > 0 || !sessions.isEmpty {
+                Divider()
+                poopBreakdownSummary(total: poopTotal, hard: poopHard, soft: poopSoft, watery: poopWatery, unmarked: poopUnmarked)
             }
             // 粗估消耗带主语和区间（§7.1 v3.4），当日距离求和后套同一套系数
             let dayDistance = sessions.reduce(0) { $0 + $1.effectiveDistanceM }

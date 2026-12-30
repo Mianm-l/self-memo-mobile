@@ -617,25 +617,58 @@ struct WalkHomeView: View {
         .appCard(heroWash: Self.coralRed, leftStripe: Self.coralRed)
     }
 
-    /// 进行中快捷标记：尿 / 便 / 拍照
+    /// 进行中快捷标记：尿 / 便 / 拍照；记过便后可在下方一键标性状
     private var liveMarkerRow: some View {
-        HStack(spacing: 8) {
-            liveMarkButton(.pee)
-            liveMarkButton(.poop)
-            PhotosPicker(selection: $livePhotoItem, matching: .images) {
-                HStack(spacing: 4) {
-                    Image(systemName: "camera")
-                        .appFont(.caption.weight(.semibold))
-                    Text(tracking.livePhotoIDs.isEmpty ? "拍照" : "拍照 \(tracking.livePhotoIDs.count)")
-                        .appFont(.caption.weight(.semibold))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                liveMarkButton(.pee)
+                liveMarkButton(.poop)
+                PhotosPicker(selection: $livePhotoItem, matching: .images) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "camera")
+                            .appFont(.caption.weight(.semibold))
+                        Text(tracking.livePhotoIDs.isEmpty ? "拍照" : "拍照 \(tracking.livePhotoIDs.count)")
+                            .appFont(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(Self.cobaltBlue)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.12), in: Capsule())
+                    .contentShape(Capsule())
                 }
-                .foregroundStyle(Self.cobaltBlue)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.12), in: Capsule())
-                .contentShape(Capsule())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            if let lastPoop = tracking.liveEvents.last(where: { $0.kind == .poop }) {
+                HStack(spacing: 6) {
+                    Text("上次便便")
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                    ForEach(WalkPoopConsistency.allCases) { item in
+                        let selected = lastPoop.consistency == item
+                        let color = Self.poopColor(item)
+                        Button {
+                            tracking.updateLastPoopConsistency(selected ? nil : item)
+                        } label: {
+                            Text(item.label)
+                                .appFont(.caption2.weight(.semibold))
+                                .foregroundStyle(selected ? Color.white : color)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(selected ? color : AppTheme.soft(color, opacity: 0.14), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private static func poopColor(_ consistency: WalkPoopConsistency) -> Color {
+        switch consistency {
+        case .hard: return AppTheme.success
+        case .soft: return AppTheme.warning
+        case .watery: return AppTheme.danger
         }
     }
 

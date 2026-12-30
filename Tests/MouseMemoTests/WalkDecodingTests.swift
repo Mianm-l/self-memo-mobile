@@ -313,4 +313,31 @@ final class WalkDecodingTests: XCTestCase {
         session.manualDistanceM = 1200
         XCTAssertEqual(session.effectiveDistanceM, 1200, accuracy: 0.001)
     }
+
+    /// 排便性状字段：旧记录缺字段当未标，未知字符串当未标，尿事件强制为 nil，回环编码不丢
+    func testPoopConsistencyDecoding() throws {
+        let json = """
+        [
+          {"kind": "poop", "timestamp": "2026-12-30T08:00:00Z", "consistency": "hard"},
+          {"kind": "poop", "timestamp": "2026-12-30T08:05:00Z", "consistency": "soft"},
+          {"kind": "poop", "timestamp": "2026-12-30T08:10:00Z", "consistency": "watery"},
+          {"kind": "poop", "timestamp": "2026-12-30T08:15:00Z"},
+          {"kind": "poop", "timestamp": "2026-12-30T08:20:00Z", "consistency": "unknown"},
+          {"kind": "pee",  "timestamp": "2026-12-30T08:25:00Z", "consistency": "soft"}
+        ]
+        """
+        let events = try isoDecoder.decode([WalkEvent].self, from: Data(json.utf8))
+        XCTAssertEqual(events.count, 6)
+        XCTAssertEqual(events[0].consistency, .hard)
+        XCTAssertEqual(events[1].consistency, .soft)
+        XCTAssertEqual(events[2].consistency, .watery)
+        XCTAssertNil(events[3].consistency)
+        XCTAssertNil(events[4].consistency)
+        XCTAssertNil(events[5].consistency)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let roundTripped = try isoDecoder.decode([WalkEvent].self, from: encoder.encode(events))
+        XCTAssertEqual(roundTripped.map(\.consistency), events.map(\.consistency))
+    }
 }

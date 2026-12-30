@@ -185,15 +185,23 @@ final class WalkTrackingManager: NSObject, ObservableObject, CLLocationManagerDe
     // MARK: 进行中标记与拍照
 
     /// 进行中标记一次如厕
-    func markEvent(_ kind: WalkEventKind) {
+    func markEvent(_ kind: WalkEventKind, consistency: WalkPoopConsistency? = nil) {
         guard isActive else { return }
         let event = WalkEvent(
             kind: kind,
             timestamp: Date(),
             latitude: lastCoordinate?.latitude,
-            longitude: lastCoordinate?.longitude
+            longitude: lastCoordinate?.longitude,
+            consistency: kind == .poop ? consistency : nil
         )
         liveEvents.append(event)
+        checkpointNow()
+    }
+
+    /// 修改进行中最近一次排便的性状；传 nil 可取消标记
+    func updateLastPoopConsistency(_ consistency: WalkPoopConsistency?) {
+        guard isActive, let index = liveEvents.lastIndex(where: { $0.kind == .poop }) else { return }
+        liveEvents[index].consistency = consistency
         checkpointNow()
     }
 

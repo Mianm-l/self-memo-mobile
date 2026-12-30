@@ -163,6 +163,21 @@ struct WalkSessionDetailView: View {
                                 .appFont(.caption)
                             Text(event.kind.label)
                                 .appFont(.caption.weight(.semibold))
+                            if let consistency = event.consistency {
+                                let color: Color = {
+                                    switch consistency {
+                                    case .hard: return AppTheme.success
+                                    case .soft: return AppTheme.warning
+                                    case .watery: return AppTheme.danger
+                                    }
+                                }()
+                                Text(consistency.label)
+                                    .appFont(.caption2.weight(.semibold))
+                                    .foregroundStyle(color)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(AppTheme.soft(color, opacity: 0.14), in: Capsule())
+                            }
                             Text(WalkFormat.time(event.timestamp))
                                 .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
