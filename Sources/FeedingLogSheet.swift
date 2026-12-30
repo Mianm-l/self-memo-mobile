@@ -410,7 +410,7 @@ struct FeedingLogSheet: View {
                 .appFont(.subheadline.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 .focused($isKeyboardActive)
 
             HStack(spacing: 8) {
@@ -435,7 +435,7 @@ struct FeedingLogSheet: View {
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 8))
                 .focused($isKeyboardActive)
         }
         .frame(maxWidth: .infinity)

@@ -33,16 +33,22 @@ enum MedicalEventType: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .visit: return "#2563EB"
-        case .checkup: return "#0EA5E9"
-        case .medication: return "#8B5CF6"
-        case .vaccineDeworm: return "#10B981"
-        case .symptom: return "#F59E0B"
+        case .visit: return "#2563A6"
+        case .checkup: return "#248299"
+        case .medication: return "#3B6D8C"
+        case .vaccineDeworm: return "#258A74"
+        case .symptom: return "#B88230"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .visit: return AppTheme.brand
+        case .checkup: return AppTheme.terracotta
+        case .medication: return AppTheme.medical
+        case .vaccineDeworm: return AppTheme.success
+        case .symptom: return AppTheme.warning
+        }
     }
 }
 
@@ -96,18 +102,26 @@ enum MedicalReportCategory: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .bloodMorphology: return "#EF4444"
-        case .immunoassay: return "#F59E0B"
-        case .biochemistry: return "#8B5CF6"
-        case .ultrasound: return "#2563EB"
-        case .radiology: return "#0EA5E9"
-        case .urinalysis: return "#10B981"
-        case .other: return "#64748B"
+        case .bloodMorphology: return "#C94D59"
+        case .immunoassay: return "#B88230"
+        case .biochemistry: return "#3B6D8C"
+        case .ultrasound: return "#2563A6"
+        case .radiology: return "#237E8A"
+        case .urinalysis: return "#258A74"
+        case .other: return "#6B7B90"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .bloodMorphology: return AppTheme.danger
+        case .immunoassay: return AppTheme.warning
+        case .biochemistry: return AppTheme.medical
+        case .ultrasound: return AppTheme.brand
+        case .radiology: return AppTheme.walkTeal
+        case .urinalysis: return AppTheme.success
+        case .other: return AppTheme.deviceBadge
+        }
     }
 
     var isImagingCategory: Bool {
@@ -150,17 +164,24 @@ enum IndicatorFlag: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .normal: return "#10B981"
-        case .high: return "#EF4444"
-        case .low: return "#2563EB"
-        case .abnormal: return "#F59E0B"
-        case .needsReview: return "#F97316"
-        case .unknown: return "#64748B"
+        case .normal: return "#258A74"
+        case .high: return "#C94D59"
+        case .low: return "#2563A6"
+        case .abnormal: return "#B88230"
+        case .needsReview: return "#B88230"
+        case .unknown: return "#6B7B90"
         }
     }
 
     var color: Color {
-        Color(hex: colorHex)
+        switch self {
+        case .normal: return AppTheme.success
+        case .high: return AppTheme.danger
+        case .low: return AppTheme.brand
+        case .abnormal: return AppTheme.warning
+        case .needsReview: return AppTheme.warning
+        case .unknown: return AppTheme.deviceBadge
+        }
     }
 
     var isAbnormal: Bool {

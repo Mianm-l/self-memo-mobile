@@ -1762,7 +1762,7 @@ final class PetFeedingStore: ObservableObject {
     }
 
     private func seedInitialFoodsIfNeeded() {
-        // 首次使用预置水煮/蒸制单一原料模板，开箱即可选择使用；宠物与喂食记录保持干净等待录入
+        // 首次使用预置生重单一原料模板，开箱即可选择使用；宠物与喂食记录保持干净等待录入
         self.foods = SingleIngredientTemplate.presets.map { $0.toFoodItem() }
         save()
     }

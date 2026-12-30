@@ -1761,10 +1761,10 @@ struct TrackedIndicatorsManagerSheet: View {
                                         if let spec = snapshot.specimenLabel, !spec.isEmpty {
                                             Text(spec)
                                                 .appFont(.caption2.weight(.semibold))
-                                                .foregroundStyle(Color(hex: "#0EA5E9"))
+                                                .foregroundStyle(AppTheme.terracotta)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 1)
-                                                .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                                .background(AppTheme.soft(AppTheme.terracotta, opacity: 0.12), in: Capsule())
                                         }
                                     }
                                     if let val = snapshot.latestValueText {
@@ -1831,10 +1831,10 @@ struct TrackedIndicatorsManagerSheet: View {
                                                 .foregroundStyle(.primary)
                                             Text(option.specimenLabel)
                                                 .appFont(.caption2.weight(.semibold))
-                                                .foregroundStyle(Color(hex: "#0EA5E9"))
+                                                .foregroundStyle(AppTheme.terracotta)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 1)
-                                                .background(Color(hex: "#0EA5E9").opacity(0.12), in: Capsule())
+                                                .background(AppTheme.soft(AppTheme.terracotta, opacity: 0.12), in: Capsule())
                                         }
                                         HStack(spacing: 6) {
                                             if let val = option.latestValueText {

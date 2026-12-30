@@ -198,20 +198,20 @@ enum FeedingSummaryPDFExporter {
     private static let bottomMargin: CGFloat = 48
     private static var contentWidth: CGFloat { pageWidth - marginX * 2 } // 523.2
 
-    // Palette matching PetFeedingView & MedicalSummaryPDFExporter
-    private static let brandBlue = UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1)      // #2563EB
-    private static let deepBlue = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)       // #1D4ED8
-    private static let softBlueFill = UIColor(red: 0.937, green: 0.965, blue: 1.0, alpha: 1)     // #EFF6FF
-    private static let softBlueBorder = UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1) // #BFDBFE
-    private static let badgeBlueFill = UIColor(red: 0.859, green: 0.918, blue: 0.996, alpha: 1)  // #DBEAFE
+    // UI 4.0 清屿宠记冷调色板（与 AppTheme / MedicalSummaryPDFExporter 保持一致）
+    private static let brandBlue = UIColor(red: 0.145, green: 0.388, blue: 0.651, alpha: 1)      // #2563A6
+    private static let deepBlue = UIColor(red: 0.118, green: 0.314, blue: 0.525, alpha: 1)       // #1E5086
+    private static let softBlueFill = UIColor(red: 0.933, green: 0.957, blue: 0.980, alpha: 1)   // #EEF4FA
+    private static let softBlueBorder = UIColor(red: 0.765, green: 0.839, blue: 0.918, alpha: 1) // #C3D6EA
+    private static let badgeBlueFill = UIColor(red: 0.863, green: 0.910, blue: 0.961, alpha: 1)  // #DCE8F5
 
-    private static let mintGreen = UIColor(red: 0.020, green: 0.588, blue: 0.412, alpha: 1)      // #059669
-    private static let softGreenFill = UIColor(red: 0.925, green: 0.992, blue: 0.961, alpha: 1)  // #ECFDF5
+    private static let mintGreen = UIColor(red: 0.145, green: 0.541, blue: 0.455, alpha: 1)      // #258A74
+    private static let softGreenFill = UIColor(red: 0.925, green: 0.965, blue: 0.953, alpha: 1)  // #ECF6F3
 
-    private static let amberAccent = UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1)    // #B45309
-    private static let amberStrip = UIColor(red: 0.851, green: 0.467, blue: 0.024, alpha: 1)     // #D97706
-    private static let softAmberFill = UIColor(red: 1.0, green: 0.984, blue: 0.922, alpha: 1)    // #FFFBEB
-    private static let softAmberBorder = UIColor(red: 0.992, green: 0.902, blue: 0.541, alpha: 1)// #FDE68A
+    private static let amberAccent = UIColor(red: 0.561, green: 0.384, blue: 0.118, alpha: 1)    // #8F621E
+    private static let amberStrip = UIColor(red: 0.722, green: 0.510, blue: 0.188, alpha: 1)     // #B88230
+    private static let softAmberFill = UIColor(red: 0.984, green: 0.965, blue: 0.925, alpha: 1)  // #FBF6EC
+    private static let softAmberBorder = UIColor(red: 0.922, green: 0.843, blue: 0.698, alpha: 1)// #EBD7B2
 
     private static let purpleAccent = UIColor(red: 0.231, green: 0.427, blue: 0.549, alpha: 1)   // #3B6D8C 深海钢蓝（统一冷色系）
 
@@ -1893,10 +1893,10 @@ enum FeedingSummaryPDFExporter {
 private extension MealSlot {
     var uiColor: UIColor {
         switch self {
-        case .breakfast: return UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) // #F59E0B
-        case .lunch: return UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: 1)     // #10B981
-        case .dinner: return UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1)    // #2563EB
-        case .snack: return UIColor(red: 0.545, green: 0.361, blue: 0.965, alpha: 1)     // #8B5CF6
+        case .breakfast: return UIColor(red: 0.722, green: 0.510, blue: 0.188, alpha: 1) // #B88230
+        case .lunch: return UIColor(red: 0.145, green: 0.541, blue: 0.455, alpha: 1)     // #258A74
+        case .dinner: return UIColor(red: 0.145, green: 0.388, blue: 0.651, alpha: 1)    // #2563A6
+        case .snack: return UIColor(red: 0.141, green: 0.510, blue: 0.600, alpha: 1)     // #248299
         }
     }
 }

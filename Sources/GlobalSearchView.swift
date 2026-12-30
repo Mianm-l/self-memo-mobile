@@ -329,7 +329,7 @@ struct GlobalSearchView: View {
         case .weight: return AppTheme.success
         case .walk: return AppTheme.walkTeal
         case .medical: return AppTheme.medical
-        case .voice: return Color(hex: "#DB2777")
+        case .voice: return AppTheme.medical
         }
     }
 

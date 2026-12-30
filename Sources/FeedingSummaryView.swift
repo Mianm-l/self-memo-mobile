@@ -1329,7 +1329,7 @@ struct FeedingSummaryView: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
         }
@@ -1415,7 +1415,7 @@ struct FeedingSummaryView: View {
                         }
                     }
                     .padding(10)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .background(AppTheme.innerFill, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
         }
