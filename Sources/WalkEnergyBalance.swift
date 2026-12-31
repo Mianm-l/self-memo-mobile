@@ -75,6 +75,10 @@ struct WalkEnergyDay: Identifiable, Equatable {
     /// 当天结束时的有效体重
     var weightKg: Double
     var rerKcal: Double
+    /// 日常活动消耗（含室内低活动与基线遛狗）= RER × (有效维持系数 − 1)
+    var activityKcal: Double = 0
+    /// 遛狗较基线偏离消耗 = c × W × (D − D̄)
+    var walkDeltaKcal: Double = 0
     /// 支出 = RER × (f + k) + c × W × (D − D̄)
     var spendKcal: Double
     /// 结余 = 摄入 − 支出；摄入未知时为 nil
@@ -99,10 +103,14 @@ struct WalkEnergyAnalysis: Equatable {
     var actualWeightChangeKg: Double?
     /// 两个变化方向是否一致；有任一侧算不出来时为 nil，不一致时也是 false（明确写出来，不调和）
     var directionsAgree: Bool?
-    /// 维持摄入估计：RER_当前 × (f + k)
+    /// 维持摄入估计：RER_当前 × 有效维持系数（未校准时不叠加 k）
     var maintenanceIntakeKcal: Double?
-    /// 维持摄入相对 RER 的倍数（f + k）。界面上要显示出来，避免把默认系数当成实测消耗
+    /// 有效维持系数（已校准为 f + k；未校准时为基准系数 f）
     var maintenanceFactor: Double
+    /// 基准维持系数 f（宠物档案或物种默认，不含校准修正）
+    var baseMaintenanceFactor: Double = 1.0
+    /// 实际应用的校准修正 k（未校准时为 0）
+    var calibrationK: Double = 0
     /// 遛狗系数 c（校准后；数据不足时是先验 1.1）
     var walkCoefficient: Double
     /// c 的后验标准差
@@ -175,8 +183,10 @@ enum WalkEnergyBalanceAnalyzer {
             maintenanceFactor: maintenanceFactor,
             now: now
         )
-        let k = calibration.k
-        let c = calibration.c
+        // 未校准时不把高噪声的 k / c 叠加到展示和支出里，严格使用基准系数与先验
+        let effectiveK = calibration.isCalibrated ? calibration.k : 0.0
+        let effectiveC = calibration.isCalibrated ? calibration.c : WalkEnergyBalance.priorCMean
+        let effectiveFactor = maintenanceFactor + effectiveK
 
         var days: [WalkEnergyDay] = []
         var currentRER: Double = 0
@@ -196,7 +206,9 @@ enum WalkEnergyBalanceAnalyzer {
             // 遛狗不是每天都发生：没有记录的日子按 0 km 计入，不整日作废。
             // 整日作废会让校准样本少掉一大半（一周只遛 5 天 → 校准永远凑不够 14 天）
             let walkKmForEnergy = (distanceByDay[key] ?? 0) / 1000
-            let spend = rer * (maintenanceFactor + k) + c * weight * (walkKmForEnergy - baselineDistanceKm)
+            let activity = rer * (effectiveFactor - 1.0)
+            let walkDelta = effectiveC * weight * (walkKmForEnergy - baselineDistanceKm)
+            let spend = rer + activity + walkDelta
             let isValid = intake != nil
             days.append(WalkEnergyDay(
                 dayKey: key,
@@ -205,6 +217,8 @@ enum WalkEnergyBalanceAnalyzer {
                 walkDistanceKm: walkKm,
                 weightKg: weight,
                 rerKcal: rer,
+                activityKcal: activity,
+                walkDeltaKcal: walkDelta,
                 spendKcal: spend,
                 balanceKcal: intake.map { $0 - spend },
                 isValid: isValid
@@ -246,10 +260,12 @@ enum WalkEnergyBalanceAnalyzer {
             estimatedWeightChangeKg: estimatedChange,
             actualWeightChangeKg: actualChange,
             directionsAgree: agree,
-            maintenanceIntakeKcal: currentRER > 0 ? currentRER * (maintenanceFactor + k) : nil,
-            maintenanceFactor: maintenanceFactor + k,
-            walkCoefficient: c,
-            walkCoefficientStd: calibration.cStd,
+            maintenanceIntakeKcal: currentRER > 0 ? currentRER * effectiveFactor : nil,
+            maintenanceFactor: effectiveFactor,
+            baseMaintenanceFactor: maintenanceFactor,
+            calibrationK: effectiveK,
+            walkCoefficient: effectiveC,
+            walkCoefficientStd: calibration.isCalibrated ? calibration.cStd : WalkEnergyBalance.priorCStd,
             isCalibrated: calibration.isCalibrated,
             calibrationDayCount: calibration.dayCount
         )
@@ -267,7 +283,7 @@ enum WalkEnergyBalanceAnalyzer {
     }
 
     /// 带先验的最小二乘（岭回归向先验收缩）：
-    /// y_d = 摄入 − 7500 × ΔW_d；X_d = [RER_d, W_d × (D_d − D̄)]；噪声 σ = max(40, 12% × 平均摄入)。
+    /// y_d = 摄入 − RER_d × f − 7500 × ΔW_d；X_d = [RER_d, W_d × (D_d − D̄)]；噪声 σ = max(40, 12% × 平均摄入)。
     /// ΔW_d 用「这天结束时的有效体重 − 7 天前的有效体重」除以 7；两侧都要有读数才算
     static func calibrate(
         today: Date,
@@ -313,7 +329,8 @@ enum WalkEnergyBalanceAnalyzer {
             let weight = weightAtDay.value
             let rer = 70.0 * pow(weight, 0.75)
             let distanceKm = meters / 1000
-            let y = intake - WalkEnergyBalance.kcalPerKgBodyFat * deltaPerDay
+            // 残差相对于基准 MER = RER × maintenanceFactor，避免把基准系数重复算进 k
+            let y = intake - maintenanceFactor * rer - WalkEnergyBalance.kcalPerKgBodyFat * deltaPerDay
             rows.append((x: (rer, weight * (distanceKm - baselineDistanceKm)), y: y))
             intakeSum += intake
         }

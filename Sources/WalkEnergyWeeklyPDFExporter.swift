@@ -108,6 +108,13 @@ enum WalkEnergyWeeklyPDFExporter {
             }
             y += tileHeight + 10
 
+            if let totalRER = report.totalRERKcal,
+               let totalActivity = report.totalActivityKcal,
+               let totalWalkDelta = report.totalWalkDeltaKcal {
+                y = drawKeyValueRow("静息消耗（RER）", kcalText(totalRER), y: y)
+                y = drawKeyValueRow("日常活动（室内低活动与基线遛狗）", kcalText(totalActivity), y: y)
+                y = drawKeyValueRow("遛狗偏离基线", WalkEnergyWeeklyReport.signedKcal(totalWalkDelta), y: y)
+            }
             y = drawKeyValueRow("折算体重变化", report.estimatedWeightChangeKg.map { "\(WeightFormat.signedKg($0)) kg" } ?? "—", y: y)
             var actualText = report.actualWeightChangeKg.map { "\(WeightFormat.signedKg($0)) kg" } ?? "—"
             if let agree = report.directionsAgree {
@@ -115,11 +122,10 @@ enum WalkEnergyWeeklyPDFExporter {
             }
             y = drawKeyValueRow("实际体重变化", actualText, y: y)
             if let maintenance = report.maintenanceIntakeKcal {
-                y = drawKeyValueRow(
-                    "维持摄入估计",
-                    "约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，\(report.isCalibrated ? "已校准" : "未校准")）",
-                    y: y
-                )
+                let maintenanceText = report.isCalibrated
+                    ? "约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，基准 \(String(format: "%.2f", report.baseMaintenanceFactor)) \(String(format: "%+.2f", report.calibrationK))，已校准）"
+                    : "约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，未校准，按档案/默认系数）"
+                y = drawKeyValueRow("维持摄入估计", maintenanceText, y: y)
             }
             y = drawKeyValueRow("遛狗系数", report.isCalibrated
                 ? String(format: "%.2f（已校准）", report.walkCoefficient)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 遛狗统计页（方案 §11.6）：日/周/月分段、汇总卡、柱状图、轨迹重叠单图、全部提示、记录
+/// 遛狗统计页（方案 §11.6）：日/周/月/自定义分段、历史翻页、汇总卡、柱状图、轨迹重叠单图、全部提示、记录
 struct WalkStatsView: View {
     @ObservedObject var store: PetFeedingStore
     @ObservedObject var medicalStore: PetMedicalStore
@@ -14,6 +14,7 @@ struct WalkStatsView: View {
         case day = 0
         case week = 1
         case month = 2
+        case custom = 3
 
         var id: Int { rawValue }
         var label: String {
@@ -21,11 +22,30 @@ struct WalkStatsView: View {
             case .day: return "日"
             case .week: return "周"
             case .month: return "月"
+            case .custom: return "自定义"
             }
         }
     }
 
+    private struct DateRange: Equatable {
+        var start: Date // startOfDay, inclusive
+        var end: Date   // startOfDay, inclusive
+
+        var dayCount: Int {
+            let diff = Calendar.current.dateComponents([.day], from: start, to: end).day ?? 0
+            return max(1, diff + 1)
+        }
+    }
+
     @State private var period: Period = .week
+    @State private var weekOffset: Int = 0
+    @State private var monthOffset: Int = 0
+    @State private var customStartDate: Date = {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        return cal.date(byAdding: .day, value: -6, to: today) ?? today
+    }()
+    @State private var customEndDate: Date = Calendar.current.startOfDay(for: Date())
     @State private var routeCache: [UUID: WalkRoute] = [:]
     @State private var highlightedRouteID: UUID?
     @State private var detailTarget: WalkHomeView.DetailTarget?
@@ -33,39 +53,184 @@ struct WalkStatsView: View {
     // 列表行左滑删除：和主页同一套组件与语义；确认框由 WalkSwipeableRow 挂在删除按钮上
     @State private var swipedRowID: UUID?
 
+    private static let monthYearFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月"
+        return formatter
+    }()
+
+    private static let rangeDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日"
+        return formatter
+    }()
+
+    private static let rangeYearDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月d日"
+        return formatter
+    }()
+
+    private static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M/d"
+        return formatter
+    }()
+
     /// 当前宠物的强度口径：中高强度和速度分区按它的品种/年龄/体重算
     private var intensityProfile: WalkIntensityProfile {
         WalkIntensityProfile(pet: store.activePet, now: clockNow)
     }
 
-    /// 日聚合：63 天（够月视图的前 30 天），升序，最后一天是昨天
-    private var walkDaily: [WalkDailyStat] {
+    private var todayStart: Date {
+        Calendar.current.startOfDay(for: clockNow)
+    }
+
+    /// 当前选中周期的起止日期（含首尾）
+    private var currentRange: DateRange {
+        let cal = Calendar.current
+        let today = todayStart
+        switch period {
+        case .day:
+            return DateRange(start: today, end: today)
+        case .week:
+            // 周一=0 … 周日=6
+            let weekdayIndex = (cal.component(.weekday, from: today) + 5) % 7
+            let thisMonday = cal.date(byAdding: .day, value: -weekdayIndex, to: today) ?? today
+            let start = cal.date(byAdding: .day, value: weekOffset * 7, to: thisMonday) ?? thisMonday
+            let end = cal.date(byAdding: .day, value: 6, to: start) ?? start
+            return DateRange(start: start, end: end)
+        case .month:
+            let comps = cal.dateComponents([.year, .month], from: today)
+            let thisMonthStart = cal.date(from: comps) ?? today
+            let start = cal.date(byAdding: .month, value: monthOffset, to: thisMonthStart) ?? thisMonthStart
+            let nextMonthStart = cal.date(byAdding: .month, value: 1, to: start) ?? start
+            let end = cal.date(byAdding: .day, value: -1, to: nextMonthStart) ?? start
+            return DateRange(start: start, end: end)
+        case .custom:
+            let a = cal.startOfDay(for: customStartDate)
+            let b = cal.startOfDay(for: customEndDate)
+            let rawStart = min(a, b)
+            let rawEnd = max(a, b)
+            let clampedEnd = min(rawEnd, today)
+            let clampedStart = min(rawStart, clampedEnd)
+            return DateRange(start: clampedStart, end: clampedEnd)
+        }
+    }
+
+    /// 上一对比周期（环比用）
+    private var previousRange: DateRange? {
+        let cal = Calendar.current
+        let range = currentRange
+        switch period {
+        case .day:
+            return nil
+        case .week:
+            guard let prevEnd = cal.date(byAdding: .day, value: -1, to: range.start),
+                  let prevStart = cal.date(byAdding: .day, value: -6, to: prevEnd) else { return nil }
+            return DateRange(start: prevStart, end: prevEnd)
+        case .month:
+            let comps = cal.dateComponents([.year, .month], from: range.start)
+            guard let monthStart = cal.date(from: comps),
+                  let prevEnd = cal.date(byAdding: .day, value: -1, to: monthStart) else { return nil }
+            let prevComps = cal.dateComponents([.year, .month], from: prevEnd)
+            guard let prevStart = cal.date(from: prevComps) else { return nil }
+            return DateRange(start: prevStart, end: prevEnd)
+        case .custom:
+            let span = range.dayCount
+            guard let prevEnd = cal.date(byAdding: .day, value: -1, to: range.start),
+                  let prevStart = cal.date(byAdding: .day, value: -(span - 1), to: prevEnd) else { return nil }
+            return DateRange(start: prevStart, end: prevEnd)
+        }
+    }
+
+    /// 当前周期的日聚合（含区间内每一天；未来日期在统计时自然为 unknown）
+    private func dailyStats(for range: DateRange, clampToToday: Bool = false) -> [WalkDailyStat] {
         guard let pet = store.activePet else { return [] }
-        return WalkActivityAnalyzer.analyze(
-            sessions: store.walkSessions(for: pet.id),
-            restDayMarks: store.restDayMarks.filter { $0.petID == pet.id },
-            profile: WalkIntensityProfile(pet: pet, now: clockNow),
-            now: clockNow
-        ).daily
+        let cal = Calendar.current
+        let effectiveEnd = clampToToday ? min(range.end, todayStart) : range.end
+        guard range.start <= effectiveEnd else { return [] }
+        let sessionsByDay = Dictionary(grouping: store.walkSessions(for: pet.id), by: \.dayKey)
+        let marksByDay = Dictionary(grouping: store.restDayMarks.filter { $0.petID == pet.id }, by: \.dayKey)
+        let profile = intensityProfile
+        var result: [WalkDailyStat] = []
+        var cursor = range.start
+        while cursor <= effectiveEnd {
+            let key = PetFeedingStore.dayKey(for: cursor)
+            result.append(WalkActivityAnalyzer.dailyStat(
+                dayKey: key,
+                sessions: sessionsByDay[key] ?? [],
+                hasMark: !(marksByDay[key] ?? []).isEmpty,
+                now: clockNow,
+                profile: profile
+            ))
+            guard let next = cal.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return result
     }
 
     /// 当前周期和环比周期的日聚合
     private var currentDays: [WalkDailyStat] {
-        let daily = walkDaily
-        switch period {
-        case .day: return Array(daily.suffix(1))
-        case .week: return Array(daily.suffix(7))
-        case .month: return Array(daily.suffix(30))
-        }
+        dailyStats(for: currentRange, clampToToday: false)
     }
 
     private var previousDays: [WalkDailyStat] {
-        let daily = walkDaily
+        guard let previousRange else { return [] }
+        return dailyStats(for: previousRange, clampToToday: false)
+    }
+
+    /// 当前周期标题（用于汇总卡和排便卡）
+    private var periodTitleText: String {
         switch period {
-        case .day: return []
-        case .week: return Array(daily.suffix(14).prefix(7))
-        case .month: return Array(daily.suffix(60).prefix(30))
+        case .day:
+            return "今天"
+        case .week:
+            if weekOffset == 0 { return "本周" }
+            if weekOffset == -1 { return "上周" }
+            return formatRangeText(currentRange)
+        case .month:
+            if monthOffset == 0 { return "本月" }
+            if monthOffset == -1 { return "上月" }
+            return Self.monthYearFormatter.string(from: currentRange.start)
+        case .custom:
+            return formatRangeText(currentRange)
         }
+    }
+
+    /// 当前周期副标题（日期区间文本）
+    private var periodSubtitleText: String {
+        switch period {
+        case .day:
+            return Self.rangeDayFormatter.string(from: todayStart)
+        case .week:
+            return formatRangeText(currentRange)
+        case .month:
+            return Self.monthYearFormatter.string(from: currentRange.start)
+        case .custom:
+            return "\(formatRangeText(currentRange))（\(currentRange.dayCount) 天）"
+        }
+    }
+
+    private func formatRangeText(_ range: DateRange) -> String {
+        let cal = Calendar.current
+        let currentYear = cal.component(.year, from: todayStart)
+        let startYear = cal.component(.year, from: range.start)
+        let endYear = cal.component(.year, from: range.end)
+        let startFormatter = (startYear != currentYear || startYear != endYear)
+            ? Self.rangeYearDayFormatter
+            : Self.rangeDayFormatter
+        let endFormatter = (endYear != currentYear || startYear != endYear)
+            ? Self.rangeYearDayFormatter
+            : Self.rangeDayFormatter
+        if cal.isDate(range.start, inSameDayAs: range.end) {
+            return startFormatter.string(from: range.start)
+        }
+        return "\(startFormatter.string(from: range.start)) – \(endFormatter.string(from: range.end))"
     }
 
     var body: some View {
@@ -90,6 +255,12 @@ struct WalkStatsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                if period == .week || period == .month {
+                    periodNavigatorCard
+                } else if period == .custom {
+                    customRangeCard
+                }
 
                 if let batch = store.deletedWalksPendingUndo {
                     WalkUndoDeleteBanner(
@@ -140,6 +311,150 @@ struct WalkStatsView: View {
             loadRoutes()
             highlightedRouteID = nil
         }
+        .onChange(of: weekOffset) { _, _ in
+            loadRoutes()
+            highlightedRouteID = nil
+        }
+        .onChange(of: monthOffset) { _, _ in
+            loadRoutes()
+            highlightedRouteID = nil
+        }
+        .onChange(of: customStartDate) { _, newStart in
+            let cal = Calendar.current
+            if cal.startOfDay(for: newStart) > cal.startOfDay(for: customEndDate) {
+                customEndDate = min(cal.startOfDay(for: newStart), todayStart)
+            }
+            loadRoutes()
+            highlightedRouteID = nil
+        }
+        .onChange(of: customEndDate) { _, newEnd in
+            let cal = Calendar.current
+            if cal.startOfDay(for: newEnd) < cal.startOfDay(for: customStartDate) {
+                customStartDate = cal.startOfDay(for: newEnd)
+            }
+            loadRoutes()
+            highlightedRouteID = nil
+        }
+    }
+
+    // MARK: 历史周期导航 / 自定义区间
+
+    private var periodNavigatorCard: some View {
+        let canGoNext = period == .week ? weekOffset < 0 : monthOffset < 0
+        return HStack(spacing: 12) {
+            Button {
+                if period == .week {
+                    weekOffset -= 1
+                } else {
+                    monthOffset -= 1
+                }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .appFont(.subheadline.weight(.semibold))
+                    .frame(width: 32, height: 32)
+                    .background(AppTheme.innerFill, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(period == .week ? "上一周" : "上一个月")
+
+            Spacer(minLength: 4)
+
+            VStack(spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(periodTitleText)
+                        .appFont(.subheadline.weight(.bold))
+                    if canGoNext {
+                        Button(period == .week ? "回本周" : "回本月") {
+                            if period == .week {
+                                weekOffset = 0
+                            } else {
+                                monthOffset = 0
+                            }
+                        }
+                        .appFont(.caption2.weight(.semibold))
+                        .foregroundStyle(Self.cobaltBlue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(AppTheme.soft(Self.cobaltBlue, opacity: 0.12), in: Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+                Text(periodSubtitleText)
+                    .appFont(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                if period == .week {
+                    weekOffset = min(0, weekOffset + 1)
+                } else {
+                    monthOffset = min(0, monthOffset + 1)
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .appFont(.subheadline.weight(.semibold))
+                    .frame(width: 32, height: 32)
+                    .background(AppTheme.innerFill, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canGoNext)
+            .opacity(canGoNext ? 1 : 0.35)
+            .accessibilityLabel(period == .week ? "下一周" : "下一个月")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                .stroke(AppTheme.cardBorder, lineWidth: 1)
+        )
+    }
+
+    private var customRangeCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("自定义区间")
+                    .appFont(.subheadline.weight(.bold))
+                Spacer()
+                Text("共 \(currentRange.dayCount) 天 · 对比前 \(currentRange.dayCount) 天")
+                    .appFont(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("开始日期")
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                    DatePicker(
+                        "开始日期",
+                        selection: $customStartDate,
+                        in: ...todayStart,
+                        displayedComponents: .date
+                    )
+                    .labelsHidden()
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("结束日期")
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                    DatePicker(
+                        "结束日期",
+                        selection: $customEndDate,
+                        in: min(customStartDate, todayStart)...todayStart,
+                        displayedComponents: .date
+                    )
+                    .labelsHidden()
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .appCard()
     }
 
     // MARK: 汇总
@@ -242,7 +557,7 @@ struct WalkStatsView: View {
         ]
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(period == .week ? "近 7 天" : "近 30 天")
+                Text(periodTitleText)
                     .appFont(.subheadline.weight(.bold))
                 Spacer()
                 if let change = changeText(currentSummary.totalDistanceM, previousSummary.totalDistanceM) {
@@ -281,26 +596,9 @@ struct WalkStatsView: View {
         }
     }
 
-    /// 一个周期里的排便日统计（包含今天，确保刚记录的排便立刻可见）
+    /// 当前周期里的排便日统计（截断至今天，避免显示未来空柱）
     private var poopDailyStats: [WalkDailyStat] {
-        guard let pet = store.activePet else { return [] }
-        let span = period == .week ? 7 : 30
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: clockNow)
-        let sessionsByDay = Dictionary(grouping: store.walkSessions(for: pet.id), by: \.dayKey)
-        var result: [WalkDailyStat] = []
-        for offset in stride(from: span - 1, through: 0, by: -1) {
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
-            let key = PetFeedingStore.dayKey(for: day)
-            result.append(WalkActivityAnalyzer.dailyStat(
-                dayKey: key,
-                sessions: sessionsByDay[key] ?? [],
-                hasMark: false,
-                now: clockNow,
-                profile: intensityProfile
-            ))
-        }
-        return result
+        dailyStats(for: currentRange, clampToToday: true)
     }
 
     /// 排便汇总行：总次数 + 硬/软/稀/未标 分布
@@ -341,14 +639,15 @@ struct WalkStatsView: View {
         let unmarked = days.reduce(0) { $0 + $1.poopUnmarkedCount }
         let maxCount = max(days.map(\.poopCount).max() ?? 0, 1)
         let maxBarHeight: CGFloat = 84
-        let detailDays = (period == .week ? days : days.filter { $0.poopCount > 0 }).reversed()
+        let isCompact = days.count > 10
+        let detailDays = (days.count <= 10 ? days : days.filter { $0.poopCount > 0 }).reversed()
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text("每日排便")
                     .appFont(.subheadline.weight(.bold))
                 Spacer()
-                Text(period == .week ? "近 7 天（含今天）" : "近 30 天（含今天）")
+                Text(periodSubtitleText)
                     .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -362,9 +661,9 @@ struct WalkStatsView: View {
                     .padding(.vertical, 8)
             } else {
                 // 堆叠柱状图
-                HStack(alignment: .bottom, spacing: period == .week ? 8 : 3) {
+                HStack(alignment: .bottom, spacing: isCompact ? 3 : 8) {
                     ForEach(days, id: \.dayKey) { day in
-                        poopStackedBar(day, maxHeight: maxBarHeight, maxCount: maxCount, compact: period == .month)
+                        poopStackedBar(day, maxHeight: maxBarHeight, maxCount: maxCount, compact: isCompact)
                     }
                 }
                 .frame(height: maxBarHeight + 34)
@@ -562,25 +861,37 @@ struct WalkStatsView: View {
         let baselineMedian = WalkActivityAnalyzer.median(known.map(\.distanceM))
         let maxHeight: CGFloat = 96
         let maxDistance = max(days.map(\.distanceM).max() ?? 0, 1)
-        let weekColumns = period == .month ? monthlyWeekBars(maxHeight: maxHeight) : nil
+        let showDailyBars = period == .week || (period == .custom && days.count <= 14)
         return VStack(alignment: .leading, spacing: 10) {
-            Text(period == .week ? "每日距离" : "每周距离")
+            Text(showDailyBars ? "每日距离" : "每周距离")
                 .appFont(.subheadline.weight(.bold))
-            if period == .week {
-                HStack(alignment: .bottom, spacing: 6) {
-                    ForEach(days, id: \.dayKey) { day in
-                        dailyBar(day, maxHeight: maxHeight, maxDistance: maxDistance)
+            if showDailyBars {
+                if days.count > 7 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .bottom, spacing: 8) {
+                            ForEach(days, id: \.dayKey) { day in
+                                dailyBar(day, maxHeight: maxHeight, maxDistance: maxDistance)
+                                    .frame(width: 40)
+                            }
+                        }
+                        .frame(height: maxHeight + 20)
                     }
+                } else {
+                    HStack(alignment: .bottom, spacing: 6) {
+                        ForEach(days, id: \.dayKey) { day in
+                            dailyBar(day, maxHeight: maxHeight, maxDistance: maxDistance)
+                        }
+                    }
+                    .frame(height: maxHeight + 20)
                 }
-                .frame(height: maxHeight + 4)
-            } else if let weekColumns {
-                weekColumns
+            } else {
+                monthlyWeekBars(maxHeight: maxHeight)
             }
             if let baselineMedian, baselineMedian > 0 {
                 HStack(spacing: 4) {
                     Image(systemName: "line.diagonal")
                         .appFont(.caption2)
-                    Text("基线中位数 \(WalkActivityAnalyzer.distanceText(baselineMedian))（此前 4 周）")
+                    Text("周期内已知日中位数 \(WalkActivityAnalyzer.distanceText(baselineMedian))")
                         .appFont(.caption2)
                 }
                 .foregroundStyle(.secondary)
@@ -613,10 +924,10 @@ struct WalkStatsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// 月视图：完整自然周（周一到周日）的每周距离柱；本周未满不计入
+    /// 月视图/长自定义区间：按自然周（周一到周日）聚合每周距离柱
     private func monthlyWeekBars(maxHeight: CGFloat) -> some View {
         let days = currentDays
-        var weeks: [(label: String, distance: Double, complete: Bool)] = []
+        var weeks: [(label: String, distance: Double, complete: Bool, inProgress: Bool)] = []
         var bucket: [WalkDailyStat] = []
         for day in days {
             bucket.append(day)
@@ -633,29 +944,34 @@ struct WalkStatsView: View {
         }
         let complete = weeks.filter(\.complete)
         let weeklyAverage = complete.isEmpty ? nil : complete.map(\.distance).reduce(0, +) / Double(complete.count)
-        let maxDistance = max(complete.map(\.distance).max() ?? 0, 1)
+        let maxDistance = max(weeks.map(\.distance).max() ?? 0, 1)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 10) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     VStack(spacing: 4) {
                         Spacer(minLength: 0)
-                        if week.complete {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Self.cobaltBlue.opacity(0.75))
-                                .frame(height: max(6, maxHeight * week.distance / maxDistance))
-                        } else {
+                        if week.inProgress && week.distance <= 0 {
                             Text("进行中")
                                 .appFont(.system(size: 9))
                                 .foregroundStyle(.secondary)
+                        } else if week.distance > 0 {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Self.cobaltBlue.opacity(week.complete ? 0.75 : 0.45))
+                                .frame(height: max(6, maxHeight * week.distance / maxDistance))
+                        } else {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(AppTheme.innerFill)
+                                .frame(height: 3)
                         }
                         Text(week.label)
                             .appFont(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: maxHeight + 4)
+            .frame(height: maxHeight + 20)
             if let weeklyAverage {
                 Text("完整周平均 \(WalkActivityAnalyzer.distanceText(weeklyAverage))")
                     .appFont(.caption2)
@@ -664,14 +980,14 @@ struct WalkStatsView: View {
         }
     }
 
-    private func weekBucket(_ days: [WalkDailyStat]) -> (label: String, distance: Double, complete: Bool) {
-        guard let first = days.first else { return ("", 0, false) }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M/d"
-        formatter.locale = Locale(identifier: "zh_CN")
+    private func weekBucket(_ days: [WalkDailyStat]) -> (label: String, distance: Double, complete: Bool, inProgress: Bool) {
+        guard let first = days.first, let last = days.last else { return ("", 0, false, false) }
+        let firstDate = PetFeedingStore.date(fromDayKey: first.dayKey) ?? Date()
+        let lastDate = PetFeedingStore.date(fromDayKey: last.dayKey) ?? firstDate
         let distance = days.filter(\.isKnown).reduce(0) { $0 + $1.distanceM }
+        let inProgress = lastDate >= todayStart && days.count < 7
         // 只有从周一排到周日的完整周才计入周均
-        return (formatter.string(from: PetFeedingStore.date(fromDayKey: first.dayKey) ?? Date()), distance, days.count == 7)
+        return (Self.shortDateFormatter.string(from: firstDate), distance, days.count == 7, inProgress)
     }
 
     // MARK: 轨迹重叠
@@ -781,12 +1097,11 @@ struct WalkStatsView: View {
 
     private var periodSessions: [WalkSession] {
         guard let pet = store.activePet else { return [] }
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let span = period == .week ? 7 : 30
-        let start = calendar.date(byAdding: .day, value: -(span - 1), to: today)!
+        let range = currentRange
+        let startKey = PetFeedingStore.dayKey(for: range.start)
+        let endKey = PetFeedingStore.dayKey(for: range.end)
         return store.walkSessions(for: pet.id).filter {
-            period == .day ? calendar.isDateInToday($0.startedAt) : $0.startedAt >= start
+            $0.dayKey >= startKey && $0.dayKey <= endKey
         }
     }
 
@@ -824,18 +1139,24 @@ struct WalkStatsView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("记录（\(sessions.count)）")
                 .appFont(.subheadline.weight(.bold))
-            ForEach(sessions) { session in
-                WalkSwipeableRow(
-                    rowID: session.id,
-                    openRowID: $swipedRowID,
-                    hasGroupPeers: hasGroupPeers(session),
-                    onTap: { detailTarget = WalkHomeView.DetailTarget(id: session.id) },
-                    onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
-                ) {
-                    recordRow(session)
-                }
-                if session.id != sessions.last?.id {
-                    Divider()
+            if sessions.isEmpty {
+                Text("这段时期没有记录。")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(sessions) { session in
+                    WalkSwipeableRow(
+                        rowID: session.id,
+                        openRowID: $swipedRowID,
+                        hasGroupPeers: hasGroupPeers(session),
+                        onTap: { detailTarget = WalkHomeView.DetailTarget(id: session.id) },
+                        onDelete: { applyToGroup in deleteSession(session, applyToGroup: applyToGroup) }
+                    ) {
+                        recordRow(session)
+                    }
+                    if session.id != sessions.last?.id {
+                        Divider()
+                    }
                 }
             }
         }

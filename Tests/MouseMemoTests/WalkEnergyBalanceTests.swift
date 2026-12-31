@@ -210,8 +210,38 @@ final class WalkEnergyBalanceTests: XCTestCase {
         // 全程 2.4 km 没有距离波动，x₂ 列全 0，c 基本留在先验上（浮点序可能带来极小偏差）
         XCTAssertEqual(analysis.walkCoefficient, 1.1, accuracy: 1e-6)
         XCTAssertGreaterThan(analysis.walkCoefficientStd, 0)
+        // 未校准时不叠加回归修正 k：维持系数保持基准 1.6，消耗 = 静息 + 日常活动 + 遛狗偏离
+        XCTAssertEqual(analysis.maintenanceFactor, 1.6, accuracy: 1e-9)
+        XCTAssertEqual(analysis.baseMaintenanceFactor, 1.6, accuracy: 1e-9)
+        XCTAssertEqual(analysis.calibrationK, 0, accuracy: 1e-9)
+        let lastDay = analysis.days.last!
+        XCTAssertEqual(lastDay.rerKcal + lastDay.activityKcal + lastDay.walkDeltaKcal, lastDay.spendKcal, accuracy: 1e-6)
         // k 有数据可依：维持摄入估计是正数
         XCTAssertGreaterThan(analysis.maintenanceIntakeKcal!, 0)
+    }
+
+    /// 回归残差应减去 RER × maintenanceFactor，避免把基准维持系数重复叠加进 k
+    func testCalibrationResidualCenteredAroundMaintenanceFactor() {
+        var entries: [PetWeightEntry] = []
+        for offset in 1...56 {
+            entries.append(weight(daysAgo: offset, kg: 10))
+        }
+        let distanceByDay = Dictionary(uniqueKeysWithValues: (1...56).map { (key(daysAgo: $0), 2400.0) })
+        let logsByDay = Dictionary(grouping: (1...56).map { log(daysAgo: $0, grams: 210, kcalPer100g: 300) }, by: \.dayKey)
+        let calibration = WalkEnergyBalanceAnalyzer.calibrate(
+            today: calendar.startOfDay(for: now),
+            calendar: calendar,
+            distanceByDay: distanceByDay,
+            baselineDistanceKm: 2.4,
+            logsByDay: logsByDay,
+            weightEntries: entries,
+            weightFactors: [:],
+            pet: pet,
+            maintenanceFactor: 1.6,
+            now: now
+        )
+        // 每天摄入 630 ≈ RER(393.6) × 1.6(629.8) 且体重不变，残差接近 0，k 不应被抬高到 0.7+
+        XCTAssertEqual(calibration.k, 0, accuracy: 0.05)
     }
 
     /// 剔除离群值后重算不崩溃；校准日不足两条时直接用先验

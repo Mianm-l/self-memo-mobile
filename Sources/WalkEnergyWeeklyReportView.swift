@@ -148,6 +148,19 @@ struct WalkEnergyWeeklyReportView: View {
                 )
             }
             Divider()
+            if let totalRER = report.totalRERKcal,
+               let totalActivity = report.totalActivityKcal,
+               let totalWalkDelta = report.totalWalkDeltaKcal {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("消耗拆解（合计）")
+                        .appFont(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    weightRow("静息（RER）", value: Self.kcalText(totalRER))
+                    weightRow("日常活动（含室内低活动与基线遛狗）", value: Self.kcalText(totalActivity))
+                    weightRow("遛狗偏离基线", value: WalkEnergyWeeklyReport.signedKcal(totalWalkDelta))
+                }
+                Divider()
+            }
             weightRow("折算体重变化", value: report.estimatedWeightChangeKg.map { "\(WeightFormat.signedKg($0)) kg" } ?? "—")
             HStack(spacing: 8) {
                 weightRow("实际体重变化", value: report.actualWeightChangeKg.map { "\(WeightFormat.signedKg($0)) kg" } ?? "—")
@@ -156,11 +169,17 @@ struct WalkEnergyWeeklyReportView: View {
                 }
             }
             if let maintenance = report.maintenanceIntakeKcal {
-                Text("维持摄入约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，\(report.isCalibrated ? "已校准" : "未校准")）")
-                    .appFont(.caption)
-                    .foregroundStyle(.secondary)
+                if report.isCalibrated {
+                    Text("维持摄入约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，基准 \(String(format: "%.2f", report.baseMaintenanceFactor)) \(String(format: "%+.2f", report.calibrationK))，已校准）")
+                        .appFont(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("维持摄入约 \(Int(maintenance.rounded())) kcal（\(String(format: "%.2f", report.maintenanceFactor))×RER，未校准，按档案/默认系数）")
+                        .appFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Text("结余 = 摄入 − 消耗；消耗以 MER 为锚并带个体校准。")
+            Text("结余 = 摄入 − 消耗；消耗 = 静息（RER）+ 日常活动（含室内低活动与基线遛狗）+ 遛狗偏离基线。")
                 .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }

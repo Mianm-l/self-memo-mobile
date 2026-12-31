@@ -7,6 +7,9 @@ struct WalkEnergyWeeklyReport: Equatable {
         var dayKey: String
         var date: Date
         var intakeKcal: Double?
+        var rerKcal: Double = 0
+        var activityKcal: Double = 0
+        var walkDeltaKcal: Double = 0
         var spendKcal: Double
         var balanceKcal: Double?
         var walkDistanceKm: Double?
@@ -27,6 +30,12 @@ struct WalkEnergyWeeklyReport: Equatable {
     var totalIntakeKcal: Double?
     /// 有结余的天数对应的消耗合计
     var totalSpendKcal: Double?
+    /// 有结余的天数对应的静息 RER 合计
+    var totalRERKcal: Double? = nil
+    /// 有结余的天数对应的日常活动消耗合计（含室内低活动与基线遛狗）
+    var totalActivityKcal: Double? = nil
+    /// 有结余的天数对应的遛狗偏离基线消耗合计
+    var totalWalkDeltaKcal: Double? = nil
     /// 近 7 天累计结余
     var totalBalanceKcal: Double?
     /// 按结余折算的体重变化（kg）
@@ -36,8 +45,12 @@ struct WalkEnergyWeeklyReport: Equatable {
     /// 两个变化方向是否一致；任一侧算不出来时为 nil
     var directionsAgree: Bool?
     var maintenanceIntakeKcal: Double?
-    /// 维持摄入相对 RER 的倍数（f + k）
+    /// 有效维持系数（已校准为 f + k；未校准为基准系数 f）
     var maintenanceFactor: Double
+    /// 基准维持系数 f
+    var baseMaintenanceFactor: Double = 1.0
+    /// 校准修正 k（未校准时为 0）
+    var calibrationK: Double = 0
 
     // 近 7 天遛狗概览
     var walkCount: Int
@@ -121,6 +134,9 @@ enum WalkEnergyWeeklyReportAnalyzer {
                 dayKey: day.dayKey,
                 date: day.date,
                 intakeKcal: day.intakeKcal,
+                rerKcal: day.rerKcal,
+                activityKcal: day.activityKcal,
+                walkDeltaKcal: day.walkDeltaKcal,
                 spendKcal: day.spendKcal,
                 balanceKcal: day.balanceKcal,
                 walkDistanceKm: day.walkDistanceKm,
@@ -130,6 +146,9 @@ enum WalkEnergyWeeklyReportAnalyzer {
 
         let withBalance = recent.filter { $0.balanceKcal != nil }
         let totalIntake: Double? = withBalance.isEmpty ? nil : withBalance.reduce(0) { $0 + ($1.intakeKcal ?? 0) }
+        let totalRER: Double? = withBalance.isEmpty ? nil : withBalance.reduce(0) { $0 + $1.rerKcal }
+        let totalActivity: Double? = withBalance.isEmpty ? nil : withBalance.reduce(0) { $0 + $1.activityKcal }
+        let totalWalkDelta: Double? = withBalance.isEmpty ? nil : withBalance.reduce(0) { $0 + $1.walkDeltaKcal }
         let totalSpend: Double? = withBalance.isEmpty ? nil : withBalance.reduce(0) { $0 + $1.spendKcal }
 
         let recentKeys = Set(recent.map(\.dayKey))
@@ -158,12 +177,17 @@ enum WalkEnergyWeeklyReportAnalyzer {
             validDayCount: recent.filter(\.isValid).count,
             totalIntakeKcal: totalIntake,
             totalSpendKcal: totalSpend,
+            totalRERKcal: totalRER,
+            totalActivityKcal: totalActivity,
+            totalWalkDeltaKcal: totalWalkDelta,
             totalBalanceKcal: analysis.recent7BalanceKcal,
             estimatedWeightChangeKg: analysis.estimatedWeightChangeKg,
             actualWeightChangeKg: analysis.actualWeightChangeKg,
             directionsAgree: analysis.directionsAgree,
             maintenanceIntakeKcal: analysis.maintenanceIntakeKcal,
             maintenanceFactor: analysis.maintenanceFactor,
+            baseMaintenanceFactor: analysis.baseMaintenanceFactor,
+            calibrationK: analysis.calibrationK,
             walkCount: currentWalk.count,
             walkDistanceM: currentWalk.distanceM,
             walkDurationSeconds: currentWalk.duration,
